@@ -25,8 +25,8 @@ body {
   background: var(--bg);
 }
 [hidden] { display: none !important }
-button, select, input { color: inherit; font: inherit; accent-color: var(--mint) }
-button, select, label:has(input[type=checkbox]) { cursor: pointer }
+button, input { color: inherit; font: inherit; accent-color: var(--mint) }
+button, label:has(input[type=checkbox]) { cursor: pointer }
 button {
   background: none;
   padding: 0 9px;
@@ -44,8 +44,8 @@ button {
 button svg, .row svg, #drop svg, #state-icon svg, .tab svg { width: 20px; height: 20px; flex: none; stroke-width: 1.8 }
 button:hover:enabled { background: #ffffff10 }
 button:active:enabled { background: #ffffff1b }
-button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid #75dffd; outline-offset: 1px }
-button:disabled, label:has(input:disabled), select:disabled { opacity: .43; cursor: default }
+button:focus-visible, input:focus-visible { outline: 2px solid #75dffd; outline-offset: 1px }
+button:disabled, label:has(input:disabled) { opacity: .43; cursor: default }
 button[aria-pressed=true]:enabled, button[aria-expanded=true] { color: var(--mint); background: var(--soft); border-color: var(--selected) }
 button[aria-label]:has(> svg:only-child), .close-tab { padding: 0 }
 kbd, output, footer, .row span, #rate, #zoom { font: inherit; font-variant-numeric: tabular-nums }
@@ -84,7 +84,8 @@ nav { gap: 6px; z-index: 3 }
 nav button { font-size: 14px; font-weight: 510; height: 34px }
 #clipboard, #display { padding: 0 13px; margin-right: 4px }
 #zoom { min-width: 81px; font-weight: 490 }
-nav svg.lucide-chevron-down { width: 15px; height: 15px }
+.dropdown svg.lucide-chevron-down { width: 15px; height: 15px; transition: transform .14s }
+.dropdown [aria-expanded=true] svg.lucide-chevron-down { transform: rotate(180deg) }
 .dropdown { position: relative }
 .menu {
   position: absolute;
@@ -105,7 +106,52 @@ nav svg.lucide-chevron-down { width: 15px; height: 15px }
 .menu kbd { margin-left: auto }
 .menu .divider { display: block; width: auto; height: 1px; margin: 5px }
 .menu button[aria-pressed=true] { border-color: transparent; background: var(--soft) }
-.menu button[aria-pressed=true]::after { content: '✓'; margin-left: auto }
+.menu button[aria-pressed=true]::after, .menu [aria-selected=true]::after { content: '✓'; margin-left: auto }
+[role=combobox] {
+  width: 100%;
+  justify-content: space-between;
+  padding: 0 10px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  background: var(--raised);
+  border-color: #384752;
+}
+.dropdown [role=combobox] span { margin: 0; color: inherit }
+[role=combobox]:enabled:hover { border-color: var(--selected) }
+#filter { anchor-name: --filter }
+#preset { anchor-name: --preset }
+#filter-menu { position-anchor: --filter }
+#preset-menu { position-anchor: --preset }
+/* Fixed positioning clears the scrolling panel. Keep the list attached while
+   scrolling and flip above the button near the bottom of the window. */
+.menu[role=listbox] {
+  position: fixed;
+  inset: auto;
+  position-area: bottom;
+  position-try-fallbacks: flip-block;
+  position-visibility: anchors-visible;
+  margin-block: 5px;
+  width: anchor-size(width);
+  min-width: 0;
+  max-height: calc(50vh - 32px);
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.menu [role=option] {
+  display: flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 9px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.menu [aria-selected=true] { color: var(--mint); background: var(--soft); font-weight: 540 }
+.menu .highlight { background: #ffffff13 }
+.menu .highlight[aria-selected=true] { background: #58efbd25 }
+#preset-menu [data-value=custom] { border-top: 1px solid #39434c; border-radius: 0 0 5px 5px; margin-top: 4px }
 main { display: flex; min-height: 0; min-width: 0 }
 #workspace { flex: 1; position: relative; min-width: 0; min-height: 0; overflow: hidden; background: #040607; isolation: isolate }
 #surfaces, .center { position: absolute; inset: 0 }
@@ -225,7 +271,7 @@ input[type=checkbox]:checked::before { transform: translateX(15px); background: 
 #display-panel .block { padding: 14px 0 0; border-top: 0 }
 #display-panel .block .row { min-height: 40px }
 #manual-size { margin: 12px 0 }
-#manual-size select, #custom-size input { padding: 6px; background: #1b252e; border: 1px solid #384752; border-radius: 6px; width: 100% }
+#custom-size input { padding: 6px; background: #1b252e; border: 1px solid #384752; border-radius: 6px; width: 100% }
 #custom-size { display: flex; align-items: center; gap: 8px; margin-top: 10px }
 #custom-size input { min-width: 0 }
 #custom-size button { height: 34px }
@@ -249,7 +295,7 @@ footer button { gap: 24px; font-size: 13px; margin-right: -9px; height: 28px }
 }
 
 #filter-row { border-bottom: 0 }
-#filter { margin-left: auto; font-size: 13px; padding: 5px 8px; border: 1px solid var(--line); background: var(--raised); border-radius: 6px }
+#filter-row .dropdown { margin-left: auto; width: 176px }
 #filter-note { margin: 0 0 4px; font-size: 12px }
 #filter-note + .block { margin-top: 12px; border-top: 1px solid var(--line) }
 body.fullscreen { display: block }

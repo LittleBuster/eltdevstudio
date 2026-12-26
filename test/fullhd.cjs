@@ -15,6 +15,11 @@ app.once('browser-window-created', (_, win) => {
   const wc = win.webContents
   const js = (code) => wc.executeJavaScript(code, true)
   const click = (selector) => js('document.querySelector(' + JSON.stringify(selector) + ').click()')
+  const press = async (keyCode) => {
+    wc.sendInputEvent({ type: 'keyDown', keyCode })
+    wc.sendInputEvent({ type: 'keyUp', keyCode })
+    await wait(60)
+  }
   const capture = async (name) => {
     await wait(300)
     const img = await wc.capturePage()
@@ -48,6 +53,15 @@ app.once('browser-window-created', (_, win) => {
       await capture('guest')
       await click('#display')
       await capture('display')
+      assert.equal(await js("document.querySelector('#preset').disabled"), true)
+      await click('#preset')
+      assert.equal(await js("document.querySelector('#preset-menu').hidden"), true)
+      await click('#filter')
+      await press('Down')
+      assert.equal(await js("document.querySelector('#filter-menu .highlight').dataset.value"), 'smooth')
+      await press('Escape')
+      assert.equal(await js("document.querySelector('#filter').value"), 'sharp')
+      assert.equal(await js("document.querySelector('#filter-menu').hidden"), true)
       for (const mode of ['fill', 'stretch', 'native', 'fit']) {
         await click('#display-panel [data-zoom="' + mode + '"]')
         assert.equal(
@@ -58,11 +72,10 @@ app.once('browser-window-created', (_, win) => {
       await click('#display-panel [data-zoom="fill"]')
       const samples = []
       for (const value of ['sharp', 'smooth', 'pixel']) {
-        await js(
-          "document.querySelector('#filter').value='" +
-            value +
-            "';document.querySelector('#filter').dispatchEvent(new Event('change'))",
-        )
+        await click('#filter')
+        await click('#filter-menu [data-value="' + value + '"]')
+        assert.equal(await js("document.querySelector('#filter-menu [aria-selected=true]').dataset.value"), value)
+        assert.equal(await js("document.querySelector('#filter-menu').hidden"), true)
         await wait(300)
         const area = await wc.capturePage({ x: 125, y: 170, width: 500, height: 160 })
         samples.push(area.toBitmap())
@@ -72,9 +85,10 @@ app.once('browser-window-created', (_, win) => {
         !samples[0].equals(samples[1]) && !samples[1].equals(samples[2]),
         'different filtering at fractional zoom',
       )
-      await js(
-        "document.querySelector('#filter').value='sharp';document.querySelector('#filter').dispatchEvent(new Event('change'))",
-      )
+      await click('#filter')
+      await press('Home')
+      await press('Enter')
+      assert.equal(await js("document.querySelector('#filter').value"), 'sharp')
       await click('#reset')
       await click('#region')
       for (const [type, x, y] of [
@@ -107,8 +121,13 @@ app.once('browser-window-created', (_, win) => {
       await click('#fullscreen')
       await until("document.body.classList.contains('fullscreen')")
       await wait(500)
-      wc.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' })
-      wc.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' })
+      await click('#display')
+      await click('#filter')
+      assert.equal(await js("document.querySelector('#filter-menu').hidden"), false)
+      await press('Escape')
+      assert.equal(await js("document.querySelector('#filter-menu').hidden"), true)
+      assert.equal(await js("document.body.classList.contains('fullscreen')"), true)
+      await press('Escape')
       await until("!document.body.classList.contains('fullscreen')")
       await click('.close-tab')
       assert.equal(await js("document.getElementById('welcome').hidden"), false)

@@ -134,28 +134,40 @@
           <button id="region" class="secondary"><i data-lucide="square-dashed-mouse-pointer"></i>Увеличить область</button>
           <button id="reset" title="Вписать в окно (⌘0)"><i data-lucide="scan"></i>Сброс</button>
         </div>
-        <label class="row" id="filter-row">Фильтр
-          <select id="filter">
-            <option value="sharp">Чёткий</option>
-            <option value="smooth">Мягкий</option>
-            <option value="pixel">Без сглаживания</option>
-          </select>
-        </label>
+        <div class="row" id="filter-row">
+          <label for="filter" id="filter-label">Фильтр</label>
+          <div class="dropdown">
+            <button id="filter" role="combobox" aria-labelledby="filter-label" aria-describedby="filter-note"
+                    aria-expanded="false" aria-controls="filter-menu" value="sharp">
+              <span>Чёткий</span><i data-lucide="chevron-down"></i>
+            </button>
+            <div class="menu" id="filter-menu" role="listbox" aria-labelledby="filter-label" hidden>
+              <div role="option" data-value="sharp">Чёткий</div>
+              <div role="option" data-value="smooth">Мягкий</div>
+              <div role="option" data-value="pixel">Без сглаживания</div>
+            </div>
+          </div>
+        </div>
         <p id="filter-note" class="helper"></p>
         <div class="block">
-          <h3>Разрешение гостевой системы</h3>
+          <h3 id="preset-label">Разрешение гостевой системы</h3>
           <label class="row">По размеру окна<input id="automatic" type="checkbox" role="switch"></label>
           <label class="row" id="retina-option">Учитывать Retina<input id="retina" type="checkbox" role="switch"></label>
           <div id="manual-size">
-            <select id="preset" aria-label="Разрешение гостевой системы">
-              <option value="">Выберите разрешение</option>
-              <option value="1024x768">1024 × 768</option>
-              <option value="1280x720">1280 × 720</option>
-              <option value="1440x900">1440 × 900</option>
-              <option value="1920x1080">1920 × 1080</option>
-              <option value="2560x1440">2560 × 1440</option>
-              <option value="custom">Свой размер…</option>
-            </select>
+            <div class="dropdown">
+              <button id="preset" role="combobox" aria-labelledby="preset-label" aria-expanded="false"
+                      aria-controls="preset-menu" disabled>
+                <span>Выберите разрешение</span><i data-lucide="chevron-down"></i>
+              </button>
+              <div class="menu" id="preset-menu" role="listbox" aria-labelledby="preset-label" hidden>
+                <div role="option" data-value="1024x768">1024 × 768</div>
+                <div role="option" data-value="1280x720">1280 × 720</div>
+                <div role="option" data-value="1440x900">1440 × 900</div>
+                <div role="option" data-value="1920x1080">1920 × 1080</div>
+                <div role="option" data-value="2560x1440">2560 × 1440</div>
+                <div role="option" data-value="custom">Свой размер…</div>
+              </div>
+            </div>
             <form id="custom-size" hidden>
               <input type="number" id="width" aria-label="Ширина" min="640" max="5120" value="1920" required>
               ×

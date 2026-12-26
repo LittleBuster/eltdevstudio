@@ -33,11 +33,15 @@ import {
   ZoomOut,
 } from 'lucide'
 import { bridge, Viewer, type Session, type Stats, type Zoom, type Filter } from './viewer'
+import { listbox } from './listbox'
 
 const el = (id: string) => document.getElementById(id)!
 const button = (id: string) => el(id) as HTMLButtonElement
 const field = (id: string) => el(id) as HTMLInputElement
-const preset = el('preset') as HTMLSelectElement
+const preset = button('preset')
+const filter = button('filter')
+const presetList = listbox(preset, closeMenus)
+const filterList = listbox(filter, closeMenus)
 const aside = document.querySelector('aside')!
 const panelTitles = {
   display: 'Изображение',
@@ -151,6 +155,7 @@ el('notice').querySelector('button')!.onclick = () => {
 }
 
 function showPanel(next?: Panel, newConnections = false) {
+  closeMenus()
   panel = next
   editDefaults = newConnections
   aside.hidden = !panel
@@ -185,6 +190,8 @@ field('initial-panel').onchange = () => {
 }
 
 function closeMenus() {
+  presetList.close()
+  filterList.close()
   for (const id of ['keys', 'zoom']) {
     el(id + '-menu').hidden = true
     button(id).setAttribute('aria-expanded', 'false')
@@ -413,7 +420,6 @@ for (const key of ['automatic', 'retina'] as const) {
     renderDisplay()
   }
 }
-const filter = el('filter') as HTMLSelectElement
 filter.onchange = () => {
   const target = displayTarget()
   const value = filter.value as Filter
@@ -427,7 +433,6 @@ filter.onchange = () => {
   renderDisplay()
 }
 function resetPreset() {
-  preset.value = ''
   el('custom-size').hidden = true
 }
 function requestSize(w: number, h: number) {
@@ -435,6 +440,7 @@ function requestSize(w: number, h: number) {
     return
   active.viewer.setResolution(w, h)
   resetPreset()
+  renderDisplay()
   notify('Запрошено разрешение ' + w + ' × ' + h, 2200)
   active.viewer.focus()
 }
@@ -474,7 +480,7 @@ function renderDisplay() {
   button('less').disabled = (value ?? 100) <= 25
   button('region').disabled = !target || !hasFrame
   for (const key of ['automatic', 'retina'] as const) field(key).checked = display[key]
-  filter.value = display.filter
+  filterList.set(display.filter)
   text(
     'filter-note',
     {
@@ -488,9 +494,11 @@ function renderDisplay() {
   const hasAgent = !!target?.stats?.agent && target.stats.state === 'connected'
   preset.disabled = !hasAgent
   el('agent-hint').hidden = hasAgent
-  const selectedSize = hasAgent && target?.stats?.width ? dimensions(target.stats) : 'Выберите разрешение'
-  if (preset.options[0].text !== selectedSize) preset.options[0].text = selectedSize
   if (!hasAgent || display.automatic) resetPreset()
+  if (el('custom-size').hidden) {
+    if (hasAgent && s?.width) presetList.set(s.width + 'x' + s.height, dimensions(s))
+    else presetList.set('', 'Выберите разрешение')
+  }
 }
 
 function bytes(n: number) {
