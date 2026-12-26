@@ -1,0 +1,732 @@
+import {
+  createElement as icon,
+  createIcons,
+  Activity,
+  Camera,
+  Check,
+  ChevronDown,
+  Clipboard,
+  Crop,
+  FileUp,
+  FolderOpen,
+  Grid2x2,
+  Keyboard,
+  Laptop,
+  LoaderCircle,
+  Maximize,
+  Minimize,
+  Minus,
+  Monitor,
+  MonitorCog,
+  MoveHorizontal,
+  Plus,
+  RefreshCw,
+  Scan,
+  Settings,
+  SquareDashedMousePointer,
+  TriangleAlert,
+  Unplug,
+  Volume2,
+  VolumeX,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide'
+import { bridge, Viewer, type Session, type Stats, type Zoom, type Filter } from './viewer'
+
+const el = (id: string) => document.getElementById(id)!
+const button = (id: string) => el(id) as HTMLButtonElement
+const field = (id: string) => el(id) as HTMLInputElement
+const preset = el('preset') as HTMLSelectElement
+const aside = document.querySelector('aside')!
+const panelTitles = {
+  display: 'Изображение',
+  clipboard: 'Буфер обмена',
+  stats: 'Статистика',
+  settings: 'Настройки',
+}
+type Panel = keyof typeof panelTitles
+type Display = { zoom: Zoom; automatic: boolean; retina: boolean; filter: Filter }
+type Tab = {
+  session: Session
+  viewer: Viewer
+  surface: HTMLElement
+  tab: HTMLElement
+  display: Display
+  clipboard: boolean
+  stats?: Stats
+  traffic: number[]
+}
+const tabs: Tab[] = []
+let active: Tab | undefined
+let panel: Panel | undefined
+let editDefaults = false
+let immersive = false
+let restorePanel: Panel | undefined
+let restoreDefaults = false
+let autoPanel = true
+const defaults: Display = { zoom: 'fit', automatic: false, retina: false, filter: 'sharp' }
+
+function readPreferences() {
+  try {
+    const saved = JSON.parse(localStorage.getItem('display') || '{}')
+    if (
+      ['fit', 'fill', 'stretch', 'native'].includes(saved.zoom) ||
+      (typeof saved.zoom === 'number' && saved.zoom >= 25 && saved.zoom <= 400)
+    )
+      defaults.zoom = saved.zoom
+    for (const key of ['automatic', 'retina'] as const) {
+      if (typeof saved[key] === 'boolean') defaults[key] = saved[key]
+    }
+    if (['sharp', 'smooth', 'pixel'].includes(saved.filter)) defaults.filter = saved.filter
+    autoPanel = localStorage.getItem('autoPanel') !== 'false'
+  } catch {
+    /* Defaults also work with unavailable storage. */
+  }
+}
+function savePreferences() {
+  try {
+    localStorage.setItem('display', JSON.stringify(defaults))
+    localStorage.setItem('autoPanel', String(autoPanel))
+  } catch {
+    notify('Не удалось сохранить настройки на Mac.')
+  }
+}
+readPreferences()
+let pendingClipboardPanel = autoPanel
+
+createIcons({
+  icons: {
+    Activity,
+    Camera,
+    Check,
+    ChevronDown,
+    Clipboard,
+    Crop,
+    FileUp,
+    FolderOpen,
+    Grid2x2,
+    Keyboard,
+    Laptop,
+    Maximize,
+    Minus,
+    Monitor,
+    MonitorCog,
+    MoveHorizontal,
+    Plus,
+    RefreshCw,
+    Scan,
+    Settings,
+    SquareDashedMousePointer,
+    Volume2,
+    X,
+    ZoomIn,
+    ZoomOut,
+  },
+})
+for (const b of document.querySelectorAll('button[title]')) {
+  if (!b.textContent?.trim()) b.setAttribute('aria-label', b.getAttribute('title')!)
+}
+function title(id: string, label: string) {
+  button(id).title = label
+  button(id).setAttribute('aria-label', label)
+}
+function pressed(id: string, on: boolean) {
+  el(id).setAttribute('aria-pressed', String(on))
+}
+function text(id: string, value: string) {
+  if (el(id).textContent !== value) el(id).textContent = value
+}
+let timeout = 0
+function notify(message: string, duration = 6000) {
+  window.clearTimeout(timeout)
+  el('notice').querySelector('span')!.textContent = message
+  el('notice').hidden = false
+  timeout = window.setTimeout(() => {
+    el('notice').hidden = true
+  }, duration)
+}
+el('notice').querySelector('button')!.onclick = () => {
+  el('notice').hidden = true
+}
+
+function showPanel(next?: Panel, newConnections = false) {
+  panel = next
+  editDefaults = newConnections
+  aside.hidden = !panel
+  for (const name of Object.keys(panelTitles) as Panel[]) {
+    el(name + '-panel').hidden = panel !== name
+    pressed(name, name === panel)
+  }
+  if (panel) {
+    aside.querySelector('h2')!.textContent = panelTitles[panel]
+    el(panel + '-panel').scrollTop = 0
+  }
+  render()
+}
+function togglePanel(next: Panel) {
+  if (next === 'clipboard') pendingClipboardPanel = false
+  showPanel(next === panel ? undefined : next)
+  active?.viewer.focus()
+}
+for (const name of Object.keys(panelTitles) as Panel[]) {
+  el(name).onclick = () => togglePanel(name)
+}
+el('brief').onclick = () => togglePanel('stats')
+el('hide').onclick = () => {
+  showPanel()
+  active?.viewer.focus()
+}
+el('open-defaults').onclick = () => showPanel('display', true)
+field('initial-panel').checked = autoPanel
+field('initial-panel').onchange = () => {
+  pendingClipboardPanel = autoPanel = field('initial-panel').checked
+  savePreferences()
+}
+
+function closeMenus() {
+  for (const id of ['keys', 'zoom']) {
+    el(id + '-menu').hidden = true
+    button(id).setAttribute('aria-expanded', 'false')
+  }
+}
+for (const id of ['keys', 'zoom']) {
+  el(id).onclick = () => {
+    const opening = el(id + '-menu').hidden
+    closeMenus()
+    if (opening) {
+      el(id + '-menu').hidden = false
+      button(id).setAttribute('aria-expanded', 'true')
+    }
+  }
+}
+document.addEventListener('pointerdown', (e) => {
+  if (!(e.target as Element).closest('.dropdown')) closeMenus()
+})
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && document.querySelector('.menu:not([hidden])')) {
+    e.preventDefault()
+    closeMenus()
+    active?.viewer.focus()
+  }
+})
+window.addEventListener('keydown', (e) => {
+  if (immersive && !e.defaultPrevented && !e.repeat && e.key === 'Escape') {
+    e.preventDefault()
+    bridge.fullscreen()
+  }
+})
+window.addEventListener('blur', closeMenus)
+
+function activate(tab?: Tab) {
+  if (active && active !== tab) {
+    active.viewer.activate(false)
+    active.surface.hidden = true
+    active.tab.classList.remove('active')
+  }
+  active = tab
+  closeMenus()
+  resetPreset()
+  editDefaults = false
+  el('notice').hidden = true
+  if (tab) {
+    tab.surface.hidden = false
+    tab.tab.classList.add('active')
+    tab.tab.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    tab.viewer.activate(true)
+    tab.viewer.focus()
+    render()
+  } else {
+    if (immersive) bridge.fullscreen()
+    pendingClipboardPanel = autoPanel
+    showPanel()
+  }
+}
+function close(tab?: Tab) {
+  if (!tab) return
+  const i = tabs.indexOf(tab)
+  if (i < 0) return
+  tabs.splice(i, 1)
+  if (tab === active) {
+    tab.viewer.activate(false)
+    active = undefined
+  }
+  tab.viewer.destroy()
+  tab.surface.remove()
+  tab.tab.remove()
+  if (!active) activate(tabs[i] || tabs[i - 1])
+}
+function cycle(direction: number) {
+  if (active && tabs.length > 1)
+    activate(tabs[(tabs.indexOf(active) + direction + tabs.length) % tabs.length])
+}
+function open(session: Session) {
+  const tab = document.createElement('div')
+  tab.className = 'tab'
+  const select = document.createElement('button')
+  const label = document.createElement('span')
+  label.className = 'name'
+  label.textContent = session.title
+  select.title = session.title + ' · ' + session.host
+  select.className = 'select-tab'
+  select.append(icon(Monitor), label)
+  const remove = document.createElement('button')
+  remove.title = 'Закрыть вкладку (⌘W)'
+  remove.className = 'close-tab'
+  remove.setAttribute('aria-label', 'Закрыть вкладку ' + session.title)
+  remove.append(icon(X))
+  tab.append(select, remove)
+  el('tabs').append(tab)
+  const surface = document.createElement('div')
+  surface.className = 'surface'
+  el('surfaces').append(surface)
+  let viewer: Viewer
+  try {
+    viewer = new Viewer(session, surface)
+  } catch {
+    surface.remove()
+    tab.remove()
+    bridge.close(session.id)
+    notify('Не удалось создать экран сеанса. Проверьте поддержку WebGL 2.')
+    return
+  }
+  const item: Tab = { tab, surface, viewer, session, display: { ...defaults }, clipboard: false, traffic: [] }
+  tabs.push(item)
+  viewer.onStats = (stats) => {
+    item.stats = stats
+    item.tab.dataset.state = stats.state
+    if (active === item) render()
+  }
+  viewer.onAreaDone = () => {
+    if (active === item && el('notice').textContent?.includes('Выделите область')) el('notice').hidden = true
+  }
+  viewer.onZoom = (zoom) => {
+    item.display.zoom = zoom
+    if (active === item) renderDisplay()
+  }
+  select.onclick = () => activate(item)
+  remove.onclick = () => close(item)
+  activate(item)
+  viewer.setZoom(defaults.zoom)
+  viewer.setRetina(defaults.retina)
+  viewer.setFilter(defaults.filter)
+  viewer.setAutoResize(defaults.automatic)
+}
+for (const id of ['open', 'choose', 'other']) el(id).onclick = () => bridge.open()
+el('cancel').onclick = () => close(active)
+el('retry').onclick = () => {
+  if (!active) return
+  active.traffic = []
+  active.stats = undefined
+  render()
+  active.viewer.reconnect()
+  active.viewer.activate(true)
+  active.viewer.focus()
+}
+el('sound').onclick = () => {
+  if (!active) return
+  active.viewer.setMuted(!active.stats?.muted)
+  active.viewer.focus()
+}
+async function capture() {
+  if (!active?.stats?.width || active.stats.state !== 'connected') return
+  try {
+    if (await active.viewer.screenshot()) notify('Снимок экрана сохранён.', 2500)
+  } catch {
+    notify('Не удалось сохранить снимок экрана.')
+  }
+}
+el('capture').onclick = capture
+for (const b of document.querySelectorAll<HTMLButtonElement>('[data-keys]')) {
+  b.onclick = () => {
+    closeMenus()
+    active?.viewer.focus()
+    active?.viewer.shortcut(b.dataset.keys as Parameters<Viewer['shortcut']>[0])
+  }
+}
+
+// Display defaults and live per-session preferences intentionally stay separate.
+function displayTarget() {
+  return editDefaults ? undefined : active
+}
+function setZoom(next: Zoom, target = displayTarget()) {
+  if (target) {
+    target.display.zoom = next
+    if (next === 'fit') target.viewer.resetView()
+    else target.viewer.setZoom(next)
+  } else {
+    defaults.zoom = next
+    savePreferences()
+  }
+  renderDisplay()
+}
+function scaleBy(factor: number, target = displayTarget()) {
+  if (target) target.viewer.zoomBy(factor)
+  else {
+    const start = typeof defaults.zoom === 'number' ? defaults.zoom : 100
+    setZoom(Math.min(400, Math.max(25, Math.round(start * factor))))
+  }
+}
+const zoomButtons = document.querySelectorAll<HTMLButtonElement>('[data-zoom]')
+for (const b of zoomButtons) {
+  b.onclick = () => {
+    const z = b.dataset.zoom!
+    const toolbar = !!b.closest('nav')
+    closeMenus()
+    setZoom((Number(z) || z) as Zoom, toolbar ? active : displayTarget())
+    if (toolbar) active?.viewer.focus()
+  }
+}
+el('fit').onclick = () => {
+  active?.viewer.resetView()
+  active?.viewer.focus()
+}
+el('out').onclick = () => {
+  active?.viewer.zoomBy(0.8)
+  active?.viewer.focus()
+}
+el('in').onclick = () => {
+  active?.viewer.zoomBy(1.25)
+  active?.viewer.focus()
+}
+el('reset').onclick = () => setZoom('fit')
+el('less').onclick = () => scaleBy(0.8)
+el('more').onclick = () => scaleBy(1.25)
+field('scale').oninput = () => setZoom(field('scale').valueAsNumber)
+el('region').onclick = el('area-select').onclick = () => {
+  active?.viewer.focus()
+  active?.viewer.selectArea()
+  notify('Выделите область мышью. Для отмены нажмите Esc.', 2500)
+}
+for (const key of ['automatic', 'retina'] as const) {
+  field(key).onchange = () => {
+    const target = displayTarget()
+    const value = field(key).checked
+    if (target) {
+      target.display[key] = value
+      if (key === 'automatic') target.viewer.setAutoResize(value)
+      if (key === 'retina') target.viewer.setRetina(value)
+    } else {
+      defaults[key] = value
+      savePreferences()
+    }
+    renderDisplay()
+  }
+}
+const filter = el('filter') as HTMLSelectElement
+filter.onchange = () => {
+  const target = displayTarget()
+  const value = filter.value as Filter
+  if (target) {
+    target.display.filter = value
+    target.viewer.setFilter(value)
+  } else {
+    defaults.filter = value
+    savePreferences()
+  }
+  renderDisplay()
+}
+function resetPreset() {
+  preset.value = ''
+  el('custom-size').hidden = true
+}
+function requestSize(w: number, h: number) {
+  if (!active?.stats?.agent || active.stats.state !== 'connected' || active.display.automatic || editDefaults)
+    return
+  active.viewer.setResolution(w, h)
+  resetPreset()
+  notify('Запрошено разрешение ' + w + ' × ' + h, 2200)
+  active.viewer.focus()
+}
+preset.onchange = () => {
+  if (preset.value === 'custom') {
+    el('custom-size').hidden = false
+    field('width').select()
+  } else if (preset.value) {
+    const [w, h] = preset.value.split('x').map(Number)
+    requestSize(w, h)
+  } else resetPreset()
+}
+el('custom-size').onsubmit = (e) => {
+  e.preventDefault()
+  requestSize(field('width').valueAsNumber, field('height').valueAsNumber)
+}
+function renderDisplay() {
+  const s = active?.stats
+  const hasFrame = s?.state === 'connected' && !!s.width
+  const percent = Math.round(s?.zoom || 100)
+  text('zoom-value', percent + '%')
+  for (const id of ['capture', 'fit', 'area-select', 'zoom']) button(id).disabled = !hasFrame
+  button('out').disabled = !hasFrame || percent <= 25
+  button('in').disabled = !hasFrame || percent >= 400
+  for (const b of zoomButtons) {
+    const zoom = (b.closest('nav') ? active : displayTarget())?.display.zoom ?? defaults.zoom
+    b.setAttribute('aria-pressed', String(b.dataset.zoom === String(zoom)))
+  }
+  if (panel !== 'display') return
+  const target = displayTarget()
+  const display = target?.display ?? defaults
+  const value = typeof display.zoom === 'number' ? display.zoom : target && hasFrame ? percent : null
+  el('defaults').hidden = !!target
+  field('scale').value = String(value ?? 100)
+  text('scale-value', value === null ? 'Авто' : Math.round(value) + '%')
+  button('more').disabled = (value ?? 100) >= 400
+  button('less').disabled = (value ?? 100) <= 25
+  button('region').disabled = !target || !hasFrame
+  for (const key of ['automatic', 'retina'] as const) field(key).checked = display[key]
+  filter.value = display.filter
+  text(
+    'filter-note',
+    {
+      sharp: 'Сглаживание с повышенной резкостью для текста и мелких деталей.',
+      smooth: 'Плавное сглаживание при изменении масштаба.',
+      pixel: 'Исходные пиксели без интерполяции.',
+    }[display.filter],
+  )
+  el('retina-option').hidden = !display.automatic
+  el('manual-size').hidden = !target || display.automatic
+  const hasAgent = !!target?.stats?.agent && target.stats.state === 'connected'
+  preset.disabled = !hasAgent
+  el('agent-hint').hidden = hasAgent
+  const selectedSize = hasAgent && target?.stats?.width ? dimensions(target.stats) : 'Выберите разрешение'
+  if (preset.options[0].text !== selectedSize) preset.options[0].text = selectedSize
+  if (!hasAgent || display.automatic) resetPreset()
+}
+
+function bytes(n: number) {
+  const units = ['Б', 'КиБ', 'МиБ', 'ГиБ']
+  let i = 0
+  while (n >= 1024 && i < units.length - 1) {
+    n /= 1024
+    i++
+  }
+  return n.toLocaleString('ru-RU', { maximumFractionDigits: 1 }) + ' ' + units[i]
+}
+function dimensions(s: Stats) {
+  return s.width ? s.width + ' × ' + s.height : '—'
+}
+function metric(n: number | null, unit: string) {
+  return n == null ? '—' : Math.round(n) + ' ' + unit
+}
+
+field('sync').onchange = () => {
+  if (!active?.session.clipboardAllowed || active.stats?.state !== 'connected') return
+  active.clipboard = field('sync').checked
+  active.viewer.setClipboard(active.clipboard)
+  render()
+}
+function renderClipboard() {
+  const s = active?.stats
+  const allowed = !!active?.session.clipboardAllowed
+  const connected = s?.state === 'connected'
+  const synced = connected && allowed && !!active?.clipboard && s.agent
+  el('clipboard-led').dataset.state = synced ? 'connected' : ''
+  if (panel !== 'clipboard') return
+  field('sync').disabled = !connected || !allowed
+  field('sync').checked = !!active?.clipboard && allowed
+  text(
+    'sync-info',
+    !connected
+      ? 'Для синхронизации подключитесь к виртуальной машине.'
+      : !allowed
+        ? 'Передача текста запрещена в файле .vv.'
+        : !s.agent
+          ? 'Ожидание SPICE vdagent в гостевой системе.'
+          : synced
+            ? 'Синхронизация текста включена'
+            : 'Синхронизация текста выключена',
+  )
+  el('sync-info').classList.toggle('ready', synced)
+  text('rx', s ? bytes(s.received) : '—')
+  text('tx', s ? bytes(s.sent) : '—')
+  el('traffic').hidden = !connected || !allowed
+  if (connected && active) {
+    text('rate', bytes(s.rate) + '/с')
+    const data = active.traffic
+    const peak = Math.max(1, ...data)
+    const points = data.map((v, i) => [((30 - data.length + i) * 300) / 29, 86 - (82 * v) / peak])
+    const path = points.length > 1 ? 'M' + points.join('L') : ''
+    el('trace').setAttribute('d', path)
+    el('area').setAttribute('d', path ? path + 'L300 88 L' + points[0][0] + ' 88Z' : '')
+  }
+}
+window.setInterval(() => {
+  for (const t of tabs) {
+    if (t.stats?.state !== 'connected') continue
+    t.traffic.push(t.stats.rate)
+    if (t.traffic.length > 30) t.traffic.shift()
+  }
+  if (panel === 'clipboard') renderClipboard()
+}, 1000)
+
+function render() {
+  const s = active?.stats
+  const state = s?.state ?? (active ? 'connecting' : '')
+  const connected = state === 'connected'
+  el('welcome').hidden = !!active
+  el('connection').hidden = !active || (connected && !!s?.width)
+  if (active && !el('connection').hidden) {
+    const connecting = state === 'connecting' || connected
+    const failed = state === 'error'
+    const stateIcon = el('state-icon')
+    const iconClass = connecting ? 'connecting' : state
+    if (stateIcon.className !== iconClass) {
+      stateIcon.className = iconClass
+      stateIcon.replaceChildren(icon(connecting ? LoaderCircle : failed ? TriangleAlert : Unplug))
+    }
+    text(
+      'state-title',
+      connected
+        ? 'Ожидание изображения…'
+        : connecting
+          ? 'Подключение…'
+          : failed
+            ? 'Не удалось подключиться'
+            : 'Соединение закрыто',
+    )
+    text('state-detail', connected ? active.session.title : s?.message || active.session.title)
+    button('retry').hidden = button('other').hidden = connecting
+    button('cancel').hidden = !connecting
+  }
+  if (connected && pendingClipboardPanel && !immersive) {
+    pendingClipboardPanel = false
+    if (!panel) {
+      showPanel('clipboard')
+      return
+    }
+  }
+  button('keys').disabled = !connected
+  button('stats').disabled = !active
+  button('sound').disabled = !connected || !s?.audio
+  const muted = !!s?.muted
+  if (el('sound').dataset.muted !== String(muted)) {
+    el('sound').replaceChildren(icon(muted ? VolumeX : Volume2))
+    el('sound').dataset.muted = String(muted)
+  }
+  title('sound', button('sound').disabled ? 'Звук недоступен' : muted ? 'Включить звук' : 'Выключить звук')
+  el('spice-led').dataset.state = state
+  const status = !active
+    ? 'Нет подключения'
+    : state === 'error'
+      ? 'Ошибка подключения'
+      : state === 'disconnected'
+        ? 'Соединение закрыто'
+        : connected
+          ? 'Подключено'
+          : 'Подключение…'
+  text('session-state', status)
+  el('session-state').hidden = connected && !!s?.width
+  el('brief').hidden = !el('session-state').hidden
+  if (s && connected) {
+    text('brief-size', dimensions(s))
+    text('brief-fps', metric(s.fps, 'FPS'))
+    el('brief-rtt').hidden = s.rtt == null
+    if (s.rtt != null) text('brief-rtt', 'RTT ' + metric(s.rtt, 'мс'))
+  }
+  if (panel === 'stats') {
+    text('resolution', s ? dimensions(s) : '—')
+    text('fps', connected && s ? metric(s.fps, 'FPS') : '—')
+    text('rtt', connected && s ? metric(s.rtt, 'мс') : '—')
+    text('cpu', connected && s ? metric(s.cpu, '%') : '—')
+    text('memory', connected && s ? metric(s.memory, 'МБ') : '—')
+    text('agent', connected ? (s?.agent ? 'Подключён' : 'Недоступен') : '—')
+  }
+  renderDisplay()
+  renderClipboard()
+}
+
+function reveal(on: boolean) {
+  document.body.classList.toggle('reveal', on)
+  if (!on) closeMenus()
+}
+let hideControls = 0
+function scheduleHide() {
+  window.clearTimeout(hideControls)
+  hideControls = window.setTimeout(() => {
+    hideControls = 0
+    if (!document.querySelector('.menu:not([hidden])')) reveal(false)
+  }, 650)
+}
+document.addEventListener('pointermove', (e) => {
+  if (!immersive) return
+  if (e.clientY <= 5 && !e.buttons) {
+    window.clearTimeout(hideControls)
+    hideControls = 0
+    reveal(true)
+  } else if (document.body.classList.contains('reveal')) {
+    if (e.clientY < 99) {
+      window.clearTimeout(hideControls)
+      hideControls = 0
+    } else if (!hideControls && !document.querySelector('header:hover, nav:hover')) scheduleHide()
+  }
+})
+bridge.onFullscreen((on) => {
+  if (immersive === on) return
+  immersive = on
+  document.body.classList.toggle('fullscreen', on)
+  reveal(false)
+  if (on) {
+    restorePanel = panel
+    restoreDefaults = editDefaults
+    showPanel()
+    title('fullscreen', 'Выйти из полноэкранного режима (⌃⌘F)')
+    button('fullscreen').replaceChildren(icon(Minimize), 'Выйти')
+    notify('Выход из полноэкранного режима — Esc или ⌃⌘F. Панель управления у верхнего края.', 4200)
+  } else {
+    el('notice').hidden = true
+    title('fullscreen', 'На весь экран (⌃⌘F)')
+    button('fullscreen').replaceChildren(icon(Maximize))
+    showPanel(active || restorePanel !== 'stats' ? restorePanel : undefined, restoreDefaults)
+  }
+  active?.viewer.focus()
+})
+button('fullscreen').onclick = () => bridge.fullscreen()
+window.addEventListener('dragover', (e) => {
+  if (e.dataTransfer?.types.includes('Files')) el('drop').hidden = false
+})
+window.addEventListener('dragleave', (e) => {
+  if (!e.relatedTarget) el('drop').hidden = true
+})
+window.addEventListener(
+  'drop',
+  () => {
+    el('drop').hidden = true
+  },
+  true,
+)
+
+bridge.onOpen(open)
+bridge.onError((message) => notify(message))
+bridge.onAction((action) => {
+  switch (action) {
+    case 'clipboard':
+      togglePanel('clipboard')
+      break
+    case 'settings':
+      togglePanel('settings')
+      break
+    case 'close':
+      close(active)
+      break
+    case 'next':
+      cycle(1)
+      break
+    case 'prev':
+      cycle(-1)
+      break
+    case 'screenshot':
+      void capture()
+      break
+    case 'zoom-in':
+      active?.viewer.zoomBy(1.25)
+      break
+    case 'zoom-out':
+      active?.viewer.zoomBy(0.8)
+      break
+    case 'zoom-fit':
+      active?.viewer.resetView()
+      break
+  }
+})
+render()
+bridge.ready()

@@ -1,0 +1,37 @@
+--- a/src/channel-main.c
++++ b/src/channel-main.c
+@@ -1142,8 +1142,6 @@
+     if (c->disable_display_position == FALSE ||
+         c->disable_display_align == FALSE)
+         mon->flags |= VD_AGENT_CONFIG_MONITORS_FLAG_USE_POS;
+-
+-    mon->flags |= VD_AGENT_CONFIG_MONITORS_FLAG_PHYSICAL_SIZE;
+ 
+     CHANNEL_DEBUG(channel, "sending new monitors config to guest");
+     j = 0;
+@@ -1177,9 +1175,15 @@
+         }
+         mm[j].width = c->display[i].width_mm;
+         mm[j].height = c->display[i].height_mm;
++        if (mm[j].width && mm[j].height)
++            mon->flags |= VD_AGENT_CONFIG_MONITORS_FLAG_PHYSICAL_SIZE;
+         j++;
+     }
+ 
++    /* Legacy vdagentd expects only the pixel geometry when no mm are known. */
++    if (!(mon->flags & VD_AGENT_CONFIG_MONITORS_FLAG_PHYSICAL_SIZE))
++        size -= sizeof(VDAgentMonitorMM) * monitors;
++
+     if (c->disable_display_align == FALSE)
+         monitors_align(mon->monitors, mon->num_of_monitors);
+ 
+@@ -1197,7 +1201,8 @@
+ 
+ static SpiceAudio *spice_main_get_audio(const SpiceMainChannel *channel)
+ {
+-    return spice_audio_get(spice_channel_get_session(SPICE_CHANNEL(channel)), NULL);
++    /* AudioQueue handles playback. Do not auto-probe a microphone for volume sync. */
++    return NULL;
+ }
+ 
+ static void audio_playback_volume_info_cb(GObject *object, GAsyncResult *res, gpointer user_data)

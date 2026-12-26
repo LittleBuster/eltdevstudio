@@ -1,0 +1,9 @@
+.DS_Store
+/node_modules/
+/build/
+/dist/
+/release/
+*.[vV][vV]
+*.log
+.env
+.env.*

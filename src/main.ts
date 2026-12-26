@@ -1,0 +1,449 @@
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  Menu,
+  MessageChannelMain,
+  clipboard,
+  utilityProcess,
+  nativeImage,
+} from 'electron'
+import type { UtilityProcess, MenuItemConstructorOptions } from 'electron'
+import { open, writeFile } from 'node:fs/promises'
+import { join, extname, resolve } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { MAX_VV, parseVV } from './vv'
+import type { Action } from './shared'
+
+const smoke = process.argv.includes('--smoke-test')
+const fromArgs = (args: string[]) =>
+  args.filter((s) => !s.startsWith('-') && /\.vv$/i.test(s)).map((s) => resolve(s))
+const queue = fromArgs(process.argv.slice(1))
+const smokeSession = smoke && queue.length > 0
+let win: BrowserWindow | null = null
+let ready = false,
+  active = '',
+  switching = false,
+  picking = false
+type Entry = ReturnType<typeof parseVV> & {
+  child?: UtilityProcess
+  sync: boolean
+  enabled: boolean
+  agent: boolean
+  last: string | null
+}
+const tabs = new Map<string, Entry>()
+function emit(name: string, ...args: unknown[]) {
+  if (ready && win && !win.isDestroyed()) win.webContents.send(name, ...args)
+}
+function launch() {
+  const env = { ...process.env, GST_REGISTRY_1_0: join(app.getPath('userData'), 'gst-registry.bin') }
+  return utilityProcess.fork(join(__dirname, 'worker.cjs'), [], {
+    serviceName: 'SpiceBridge512 · SPICE',
+    env,
+  })
+}
+function stop(tab: Entry) {
+  const child = tab.child
+  tab.child = undefined
+  tab.agent = tab.enabled = false
+  tab.last = ''
+  if (!child) return
+  child.postMessage({ kind: 'stop' })
+  setTimeout(() => {
+    if (child.pid) child.kill()
+  }, 1200).unref()
+}
+function clear() {
+  for (const entry of tabs.values()) stop(entry)
+  tabs.clear()
+  active = ''
+  ready = false
+}
+const MAX_TEXT = 16 * 1024 * 1024
+function updateClipboard() {
+  for (const [id, t] of tabs) {
+    const enabled = !!(id === active && t.sync && t.clipboardAllowed && t.child)
+    if (t.enabled === enabled) continue
+    t.enabled = enabled
+    // Do not export pre-existing clipboard contents on connect or tab switch.
+    t.last = null
+    t.child?.postMessage({ kind: 'clipboard', enabled })
+  }
+}
+let polling = false
+async function poll() {
+  const t = tabs.get(active)
+  if (!t?.enabled || !t.agent || !t.child) return
+  if (polling) return
+  polling = true
+  let text: string
+  const base = t.last
+  try {
+    text = await clipboard.readText()
+  } catch {
+    return
+  } finally {
+    polling = false
+  }
+  if (!t.enabled || t !== tabs.get(active) || t.last !== base || !t.child) return
+  if (base === null) {
+    t.last = text
+    return
+  }
+  if (text === t.last) return
+  t.last = text
+  const size = Buffer.byteLength(text)
+  if (size > 0 && size <= MAX_TEXT) {
+    t.child.postMessage({ kind: 'send', text })
+    emit('transfer', active, 0, size)
+  } else t.child.postMessage({ kind: 'send', text: '' })
+}
+function start(id: string) {
+  const t = tabs.get(id)
+  if (!t || !win) return
+  stop(t)
+  const child = launch()
+  t.child = child
+  const { port1, port2 } = new MessageChannelMain()
+  child.on('message', (m) => {
+    if (child !== t.child) return
+    if (m.type === 'agent') t.agent = !!m.connected
+    if (m.type === 'clipboard' && t.enabled && id === active && typeof m.text === 'string') {
+      const length = Buffer.byteLength(m.text)
+      if (length > 0 && length <= MAX_TEXT && t.last !== m.text) {
+        t.last = m.text
+        void clipboard
+          .writeText(m.text)
+          .then(() => emit('transfer', id, length, 0))
+          .catch(() => emit('problem', 'macOS не разрешила запись в буфер обмена.'))
+      }
+    }
+    if (m.type === 'done') {
+      t.child = undefined
+      t.enabled = t.agent = false
+      t.last = ''
+    }
+  })
+  child.once('exit', () => {
+    if (t.child !== child) return
+    t.child = undefined
+    t.enabled = t.agent = false
+    t.last = ''
+    emit('ended', id, 'Сеанс SPICE завершился неожиданно. Попробуйте подключиться заново.')
+  })
+  win.webContents.postMessage('channel', id, [port2])
+  child.postMessage({ kind: 'start', options: t.options }, [port1])
+  updateClipboard()
+}
+async function load(path: string) {
+  try {
+    if (extname(path).toLowerCase() !== '.vv') throw Error('Перетащите файл подключения с расширением .vv.')
+    if (tabs.size >= 16) throw Error('Закройте одну из открытых вкладок.')
+    const f = await open(path, 'r').catch(() => {
+      throw Error('Не удалось прочитать файл .vv.')
+    })
+    let input: string
+    try {
+      const meta = await f.stat()
+      if (!meta.isFile() || meta.size > MAX_VV) throw Error('Ожидается файл .vv размером до 1 МБ.')
+      const bytes = Buffer.alloc(meta.size)
+      let offset = 0
+      while (offset < bytes.length) {
+        const { bytesRead } = await f.read(bytes, offset, bytes.length - offset, offset)
+        if (!bytesRead) throw Error('Не удалось прочитать файл .vv целиком.')
+        offset += bytesRead
+      }
+      input = bytes.toString('utf8')
+    } finally {
+      await f.close()
+    }
+    const session = parseVV(input)
+    if (!win || !ready) return
+    const id = randomUUID()
+    tabs.set(id, { ...session, sync: false, agent: false, enabled: false, last: '' })
+    emit('session', {
+      id,
+      title: session.title,
+      host: session.options.host,
+      clipboardAllowed: session.clipboardAllowed,
+    })
+    if (session.fullscreen && !win.isFullScreen()) toggle()
+  } catch (e) {
+    emit('problem', e instanceof Error && !('code' in e) ? e.message : 'Не удалось прочитать файл .vv.')
+    if (smoke) app.exit(1)
+  }
+}
+let draining = false
+async function enqueue(paths: string[]) {
+  for (const p of paths) if (!queue.includes(p)) queue.push(p)
+  if (!ready || draining) return
+  draining = true
+  try {
+    while (ready && queue.length) await load(queue.shift()!)
+  } finally {
+    draining = false
+  }
+}
+async function choose() {
+  if (!win || picking) return
+  picking = true
+  try {
+    const files = await dialog.showOpenDialog(win, {
+      title: 'Открыть подключение SPICE',
+      properties: ['openFile', 'multiSelections'],
+      filters: [{ name: 'Файл подключения SPICE', extensions: ['vv'] }],
+    })
+    if (!files.canceled) await enqueue(files.filePaths)
+  } finally {
+    picking = false
+  }
+}
+function toggle() {
+  if (win && !switching) {
+    switching = true
+    win.setFullScreen(!win.isFullScreen())
+    setTimeout(() => {
+      switching = false
+    }, 1800).unref()
+  }
+}
+function menu() {
+  const item = (label: string, accelerator: string, key: Action): MenuItemConstructorOptions => ({
+    label,
+    accelerator,
+    click: () => emit('action', key),
+  })
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate([
+      {
+        label: 'SpiceBridge512',
+        submenu: [
+          { label: 'О SpiceBridge512', role: 'about' },
+          item('Настройки…', 'Cmd+,', 'settings'),
+          { type: 'separator' },
+          { label: 'Скрыть', role: 'hide' },
+          { label: 'Завершить SpiceBridge512', role: 'quit' },
+        ],
+      },
+      {
+        label: 'Файл',
+        submenu: [
+          { label: 'Открыть .vv…', accelerator: 'Cmd+O', click: choose },
+          item('Снимок экрана…', 'Cmd+Shift+S', 'screenshot'),
+          {
+            label: 'Закрыть вкладку',
+            accelerator: 'Cmd+W',
+            click: () => (tabs.size ? emit('action', 'close') : win?.close()),
+          },
+        ],
+      },
+      {
+        label: 'Правка',
+        submenu: [
+          { role: 'undo' },
+          { role: 'redo' },
+          { type: 'separator' },
+          { role: 'cut' },
+          { role: 'copy' },
+          { role: 'paste' },
+          { role: 'selectAll' },
+        ],
+      },
+      {
+        label: 'Вид',
+        submenu: [
+          item('Увеличить', 'Cmd+=', 'zoom-in'),
+          item('Уменьшить', 'Cmd+-', 'zoom-out'),
+          item('Вписать в окно', 'Cmd+0', 'zoom-fit'),
+          { type: 'separator' },
+          item('Буфер обмена', 'Cmd+Shift+C', 'clipboard'),
+          { label: 'Полноэкранный режим', accelerator: 'Ctrl+Cmd+F', click: toggle },
+        ],
+      },
+      {
+        label: 'Окно',
+        submenu: [
+          { role: 'minimize' },
+          { role: 'zoom' },
+          { type: 'separator' },
+          item('Следующая вкладка', 'Ctrl+Tab', 'next'),
+          item('Предыдущая вкладка', 'Ctrl+Shift+Tab', 'prev'),
+        ],
+      },
+    ]),
+  )
+}
+function create() {
+  const w = new BrowserWindow({
+    width: 1320,
+    height: 840,
+    minWidth: 920,
+    minHeight: 600,
+    show: false,
+    titleBarStyle: 'hidden',
+    trafficLightPosition: { x: 18, y: 18 },
+    backgroundColor: '#0d131b',
+    title: 'SpiceBridge512',
+    webPreferences: {
+      preload: join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      webviewTag: false,
+      webgl: true,
+    },
+  })
+  win = w
+  const wc = w.webContents
+  wc.setWindowOpenHandler(() => ({ action: 'deny' }))
+  wc.on('will-navigate', (e) => e.preventDefault())
+  wc.session.setPermissionRequestHandler((sender, permission, cb) =>
+    cb(sender === wc && permission === 'pointerLock'),
+  )
+  wc.on('render-process-gone', () => {
+    clear()
+    if (smoke) app.exit(1)
+  })
+  wc.on('did-fail-load', () => {
+    if (smoke) app.exit(1)
+  })
+  w.on('enter-full-screen', () => {
+    switching = false
+    emit('fullscreen', true)
+  })
+  w.on('leave-full-screen', () => {
+    switching = false
+    emit('fullscreen', false)
+  })
+  w.on('closed', () => {
+    clear()
+    win = null
+  })
+  w.on('ready-to-show', () => {
+    if (!smoke) w.show()
+  })
+  void w.loadFile(join(__dirname, 'index.html'), smoke ? { search: 'smoke' } : {})
+}
+const on = (name: string, fn: (...args: any[]) => void) =>
+  ipcMain.on(name, (evt, ...args) => {
+    if (evt.sender === win?.webContents && evt.senderFrame === evt.sender.mainFrame) fn(...args)
+  })
+on('ready', () => {
+  ready = true
+  void enqueue([])
+})
+on('open', choose)
+on('drop', (files: string[]) => {
+  if (Array.isArray(files)) void enqueue(files.filter((p) => typeof p === 'string').slice(0, 16))
+})
+on('connect', start)
+on('abort', (id: string) => {
+  const entry = tabs.get(id)
+  if (entry) stop(entry)
+})
+on('close', (id: string) => {
+  const entry = tabs.get(id)
+  if (entry) stop(entry)
+  tabs.delete(id)
+  if (active === id) active = ''
+})
+on('active', (id: string, value: boolean) => {
+  if (!tabs.has(id)) return
+  if (value) active = id
+  else if (active === id) active = ''
+  updateClipboard()
+})
+on('clipboard', (id: string, value: boolean) => {
+  const t = tabs.get(id)
+  if (t) {
+    t.sync = value === true
+    updateClipboard()
+  }
+})
+on('fullscreen', toggle)
+ipcMain.handle('screenshot', async (evt, bytes: ArrayBuffer) => {
+  if (
+    !win ||
+    evt.sender !== win.webContents ||
+    !(bytes instanceof ArrayBuffer) ||
+    bytes.byteLength > 128 * 1024 * 1024
+  )
+    return false
+  const png = Buffer.from(bytes)
+  if (!png.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) return false
+  const { filePath, canceled } = await dialog.showSaveDialog(win, {
+    defaultPath: 'SpiceBridge512-' + new Date().toISOString().slice(0, 19).replaceAll(':', '-') + '.png',
+    filters: [{ name: 'Изображение PNG', extensions: ['png'] }],
+  })
+  if (!filePath || canceled) return false
+  try {
+    await writeFile(filePath, png)
+    return true
+  } catch {
+    emit('problem', 'Не удалось сохранить снимок.')
+    return false
+  }
+})
+let smokeReady = false
+function verify() {
+  const probe = launch()
+  let native = false,
+    ui = false,
+    frame = !smokeSession
+  function check() {
+    if (ui && frame && native && smokeReady) {
+      console.log('SpiceBridge512 ready: renderer and SPICE' + (smokeSession ? ' + remote frame' : ''))
+      probe.kill()
+      app.exit(0)
+    }
+  }
+  on('ready', () => {
+    smokeReady = true
+    check()
+  })
+  probe.on('message', (m) => {
+    native = !!m.ok
+    check()
+  })
+  probe.postMessage({ kind: 'probe' })
+  on('smoke', (phase: string) => {
+    console.log('smoke:', phase)
+    if (phase === 'WebGL2' || phase === 'Canvas2D') ui = true
+    if (phase.startsWith('frame:')) frame = true
+    if (phase === 'failed') app.exit(1)
+    check()
+  })
+  setTimeout(() => {
+    console.error('Smoke test timed out', { ui, frame, native })
+    app.exit(1)
+  }, 60000).unref()
+}
+if (!smoke && !app.requestSingleInstanceLock()) {
+  app.exit(0)
+} else {
+  app.setName('SpiceBridge512')
+  app.on('open-file', (event, path) => {
+    event.preventDefault()
+    void enqueue([path])
+    if (win) {
+      win.show()
+      win.focus()
+    }
+  })
+  app.on('second-instance', (_, args) => {
+    win?.show()
+    win?.focus()
+    void enqueue(fromArgs(args))
+  })
+  app.on('window-all-closed', () => app.quit())
+  app.on('before-quit', clear)
+  app.whenReady().then(() => {
+    if (!app.isPackaged) app.dock?.setIcon(nativeImage.createFromPath(join(__dirname, '../assets/icon.png')))
+    menu()
+    if (smoke) verify()
+    create()
+    setInterval(poll, 350).unref()
+  })
+}

@@ -1,0 +1,39 @@
+import { contextBridge, ipcRenderer as ipc, webUtils } from 'electron'
+import type { Client } from './shared'
+const api: Client = {
+  ready: () => ipc.send('ready'),
+  open: () => ipc.send('open'),
+  drop: (files) =>
+    ipc.send(
+      'drop',
+      files.slice(0, 16).map((file) => webUtils.getPathForFile(file)),
+    ),
+  connect: (id) => ipc.send('connect', id),
+  abort: (id) => ipc.send('abort', id),
+  close: (id) => ipc.send('close', id),
+  active: (id, on) => ipc.send('active', id, on),
+  clipboard: (id, on) => ipc.send('clipboard', id, on),
+  fullscreen: () => ipc.send('fullscreen'),
+  screenshot: (bytes) => ipc.invoke('screenshot', bytes),
+  onOpen: (cb) => {
+    ipc.on('session', (_, session) => cb(session))
+  },
+  onError: (cb) => {
+    ipc.on('problem', (_, msg) => cb(msg))
+  },
+  onEnd: (cb) => {
+    ipc.on('ended', (_, id, msg) => cb(id, msg))
+  },
+  onAction: (cb) => {
+    ipc.on('action', (_, action) => cb(action))
+  },
+  onFullscreen: (cb) => {
+    ipc.on('fullscreen', (_, on) => cb(on))
+  },
+  onTransfer: (cb) => {
+    ipc.on('transfer', (_, id, rx, tx) => cb(id, rx, tx))
+  },
+  smoke: (phase) => ipc.send('smoke', phase),
+}
+ipc.on('channel', (event, id) => window.postMessage({ kind: 'spice-port', id }, '*', event.ports))
+contextBridge.exposeInMainWorld('spice', api)

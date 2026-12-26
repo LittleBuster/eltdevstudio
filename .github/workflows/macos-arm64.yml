@@ -1,0 +1,49 @@
+name: macOS ARM64 DMG
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dmg:
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Check CPU and install SPICE
+        run: |
+          test "$(uname -m)" = arm64
+          test "$(node -p process.arch)" = arm64
+          brew install pkgconf meson ninja spice-protocol glib glib-networking json-glib pixman openssl opus lz4 jpeg-turbo gstreamer gettext ca-certificates
+          pkg-config --modversion spice-protocol gio-2.0 gstreamer-1.0
+      - run: npm ci
+      - run: npm test
+      - run: npm run dmg
+      - run: npm run test:native
+      - name: Verify the packaged client on Apple Silicon
+        timeout-minutes: 3
+        run: |
+          app=release/SpiceBridge512.app
+          bin="$app/Contents/MacOS/SpiceBridge512"
+          test "$(lipo -archs "$bin")" = arm64
+          test "$(lipo -archs "$app/Contents/Resources/app/build/spice.node")" = arm64
+          codesign --verify --deep --strict "$app"
+          "$bin" --smoke-test
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: SpiceBridge512-macOS-arm64
+          path: release/SpiceBridge512-*-arm64.dmg
+          if-no-files-found: error
+          compression-level: 0

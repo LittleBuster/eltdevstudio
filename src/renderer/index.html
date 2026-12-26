@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; base-uri 'none'; form-action 'none'">
+  <title>SpiceBridge512</title>
+  <link rel="stylesheet" href="./style.css">
+  <script defer src="./ui.js"></script>
+</head>
+<body>
+  <header>
+    <div class="brand"><img src="../assets/icon.png" width="34" height="34" alt="">SpiceBridge<span>512</span></div>
+    <div id="tabs" aria-label="Подключения"></div>
+    <button id="open" title="Открыть файл .vv в новой вкладке (⌘O)"><i data-lucide="plus"></i></button>
+  </header>
+
+  <nav aria-label="Управление сеансом">
+    <button id="fullscreen" title="На весь экран (⌃⌘F)"><i data-lucide="maximize"></i></button>
+    <button id="capture" title="Сохранить снимок экрана (⇧⌘S)" disabled><i data-lucide="camera"></i></button>
+    <span class="divider"></span>
+    <div class="dropdown">
+      <button id="keys" title="Отправить сочетание клавиш" aria-expanded="false" aria-controls="keys-menu" disabled>
+        <i data-lucide="keyboard"></i><i data-lucide="chevron-down"></i>
+      </button>
+      <div class="menu" id="keys-menu" hidden>
+        <button data-keys="ctrl-alt-del">Ctrl + Alt + Delete</button>
+        <button data-keys="alt-tab">Alt + Tab</button>
+        <button data-keys="super">Super</button>
+        <span class="divider"></span>
+        <button data-keys="ctrl-c">Копировать <kbd>Ctrl C</kbd></button>
+        <button data-keys="ctrl-v">Вставить <kbd>Ctrl V</kbd></button>
+        <button data-keys="ctrl-shift-v">Вставить в терминал <kbd>Ctrl ⇧ V</kbd></button>
+      </div>
+    </div>
+    <span class="divider"></span>
+    <button id="out" title="Уменьшить" disabled><i data-lucide="zoom-out"></i></button>
+    <div class="dropdown">
+      <button id="zoom" title="Масштаб экрана" aria-expanded="false" aria-controls="zoom-menu" disabled>
+        <span id="zoom-value">100%</span><i data-lucide="chevron-down"></i>
+      </button>
+      <div class="menu" id="zoom-menu" hidden>
+        <button data-zoom="fit">Вписать в окно</button>
+        <button data-zoom="fill">Заполнить окно</button>
+        <button data-zoom="stretch">Растянуть</button>
+        <button data-zoom="native">Пиксель в пиксель</button>
+        <span class="divider"></span>
+        <button data-zoom="25">25%</button>
+        <button data-zoom="50">50%</button>
+        <button data-zoom="75">75%</button>
+        <button data-zoom="100">100%</button>
+        <button data-zoom="125">125%</button>
+        <button data-zoom="150">150%</button>
+        <button data-zoom="200">200%</button>
+        <button data-zoom="300">300%</button>
+        <button data-zoom="400">400%</button>
+      </div>
+    </div>
+    <button id="in" title="Увеличить" disabled><i data-lucide="zoom-in"></i></button>
+    <span class="divider"></span>
+    <button id="fit" title="Вписать экран в окно" disabled><i data-lucide="scan"></i></button>
+    <button id="area-select" title="Увеличить область" disabled><i data-lucide="square-dashed-mouse-pointer"></i></button>
+    <button id="display" title="Изображение и разрешение" aria-controls="display-panel"><i data-lucide="monitor"></i>Экран</button>
+    <button id="sound" title="Звук недоступен" disabled><i data-lucide="volume-2"></i></button>
+    <div class="space"></div>
+    <button id="stats" title="Статистика сеанса" aria-controls="stats-panel" disabled><i data-lucide="activity"></i></button>
+    <span class="divider"></span>
+    <button id="clipboard" title="Буфер обмена (⇧⌘C)" aria-controls="clipboard-panel"><i data-lucide="clipboard"></i>Буфер</button>
+    <button id="settings" title="Настройки (⌘,)" aria-controls="settings-panel"><i data-lucide="settings"></i></button>
+  </nav>
+
+  <main>
+    <section id="workspace" aria-label="Экран виртуальной машины">
+      <div id="surfaces"></div>
+      <section id="welcome" class="center">
+        <svg id="cables" viewBox="0 0 1240 650" preserveAspectRatio="none" fill="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="tint">
+              <stop stop-color="#35e4b7"/><stop offset=".43" stop-color="#35e4b7" stop-opacity="0"/>
+              <stop offset=".57" stop-color="#2abfff" stop-opacity="0"/><stop offset="1" stop-color="#2abfff"/>
+            </linearGradient>
+            <path id="curve" d="M-20 240C187 250 210 478 491 509S966 406 1028 303S1163 204 1260 186"/>
+          </defs>
+          <g stroke="url(#tint)">
+            <use href="#curve" opacity=".12" transform="translate(0 64)"/>
+            <use href="#curve" opacity=".18" transform="translate(0 32)"/>
+            <use href="#curve" opacity=".6" stroke-width="1.5"/>
+            <use href="#curve" opacity=".18" transform="translate(0 -32)"/>
+            <use href="#curve" opacity=".12" transform="translate(0 -64)"/>
+          </g>
+          <circle cx="123" cy="292" r="3" fill="#58e8c1"/>
+          <circle cx="1028" cy="303" r="3" fill="#49ceff"/>
+        </svg>
+        <div class="intro">
+          <img src="../assets/icon.png" alt="" draggable="false" width="132" height="132">
+          <h1>Перетащите сюда файл <b>.vv</b></h1>
+          <p>Файл подключения SPICE можно также открыть из Finder</p>
+          <button id="choose" class="primary"><i data-lucide="folder-open"></i>Открыть файл .vv <kbd>⌘ O</kbd></button>
+        </div>
+      </section>
+      <section id="connection" class="center" role="status" hidden>
+        <div id="state-icon"></div>
+        <h1 id="state-title"></h1>
+        <p id="state-detail"></p>
+        <div id="state-buttons">
+          <button id="retry" class="primary"><i data-lucide="refresh-cw"></i>Повторить</button>
+          <button id="other" class="secondary">Другой файл .vv</button>
+          <button id="cancel" class="secondary">Отменить</button>
+        </div>
+      </section>
+      <div id="drop" class="center" hidden><i data-lucide="file-up"></i>Отпустите файл .vv для подключения</div>
+      <div id="notice" role="alert" hidden><span></span><button title="Закрыть уведомление"><i data-lucide="x"></i></button></div>
+    </section>
+
+    <aside hidden>
+      <div class="panel-heading">
+        <h2></h2>
+        <button id="hide" title="Закрыть панель"><i data-lucide="x"></i></button>
+      </div>
+      <section id="display-panel" hidden>
+        <p id="defaults" class="hint">Эти настройки применятся к новым подключениям.</p>
+        <div class="modes">
+          <button data-zoom="fit"><i data-lucide="scan"></i>Вписать<small>Весь кадр</small></button>
+          <button data-zoom="fill"><i data-lucide="crop"></i>Заполнить<small>Обрезать края</small></button>
+          <button data-zoom="stretch"><i data-lucide="move-horizontal"></i>Растянуть<small>По двум осям</small></button>
+          <button data-zoom="native"><i data-lucide="grid-2x2"></i>Пиксель в пиксель<small>С учётом Retina</small></button>
+        </div>
+        <label id="scale-heading" for="scale">Масштаб <output id="scale-value"></output></label>
+        <div class="range">
+          <button id="less" title="Уменьшить (⌘−)"><i data-lucide="minus"></i></button>
+          <input type="range" id="scale" min="25" max="400" step="1">
+          <button id="more" title="Увеличить (⌘+)"><i data-lucide="plus"></i></button>
+        </div>
+        <div class="tools">
+          <button id="region" class="secondary"><i data-lucide="square-dashed-mouse-pointer"></i>Увеличить область</button>
+          <button id="reset" title="Вписать в окно (⌘0)"><i data-lucide="scan"></i>Сброс</button>
+        </div>
+        <label class="row" id="filter-row">Фильтр
+          <select id="filter">
+            <option value="sharp">Чёткий</option>
+            <option value="smooth">Мягкий</option>
+            <option value="pixel">Без сглаживания</option>
+          </select>
+        </label>
+        <p id="filter-note" class="helper"></p>
+        <div class="block">
+          <h3>Разрешение гостевой системы</h3>
+          <label class="row">По размеру окна<input id="automatic" type="checkbox" role="switch"></label>
+          <label class="row" id="retina-option">Учитывать Retina<input id="retina" type="checkbox" role="switch"></label>
+          <div id="manual-size">
+            <select id="preset" aria-label="Разрешение гостевой системы">
+              <option value="">Выберите разрешение</option>
+              <option value="1024x768">1024 × 768</option>
+              <option value="1280x720">1280 × 720</option>
+              <option value="1440x900">1440 × 900</option>
+              <option value="1920x1080">1920 × 1080</option>
+              <option value="2560x1440">2560 × 1440</option>
+              <option value="custom">Свой размер…</option>
+            </select>
+            <form id="custom-size" hidden>
+              <input type="number" id="width" aria-label="Ширина" min="640" max="5120" value="1920" required>
+              ×
+              <input type="number" id="height" aria-label="Высота" min="480" max="2880" value="1080" required>
+              <button class="primary" title="Применить разрешение"><i data-lucide="check"></i></button>
+            </form>
+          </div>
+          <p class="helper" id="agent-hint">Для смены разрешения нужен SPICE vdagent в гостевой системе.</p>
+        </div>
+        <p class="hint">Двигайте увеличенный кадр мышью с зажатой ⌥. Для масштаба используйте трекпад или ⌘ и колесо мыши.</p>
+      </section>
+      <section id="clipboard-panel" hidden>
+        <label class="row">Синхронизация<input type="checkbox" role="switch" id="sync"></label>
+        <p class="helper" id="sync-info"></p>
+        <div class="row"><i data-lucide="monitor"></i>Гость → Mac <span id="rx">—</span></div>
+        <div class="row"><i data-lucide="laptop"></i>Mac → Гость <span id="tx">—</span></div>
+        <div class="block" id="traffic">
+          <h3>Скорость приёма</h3>
+          <strong id="rate"></strong>
+          <svg id="graph" viewBox="0 0 300 88" preserveAspectRatio="none" aria-hidden="true">
+            <defs>
+              <linearGradient id="fill" x2="0" y2="1">
+                <stop stop-color="#5cf6c7" stop-opacity=".35"/>
+                <stop offset="1" stop-color="#5cf6c7" stop-opacity=".02"/>
+              </linearGradient>
+            </defs>
+            <path fill="url(#fill)" id="area"></path>
+            <path stroke="#5cf6c7" stroke-width="2" fill="none" id="trace"></path>
+          </svg>
+          <p class="hint">За последние 30 секунд</p>
+        </div>
+        <p class="hint">При синхронизации Mac и активная виртуальная машина получают доступ к тексту в буфере обмена друг друга.</p>
+      </section>
+      <section id="stats-panel" hidden>
+        <div class="block">
+          <h3>Экран</h3>
+          <div class="row">Разрешение <span id="resolution"></span></div>
+          <div class="row">Обновления <span id="fps"></span></div>
+          <div class="row">Задержка RTT <span id="rtt"></span></div>
+        </div>
+        <div class="block">
+          <h3>Процесс сеанса</h3>
+          <div class="row">Процессор <span id="cpu"></span></div>
+          <div class="row">Память <span id="memory"></span></div>
+          <div class="row">Гостевой агент <span id="agent"></span></div>
+        </div>
+      </section>
+      <section id="settings-panel" hidden>
+        <div class="block">
+          <h3>Новые подключения</h3>
+          <label class="row">Открывать панель буфера<input id="initial-panel" type="checkbox" role="switch"></label>
+          <p class="helper">Синхронизацию текста нужно включать отдельно для каждого сеанса.</p>
+          <button id="open-defaults" class="secondary"><i data-lucide="monitor-cog"></i>Настройки нового экрана</button>
+        </div>
+        <div class="block">
+          <h3>Сочетания клавиш</h3>
+          <div class="row">Открыть файл <kbd>⌘ O</kbd></div>
+          <div class="row">Снимок экрана <kbd>⇧ ⌘ S</kbd></div>
+          <div class="row">Буфер обмена <kbd>⇧ ⌘ C</kbd></div>
+          <div class="row">Увеличить / уменьшить <kbd>⌘ + / −</kbd></div>
+          <div class="row">Вписать в окно <kbd>⌘ 0</kbd></div>
+          <div class="row">На весь экран <kbd>⌃ ⌘ F</kbd></div>
+          <div class="row">Закрыть вкладку <kbd>⌘ W</kbd></div>
+        </div>
+      </section>
+    </aside>
+  </main>
+
+  <footer>
+    <span class="dot" id="spice-led"></span>SPICE
+    <span class="divider"></span>
+    <span class="dot" id="clipboard-led"></span>Буфер
+    <div class="space"></div>
+    <span id="session-state" aria-live="polite">Нет подключения</span>
+    <button id="brief" title="Статистика сеанса" hidden>
+      <span id="brief-size"></span><span id="brief-fps"></span><span id="brief-rtt"></span>
+    </button>
+  </footer>
+</body>
+</html>

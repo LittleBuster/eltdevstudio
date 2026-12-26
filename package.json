@@ -1,0 +1,32 @@
+{
+  "name": "spicebridge512",
+  "productName": "SpiceBridge512",
+  "version": "0.1.0",
+  "description": "SPICE-клиент для macOS на Apple Silicon",
+  "private": true,
+  "author": "LittleBuster",
+  "main": "dist/main.cjs",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build:native": "node scripts/build-native.mjs",
+    "build:ui": "node scripts/build.mjs",
+    "check": "tsc --noEmit",
+    "build": "npm run check && npm run build:native && npm run build:ui",
+    "start": "npm run build && electron .",
+    "test": "node --test test/*.test.mjs",
+    "smoke": "electron . --smoke-test",
+    "dmg": "npm run build && node scripts/package-mac.mjs",
+    "test:native": "node --test native/test.mjs",
+    "test:fullhd": "electron test/fullhd.cjs"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "electron": "45.8.2",
+    "esbuild": "0.28.2",
+    "lucide": "1.96.0",
+    "typescript": "5.9.3"
+  },
+  "type": "module"
+}
