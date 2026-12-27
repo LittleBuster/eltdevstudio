@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { createWriteStream } from 'node:fs'
+import { open } from 'node:fs/promises'
 import { pipeline } from 'node:stream/promises'
 import type { AppUpdate } from './codex-api.ts'
 import { prepareInstall } from './app-update-macos.ts'
@@ -126,7 +126,10 @@ async function download(release: Release, path: string, abort: AbortSignal, prog
       yield part
     }
   }
-  await pipeline(content(), createWriteStream(path, { flags: 'wx', mode: 0o600 }), { signal })
+  // An invalid first chunk can abort the pipeline before an asynchronous
+  // stream open finishes. Never create the DMG after staging cleanup starts.
+  const file = await open(path, 'wx', 0o600)
+  await pipeline(content(), file.createWriteStream(), { signal })
   if (received !== release.size || hash.digest('hex') !== release.sha256)
     throw Error('Контрольная сумма образа не совпала.')
   progress(received)
