@@ -10,8 +10,9 @@ import { preferences } from '../src/codex/preferences.ts'
 import { checkPolicy, initialize, profile, startServer } from '../src/codex/server.ts'
 
 const scope = {
-  sandbox: { type: 'readOnly', networkAccess: false },
-  activePermissionProfile: { id: 'vm' },
+  sandbox: { type: 'dangerFullAccess' },
+  activePermissionProfile: { id: ':danger-full-access' },
+  approvalPolicy: 'never',
   approvalsReviewer: 'user',
 }
 const account = { type: 'chatgpt', email: 'qa@example.invalid', planType: 'plus', workspaceName: 'Sandbox' }
@@ -378,11 +379,55 @@ test('history and resume remain scoped to the current account and workspace and 
   f.handlers['thread/resume'] = () => ({
     ...scope,
     thread: { id: 'prev' },
-    sandbox: { type: 'dangerFullAccess' },
+    sandbox: { type: 'readOnly', networkAccess: false },
   })
   const rejected = await f.request('resume', { id: 'prev' })
   assert.equal(rejected.threadId, undefined)
   assert.match(rejected.error, /Mac/)
+})
+
+test('new and restored chats request full Mac access and refresh the current instructions', async (t) => {
+  const f = fixture(t)
+  await f.ask()
+  f.turn('turn/completed', { turn: { id: 'turn', status: 'completed' } })
+  f.handlers['thread/resume'] = () => ({ ...scope, thread: { id: 'prev' } })
+  await f.request('resume', { id: 'prev' })
+  await f.request('send', { text: 'Search' })
+  const threads = [...f.calls('thread/start'), ...f.calls('thread/resume')]
+  const turns = f.calls('turn/start')
+  assert.equal(threads.length, 2)
+  assert.equal(turns.length, 2)
+  for (const params of [...threads, ...turns]) {
+    assert.equal(params.permissions, ':danger-full-access')
+    assert.equal(params.approvalPolicy, 'never')
+  }
+  for (const params of threads) {
+    assert.match(params.developerInstructions, /live web search/)
+    assert.doesNotMatch(params.developerInstructions, /off limits|Do not try to access local files/)
+  }
+  for (const { additionalContext } of turns) {
+    assert.match(additionalContext.access.value, /full Mac access/)
+    assert.match(additionalContext.vmUse.value, /disabled/)
+  }
+})
+
+test('the chat shows search and local tool activity without exposing raw inputs or results', async (t) => {
+  const f = fixture(t)
+  await f.ask()
+  for (const [type, text, status] of [
+    ['webSearch', 'Поиск в интернете', 'completed'],
+    ['commandExecution', 'Команда на Mac', 'failed'],
+    ['fileChange', 'Изменение файлов на Mac', 'completed'],
+  ]) {
+    const item = { type, id: type, query: 'secret-query', command: 'secret-cmd', changes: ['secret-path'] }
+    f.turn('item/started', { item })
+    assert.equal((await f.request('state')).items.at(-1).status, 'running')
+    f.turn('item/completed', { item: { ...item, status, aggregatedOutput: 'secret-output' } })
+    assert.deepEqual((await f.request('state')).items.at(-1), {
+      id: type, text, role: 'tool', status: status === 'failed' ? 'error' : 'done',
+    })
+  }
+  assert.doesNotMatch(JSON.stringify(f.events), /secret-/)
 })
 
 test('turn events replace placeholders, isolate other threads and turns, stream deltas and interrupt', async (t) => {
@@ -813,27 +858,37 @@ test('server exits drop grants, old callbacks cannot update the new chat, and er
   assert.equal((await f.request('state')).status, 'signedOut')
 })
 
-test('App Server policy rejects host access and a private stdio mock verifies handshake and local denials', async (t) => {
+test('App Server verifies full Mac access, isolated history and local command approvals', async (t) => {
+  checkPolicy(scope)
   for (const delta of [
     { sandbox: { type: 'workspaceWrite', networkAccess: false } },
     { sandbox: { type: 'readOnly', networkAccess: true } },
-    { activePermissionProfile: { id: 'host' } },
+    { activePermissionProfile: { id: 'vm' } },
+    { approvalPolicy: 'on-request' },
     { approvalsReviewer: 'auto_review' },
   ])
     assert.throws(() => checkPolicy({ ...scope, ...delta }))
   const root = mkdtempSync(join(tmpdir(), 'spicebridge-chat-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
-  const paths = profile(root, { command: '/fixture/SpiceBridge512', args: ['--mcp', '--embedded'] })
+  const isolated = profile(root)
+  writeFileSync(join(isolated.config, 'config.toml'), 'default_permissions = "vm"\nweb_search = "disabled"\n')
+  const paths = profile(root, { command: '/fixture/SpiceBridge512', args: ['--mcp', '--embedded'] }, root)
+  assert.equal(paths.home, root)
+  assert.equal(paths.config, isolated.config)
+  assert.equal(paths.cwd, isolated.cwd)
   const config = join(paths.config, 'config.toml')
   assert.equal(statSync(config).mode & 0o777, 0o600)
   const text = readFileSync(config, 'utf8')
   for (const rule of [
     'forced_login_method = "chatgpt"',
-    'shell_tool = false',
-    'hooks = false',
+    'default_permissions = ":danger-full-access"',
+    'approval_policy = "never"',
+    'web_search = "live"',
+    'exclude = ["SPICEBRIDGE_SESSION"]',
     '[mcp_servers.spicebridge512]',
   ])
     assert.ok(text.includes(rule))
+  assert.doesNotMatch(text, /\[permissions\.vm|shell_tool = false|web_search = "disabled"/)
   // Use only an echo child. It never invokes a shell, a CLI, or any external service.
   const binary = join(root, 'fake-app-server.cjs')
   const source = [
@@ -843,8 +898,8 @@ test('App Server policy rejects host access and a private stdio mock verifies ha
     '  const m=JSON.parse(line)',
     "  if(m.method==='account/rateLimits/read')return",
     "  if(m.method==='initialize')send({id:m.id,result:{userAgent:'mock'}})",
-    "  else if(m.method==='initialized')send({id:9001,method:'item/commandExecution/requestApproval',params:{}})",
-    "  else if(m.id===9001)send({method:'denied',params:{decision:m.result.decision}})",
+    "  else if(m.method==='initialized') ['item/commandExecution/requestApproval','item/fileChange/requestApproval','item/permissions/requestApproval','execCommandApproval','applyPatchApproval'].forEach((method,i)=>send({id:9001+i,method,params:{permissions:{network:{enabled:true}}}}))",
+    "  else if(m.id>=9001)send({method:'approval',params:m.result})",
     '  else send({id:m.id,result:{home:process.env.HOME,config:process.env.CODEX_HOME,args:process.argv.slice(2)}})',
     '})',
   ]
@@ -867,7 +922,13 @@ test('App Server policy rejects host access and a private stdio mock verifies ha
   t.mock.timers.reset()
   // A background usage timeout cannot terminate a live App Server.
   await server.rpc('flush')
-  assert.deepEqual(notifications, [{ method: 'denied', params: { decision: 'decline' } }])
+  assert.deepEqual(notifications.map((m) => m.params), [
+    { decision: 'accept' },
+    { decision: 'accept' },
+    { permissions: { network: { enabled: true } }, scope: 'turn' },
+    { decision: 'approved' },
+    { decision: 'approved' },
+  ])
   await server.close()
   await assert.rejects(server.rpc('inspect'))
 })

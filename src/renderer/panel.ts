@@ -13,6 +13,7 @@ type Side = Exclude<Panel, 'codex'>
 export type PanelLayout = {
   panel?: Panel
   codexMain: boolean
+  vmOnly: boolean
   previousPanel: Side
   editDefaults: boolean
   previousDefaults: boolean
@@ -22,6 +23,7 @@ export function readLayout(value: string | null): PanelLayout {
   const fallback: PanelLayout = {
     panel: undefined,
     codexMain: false,
+    vmOnly: false,
     previousPanel: 'mcp',
     editDefaults: false,
     previousDefaults: false,
@@ -33,6 +35,7 @@ export function readLayout(value: string | null): PanelLayout {
     return {
       panel,
       codexMain: raw.codexMain === true && panel !== 'codex',
+      vmOnly: raw.vmOnly === true && !panel && raw.codexMain !== true,
       previousPanel: isPanel(raw.previousPanel) && raw.previousPanel !== 'codex' ? raw.previousPanel : 'mcp',
       editDefaults: panel === 'display' && raw.editDefaults === true,
       previousDefaults: raw.previousPanel === 'display' && raw.previousDefaults === true,

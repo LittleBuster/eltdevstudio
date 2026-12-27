@@ -226,6 +226,7 @@ async function exercise(phase) {
       '#codex-chat',
       '#codex-log',
       '#codex-compose',
+      '#codex-howto',
       '#codex-project-list',
       '#codex-project-form',
     ]) {
@@ -245,6 +246,10 @@ async function exercise(phase) {
     const grip = get('#panel-resizer')
     grip.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }))
     check(get('aside').offsetWidth === 360, 'Minimum chat width')
+    check(
+      visible('#codex-access svg') && get('#codex-access').title.includes('VM Use'),
+      'Mac access indicator and separate VM control',
+    )
     fits()
     grip.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
     click('#codex-history')

@@ -173,6 +173,7 @@ export function createActivityPanel(bytes: (n: number) => string) {
   new ResizeObserver(layout).observe(workspace)
   return {
     open,
+    hide,
     display(active: Tab | undefined, codexMain: boolean) {
       const changed = tab !== active
       if (changed || mainChat !== codexMain) cancel()

@@ -121,7 +121,7 @@ function setupChat() {
     version,
     async launch(cb) {
       await init
-      const paths = profile(root, { command: process.execPath, args: embeddedArgs })
+      const paths = profile(root, { command: process.execPath, args: embeddedArgs }, app.getPath('home'))
       screenToken = randomUUID()
       return startServer(runtime.binary(), paths, cb, screenToken)
     },

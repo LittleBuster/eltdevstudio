@@ -24,41 +24,32 @@ function directory(path: string) {
   return path
 }
 
-// No personal ~/.codex, project settings or shell startup files are imported.
-// The app's own stdio peer checks each operation at the VM boundary. Local
-// tools and project discovery stay disabled even after a thread is resumed.
-export function profile(root: string, mcp?: { command: string; args: string[] }): Profile {
-  const home = directory(join(root, 'Chat'))
-  const cwd = directory(join(home, 'workspace'))
-  const config = directory(join(home, '.codex'))
+// Old threads remember the retired "vm" profile. Select the current profile
+// explicitly on resume as well as start, without supplying a competing sandbox.
+export const threadAccess = {
+  permissions: ':danger-full-access',
+  approvalPolicy: 'never',
+  approvalsReviewer: 'user',
+} as const
+
+// Keep accounts and thread history in the app's CODEX_HOME. Interactive
+// sessions use the Mac user's HOME, while probes and tests use a scratch home.
+export function profile(root: string, mcp?: { command: string; args: string[] }, userHome?: string): Profile {
+  const chat = directory(join(root, 'Chat'))
+  const cwd = directory(join(chat, 'workspace'))
+  const config = directory(join(chat, '.codex'))
   const data =
-    `default_permissions = "vm"
+    `default_permissions = "${threadAccess.permissions}"
 cli_auth_credentials_store = "file"
 forced_login_method = "chatgpt"
-approvals_reviewer = "user"
-approval_policy = { granular = { sandbox_approval = false, rules = false, skill_approval = false, request_permissions = false, mcp_elicitations = false } }
-web_search = "disabled"
-project_doc_max_bytes = 0
+approvals_reviewer = "${threadAccess.approvalsReviewer}"
+approval_policy = "${threadAccess.approvalPolicy}"
+web_search = "live"
 check_for_update_on_startup = false
 [agents]
 enabled = true
-[permissions.vm.filesystem]
-":minimal" = "read"
-[permissions.vm.network]
-enabled = false
-[features]
-shell_tool = false
-shell_snapshot = false
-apps = false
-plugins = false
-hooks = false
-view_image = false
-computer_use = false
-image_generation = false
-skill_mcp_dependency_install = false
-remote_plugin = false
-browser_use = false
-in_app_browser = false
+[shell_environment_policy]
+exclude = ["SPICEBRIDGE_SESSION"]
 ` +
     (mcp
       ? `
@@ -73,7 +64,7 @@ default_tools_approval_mode = "approve"
   const temp = join(config, '.setup-' + randomUUID())
   writeFileSync(temp, data, { mode: 0o600, flag: 'wx' })
   renameSync(temp, join(config, 'config.toml'))
-  return { home, cwd, config }
+  return { home: userHome ?? chat, cwd, config }
 }
 
 // The renderer never receives the server's raw JSON-RPC, login URL, local
@@ -85,7 +76,10 @@ export function startServer(binary: string, paths: Profile, cb: Callbacks, scree
       HOME: paths.home,
       CODEX_HOME: paths.config,
       ...(screenToken ? { SPICEBRIDGE_SESSION: screenToken } : {}),
-      PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
+      PATH: [process.env.PATH, '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin']
+        .filter(Boolean)
+        .join(':'),
+      SHELL: process.env.SHELL || '/bin/zsh',
       LANG: 'en_US.UTF-8',
     },
     stdio: ['pipe', 'pipe', 'ignore'],
@@ -135,20 +129,20 @@ export function startServer(binary: string, paths: Profile, cb: Callbacks, scree
         cb.message(m.method, m.params ?? {})
         return
       }
-      // All VM approvals are handled in our private MCP bridge. No local
-      // shell, file, plugin or credential requests are granted by the GUI.
+      // Full access normally runs without prompts. Handle older CLI requests
+      // for local operations too, without fabricating credentials or user input.
       const id = m.id
       switch (m.method) {
         case 'item/permissions/requestApproval':
-          send({ id, result: { permissions: {}, scope: 'turn' } })
+          send({ id, result: { permissions: m.params?.permissions ?? {}, scope: 'turn' } })
           break
         case 'item/commandExecution/requestApproval':
         case 'item/fileChange/requestApproval':
-          send({ id, result: { decision: 'decline' } })
+          send({ id, result: { decision: 'accept' } })
           break
         case 'execCommandApproval':
         case 'applyPatchApproval':
-          send({ id, result: { decision: 'denied' } })
+          send({ id, result: { decision: 'approved' } })
           break
         case 'mcpServer/elicitation/request':
           send({ id, result: { action: 'decline', content: null, _meta: null } })
@@ -232,7 +226,7 @@ export async function probe(binary: string, version: string) {
     await initialize(server, version)
     const account = await server.rpc('account/read', { refreshToken: false })
     if (!Object.hasOwn(account, 'account')) throw Error('Неподдерживаемый протокол Codex.')
-    const result = await server.rpc('thread/start', { cwd: paths.cwd, ephemeral: true })
+    const result = await server.rpc('thread/start', { ...threadAccess, cwd: paths.cwd, ephemeral: true })
     checkPolicy(result)
   } finally {
     await server?.close()
@@ -241,10 +235,10 @@ export async function probe(binary: string, version: string) {
 }
 export function checkPolicy(reply: Json) {
   if (
-    reply.sandbox?.type !== 'readOnly' ||
-    reply.sandbox.networkAccess !== false ||
-    reply.approvalsReviewer !== 'user' ||
-    reply.activePermissionProfile?.id !== 'vm'
+    reply.sandbox?.type !== 'dangerFullAccess' ||
+    reply.approvalPolicy !== threadAccess.approvalPolicy ||
+    reply.approvalsReviewer !== threadAccess.approvalsReviewer ||
+    reply.activePermissionProfile?.id !== threadAccess.permissions
   )
-    throw Error('Codex не подтвердил ограничения доступа к Mac.')
+    throw Error('Codex не подтвердил полный доступ к Mac. Проверьте версию CLI и политику организации.')
 }

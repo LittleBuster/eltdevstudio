@@ -16,6 +16,7 @@ import {
   GitBranch,
   History,
   LoaderCircle,
+  LockOpen,
   LogOut,
   MessageSquareText,
   Paperclip,
@@ -54,6 +55,7 @@ export const codexIcons = {
   GitBranch,
   History,
   LoaderCircle,
+  LockOpen,
   LogOut,
   Paperclip,
   Search,
@@ -344,7 +346,7 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
     set(
       'auth-note',
       signedOut
-        ? 'Войдите через браузер. Для начала чата подключать виртуальную машину не обязательно.'
+        ? 'После входа Codex сможет без подтверждения читать и изменять файлы на Mac, выполнять команды и выходить в интернет.'
         : waiting
           ? s.loginCode
             ? 'Введите этот код в браузере на странице входа ChatGPT. Не сообщайте его другим людям.'

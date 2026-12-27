@@ -3,19 +3,20 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
-import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import { randomUUID } from 'node:crypto'
 import { createChat } from '../src/codex/chat.ts'
-import { profile, startServer, probe } from '../src/codex/server.ts'
+import { profile, startServer, initialize, probe } from '../src/codex/server.ts'
 import { listen } from '../src/buffer/transport.ts'
 import { fixture as pdfFixture } from '../test/pdf-fixture.mjs'
 
 const app = resolve(process.argv[2] || 'release/SpiceBridge512.app')
 const binary = resolve(process.argv[3] || join(app, 'Contents/Resources/codex/codex'))
 const screenToken = randomUUID()
+const networkProof = randomUUID()
 const version = JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version
 const root = mkdtempSync(join(tmpdir(), 'spicebridge-chat-'))
 // Synthetic 2 × 2 PNG. No real VM or host screen is accessed by this test.
@@ -27,6 +28,15 @@ const logData = 'connected\nTIMEOUT local-fixture-491\nclosed'
 const marker = '\n\n[SpiceBridge512 attachments]\n'
 const inputs = new Map()
 const results = new Map()
+const migration = []
+let migrating = true
+// Recent models receive incremental definitions in additional_tools.
+function offeredTools(body) {
+  return [
+    ...(body.tools ?? []),
+    ...body.input.flatMap((row) => (row.type === 'additional_tools' ? row.tools : [])),
+  ]
+}
 // Use the opaque IDs the model actually receives, never the app's local state.
 function attachmentFromInput(rows) {
   const block = rows
@@ -41,6 +51,10 @@ let count = 0,
   requestExec = false,
   offeredDelegation = false
 const provider = createServer(async (req, res) => {
+  if (req.method === 'GET' && req.url === '/network-check') {
+    res.end(networkProof)
+    return
+  }
   if (req.method !== 'POST' || req.url !== '/v1/responses') {
     res.writeHead(404)
     res.end()
@@ -49,12 +63,9 @@ const provider = createServer(async (req, res) => {
   const data = []
   for await (const part of req) data.push(part)
   const body = JSON.parse(Buffer.concat(data))
-  if (!count) {
-    // Recent models receive incremental definitions in additional_tools.
-    const tools = [
-      ...(body.tools ?? []),
-      ...body.input.flatMap((row) => (row.type === 'additional_tools' ? row.tools : [])),
-    ]
+  if (migrating) migration.push(body)
+  else if (!count) {
+    const tools = offeredTools(body)
     offeredExec = tools.some(
       (ns) =>
         ns.name === 'functions' && ns.tools?.some((tool) => tool.type === 'custom' && tool.name === 'exec'),
@@ -62,7 +73,7 @@ const provider = createServer(async (req, res) => {
     offeredDelegation = JSON.stringify(body).includes('spawn_agent')
     sawImage = body.input?.some((row) => row.role === 'user' && hasImage(row.content))
   }
-  const n = ++count
+  const n = migrating ? 0 : ++count
   const output = body.input?.find(
     (row) => row.type === 'function_call_output' && row.call_id === 'test-' + (n - 1),
   )
@@ -71,11 +82,25 @@ const provider = createServer(async (req, res) => {
     (row) => row.type === 'custom_tool_call_output' && row.call_id === 'code-mode',
   )
   if (exec) results.set('code-mode', exec.output)
-  const id = 'smoke-' + n
+  const id = migrating ? 'migration-' + migration.length : 'smoke-' + n
   res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' })
   const event = (obj) => res.write('event: ' + obj.type + '\ndata: ' + JSON.stringify(obj) + '\n\n')
   event({ type: 'response.created', response: { id } })
-  if (requestExec) {
+  if (migrating && migration.length === 2) {
+    event({
+      type: 'response.output_item.done',
+      item: {
+        type: 'function_call',
+        name: 'exec_command',
+        arguments: JSON.stringify({
+          cmd: 'test -z "$SPICEBRIDGE_SESSION" && printf migrated > access-check.txt',
+          workdir: paths.cwd,
+          login: false,
+        }),
+        call_id: 'access-check',
+      },
+    })
+  } else if (requestExec) {
     requestExec = false
     // A direct MCP function_call bypasses the code-mode host and can pass
     // even when the real model's only route to Buffer512 is broken.
@@ -85,7 +110,13 @@ const provider = createServer(async (req, res) => {
         type: 'custom_tool_call',
         namespace: 'functions',
         name: 'exec',
-        input: 'text(await tools.mcp__spicebridge512__project_status({}))',
+        // Exercise the Mac network path even on models that only advertise
+        // code-mode tools to this unauthenticated fixture.
+        input: `text(await tools.exec_command({
+          cmd: "/usr/bin/curl -q --noproxy '*' -fsS --max-time 3 ${base}/network-check",
+          login: false
+        }))
+        text(await tools.mcp__spicebridge512__project_status({}))`,
         call_id: 'code-mode',
       },
     })
@@ -152,19 +183,64 @@ const paths = profile(root, {
   args: ['--user-data-dir=' + root, '--mcp', '--embedded'],
 })
 const file = join(paths.config, 'config.toml')
-writeFileSync(
-  file,
-  'model_provider = "fixture"\nmodel = "gpt-5.4"\nchatgpt_base_url = "' +
-    base +
-    '"\n' +
-    readFileSync(file, 'utf8'),
-)
-appendFileSync(
-  file,
-  '\n[model_providers.fixture]\nname="Test"\nbase_url="' +
-    base +
-    '/v1"\nwire_api="responses"\nrequires_openai_auth=false\nrequest_max_retries=0\nstream_max_retries=0\n',
-)
+function configureFixture(config) {
+  // Use a catalog model exposing native search even without a ChatGPT
+  // account. The separate Ultra test below exercises the code-mode host.
+  writeFileSync(file, `model_provider = "fixture"
+model = "gpt-5.5"
+chatgpt_base_url = "${base}"
+${config}
+[model_providers.fixture]
+name = "Test"
+base_url = "${base}/v1"
+wire_api = "responses"
+requires_openai_auth = false
+request_max_retries = 0
+stream_max_retries = 0
+`)
+}
+async function seedLegacyThread() {
+  // The CLI stores the profile ID and original developer instructions in
+  // the rollout. Merely switching config.toml cannot migrate such a thread.
+  const current = readFileSync(file, 'utf8')
+  configureFixture(`default_permissions = "vm"
+web_search = "disabled"
+check_for_update_on_startup = false
+[permissions.vm.filesystem]
+":minimal" = "read"
+[permissions.vm.network]
+enabled = false
+[features]
+shell_tool = false
+`)
+  const done = Promise.withResolvers()
+  const legacy = startServer(binary, paths, {
+    message(method, params) {
+      if (method === 'turn/completed') done.resolve(params.turn.status)
+    },
+    end: () => done.resolve('closed'),
+  })
+  try {
+    await initialize(legacy, version)
+    const { thread, sandbox, activePermissionProfile } = await legacy.rpc('thread/start', {
+      cwd: paths.cwd,
+      developerInstructions: 'The host shell is always off limits.',
+    })
+    assert.equal(activePermissionProfile.id, 'vm')
+    assert.equal(sandbox.type, 'readOnly')
+    await legacy.rpc('turn/start', {
+      threadId: thread.id,
+      input: [{ type: 'text', text: 'Старый чат', text_elements: [] }],
+    })
+    assert.equal(await Promise.race([done.promise, wait(15000, 'timeout', { ref: false })]), 'completed')
+    assert.equal(migration.length, 1)
+    assert.ok(!offeredTools(migration[0]).some((t) => t.type === 'web_search' || t.name === 'exec_command'))
+    return thread.id
+  } finally {
+    await legacy.close()
+    configureFixture(current)
+  }
+}
 let active,
   pairingPeer,
   statusPeer,
@@ -249,6 +325,7 @@ function checkState(state) {
     '0x7F',
     'fixture-vm-key',
     '<vmUse>',
+    '<access>',
   ])
     assert.ok(!visible.includes(hidden), 'Attachment payload leaked into ChatState')
 }
@@ -277,9 +354,26 @@ async function send(text, attachments = {}) {
   return state
 }
 try {
+  const legacyId = await seedLegacyThread()
   const start = await chat.request({ action: 'start' })
   assert.equal(start.status, 'ready', start.error)
   assert.ok(start.models.length)
+  await chat.request({ action: 'history' })
+  const upgraded = await chat.request({ action: 'resume', id: legacyId })
+  assert.equal(upgraded.threadId, legacyId, upgraded.error)
+  assert.ok(upgraded.items.some((i) => i.role === 'user' && i.text === 'Старый чат'))
+  await send('Проверка доступа')
+  const tools = offeredTools(migration[1])
+  assert.ok(tools.some((t) => t.type === 'web_search' && t.external_web_access === true))
+  assert.ok(tools.some((t) => t.name === 'exec_command'))
+  const instructions = migration[1].input
+    .filter((r) => r.role === 'developer')
+    .flatMap((r) => r.content.map((c) => c.text))
+    .join('\n')
+  assert.match(instructions, /host shell is always off limits.*<access>.*live web search.*<\/access>/is)
+  assert.equal(readFileSync(join(paths.cwd, 'access-check.txt'), 'utf8'), 'migrated')
+  migrating = false
+  console.log('Legacy VM-only thread resumed with live web search and local command execution OK')
   const project = (await chat.request({ action: 'createProject', name: 'Test project' })).projects[0]
   assert.ok(project.id)
   assert.equal((await chat.request({ action: 'new', projectId: project.id })).projectId, project.id)
@@ -380,10 +474,11 @@ try {
   if (offeredExec) {
     requestExec = true
     await send('Проверь статус проекта через Buffer512.')
+    assert.ok(JSON.stringify(results.get('code-mode') ?? null).includes(networkProof), 'Loopback GET failed')
     assert.match(JSON.stringify(results.get('code-mode') ?? null), /offline-project-status/)
     assert.equal(statusCalls, 1)
     assert.equal(statusPeer, pairingPeer, 'The chat must keep the MCP session opened by the pairing button')
-    console.log('Direct MCP pairing + Codex functions.exec → spicebridge512.project_status on same peer OK')
+    console.log('Code-mode loopback GET + spicebridge512.project_status on same MCP peer OK')
   } else {
     console.log('Code-mode test skipped: selected model does not advertise functions.exec')
   }

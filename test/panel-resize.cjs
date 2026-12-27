@@ -7,7 +7,7 @@ const { join } = require('node:path')
 
 // Chromium flushes some data after Electron's quit event. Clean up from the
 // parent only after every instance has exited.
-const phases = ['resize', 'restore', 'hidden']
+const phases = ['resize', 'restore', 'hidden', 'vm-only']
 if (!process.versions.electron) {
   const profile = mkdtempSync(join(tmpdir(), 'spicebridge-panel-'))
   try {
@@ -155,7 +155,7 @@ app.once('browser-window-created', (_, win) => {
         assert.equal(await js("document.getElementById('activity-panel').offsetHeight"), height)
         assert.equal(await width(), 360, 'Resetting MCP leaves the chat unchanged')
         await click('activity-close')
-      } else {
+      } else if (phase === 'hidden') {
         const { height } = JSON.parse(readFileSync(expected, 'utf8'))
         assert.ok(await js("!!document.querySelector('aside #codex-panel').offsetWidth"))
         assert.ok(await js("document.getElementById('activity-panel').hidden"))
@@ -164,6 +164,13 @@ app.once('browser-window-created', (_, win) => {
         await checkActivityLayout()
         win.setContentSize(920, 600)
         await painted()
+        assert.ok(await js(`(() => {
+          const presets = document.querySelector('.workspace-presets')
+          const footer = document.querySelector('footer')
+          return footer.scrollWidth <= footer.clientWidth && presets.querySelectorAll('button svg').length === 2
+            && document.querySelector('#work-layout').getBoundingClientRect().right <=
+               document.querySelector('#vm-layout').getBoundingClientRect().left
+        })()`))
         await drag(-100)
         await checkActivityLayout()
         await drag(100)
@@ -177,6 +184,19 @@ app.once('browser-window-created', (_, win) => {
         assert.ok(await js("document.getElementById('activity-panel').hidden"))
         assert.ok(await js("!!document.querySelector('aside #mcp-log-page').offsetWidth"))
         await click('codex-dock')
+        await checkActivityLayout()
+        await click('codex-dock')
+        await click('vm-layout')
+        assert.ok(await js("!document.body.classList.contains('codex-main')"))
+        assert.ok(await js("document.querySelector('aside').hidden && document.querySelector('#activity-panel').hidden"))
+        assert.ok(await js("document.activeElement.id === 'choose'"))
+      } else {
+        const { height } = JSON.parse(readFileSync(expected, 'utf8'))
+        assert.ok(await js("document.querySelector('aside').hidden && document.querySelector('#activity-panel').hidden"))
+        assert.ok(await js("JSON.parse(localStorage.getItem('panelLayout')).vmOnly"))
+        await click('work-layout')
+        assert.equal(await js("document.getElementById('activity-panel').offsetHeight"), height)
+        assert.equal(await width(), 360)
         await checkActivityLayout()
         console.log('Panel resizing and layout restoration passed')
       }

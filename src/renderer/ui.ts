@@ -75,6 +75,7 @@ const tabs: Tab[] = []
 let active: Tab | undefined
 let panel: Panel | undefined
 let codexMain = false
+let vmOnly = false
 let previousPanel: Exclude<Panel, 'codex'> = 'mcp'
 let previousDefaults = false
 let editDefaults = false
@@ -216,6 +217,7 @@ const buffer = createBufferPanel({
 
 function showPanel(next?: Panel, newConnections = false, remember = true) {
   closeMenus()
+  if (next || codexMain) vmOnly = false
   if (next && next !== 'codex') {
     previousPanel = next
     previousDefaults = newConnections
@@ -235,7 +237,7 @@ function showPanel(next?: Panel, newConnections = false, remember = true) {
     try {
       localStorage.setItem(
         'panelLayout',
-        JSON.stringify({ panel, codexMain, previousPanel, previousDefaults, editDefaults }),
+        JSON.stringify({ panel, codexMain, vmOnly, previousPanel, previousDefaults, editDefaults }),
       )
     } catch {
       /* Use the in-memory layout. */
@@ -285,14 +287,20 @@ function returnToViewer() {
   else button('choose').focus()
 }
 button('codex-back-to-vm').onclick = returnToViewer
-button('work-layout').onclick = () => {
+function workspacePreset(withChat: boolean) {
   if (codexMain) moveCodex(false)
   pendingClipboardPanel = false
-  showPanel('codex')
+  vmOnly = !withChat
+  if (withChat) activity.open()
+  else activity.hide()
+  showPanel(withChat ? 'codex' : undefined)
   active?.viewer.setVisible(true)
-  activity.open()
-  codex.focus()
+  if (withChat) codex.focus()
+  else if (active) active.viewer.focus()
+  else button('choose').focus()
 }
+button('work-layout').onclick = () => workspacePreset(true)
+button('vm-layout').onclick = () => workspacePreset(false)
 function togglePanel(next: Panel) {
   if (next === 'codex' && codexMain) return returnToViewer()
   if (next === 'clipboard' || next === 'mcp' || next === 'codex') pendingClipboardPanel = false
@@ -388,7 +396,7 @@ function activate(tab?: Tab, keepChat = false) {
     else render()
   } else {
     if (immersive) bridge.fullscreen()
-    pendingClipboardPanel = autoPanel
+    pendingClipboardPanel = autoPanel && !vmOnly
     showPanel(panel === 'codex' ? 'codex' : undefined)
   }
 }
@@ -1000,11 +1008,12 @@ function restoreLayout() {
     /* Use default layout. */
   }
   const layout = readLayout(saved)
+  vmOnly = layout.vmOnly
   previousPanel = layout.previousPanel
   previousDefaults = layout.previousDefaults
   if (layout.codexMain) moveCodex(true)
   showPanel(layout.panel, layout.editDefaults, false)
-  if (layout.panel || layout.codexMain) pendingClipboardPanel = false
+  if (layout.panel || layout.codexMain || layout.vmOnly) pendingClipboardPanel = false
 }
 restoreLayout()
 bridge.ready()

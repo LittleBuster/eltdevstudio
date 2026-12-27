@@ -359,7 +359,12 @@
             <button class="primary" id="codex-send" title="Отправить (Enter)"><i data-lucide="arrow-up"></i></button>
             <button class="secondary" id="codex-stop" title="Остановить ответ" hidden><i data-lucide="square"></i></button>
           </div>
-          <div id="codex-howto">Enter — отправить · ⇧ Enter — новая строка</div>
+          <div id="codex-howto">
+            <span id="codex-access" title="Codex может без подтверждения читать и изменять файлы на Mac, выполнять команды в терминале, обращаться к сети и искать в интернете. Управление ВМ включается отдельно кнопкой VM Use.">
+              <i data-lucide="lock-open" aria-hidden="true"></i>Полный доступ к Mac
+            </span>
+            <span><span id="codex-enter-hint">Enter — отправить · </span>⇧ Enter — новая строка</span>
+          </div>
         </div>
         <div id="codex-error" role="alert" hidden>
           <span></span><button id="codex-dismiss" title="Скрыть ошибку"><i data-lucide="x"></i></button>
@@ -627,7 +632,10 @@
     <span class="divider"></span>
     <button id="mcp-brief" title="MCP и передача кода" aria-controls="mcp-panel"><span class="dot" id="mcp-led"></span>MCP<span id="mcp-task" hidden></span></button>
     <span class="divider"></span>
-    <button id="work-layout" title="Открыть ВМ с чатом справа и журналом снизу"><i data-lucide="panels-right-bottom"></i>ВМ + Codex</button>
+    <div class="workspace-presets" role="group" aria-label="Рабочее место">
+      <button id="work-layout" title="ВМ + Codex · чат справа и журнал снизу"><i data-lucide="panels-right-bottom"></i>ВМ + Codex</button>
+      <button id="vm-layout" title="Окружение · оставить только экран ВМ и передать ей ввод"><i data-lucide="monitor"></i>Окружение</button>
+    </div>
     <div class="space"></div>
     <span id="session-state" aria-live="polite">Нет подключения</span>
     <button id="brief" title="Статистика сеанса" hidden>
