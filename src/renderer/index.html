@@ -183,6 +183,11 @@
         <button id="hide" title="Закрыть панель"><i data-lucide="x"></i></button>
       </div>
       <section id="codex-panel" aria-label="Чат Codex" hidden>
+        <div id="codex-file-drop" hidden>
+          <i data-lucide="paperclip"></i>
+          <strong>Прикрепить к сообщению</strong>
+          <span>Файлы .vv откроются во вкладках ВМ</span>
+        </div>
         <div id="codex-controls">
           <div id="codex-options" role="group" aria-label="Параметры ответа" hidden>
             <div class="dropdown">
@@ -259,7 +264,10 @@
             <button id="codex-crop" title="Обрезать снимок ВМ"><i data-lucide="crop"></i></button>
             <button id="codex-remove" title="Убрать снимок"><i data-lucide="x"></i></button>
           </div>
+          <div id="codex-files" role="list" aria-label="Файлы в черновике" aria-live="polite" hidden></div>
           <div id="codex-compose">
+            <input id="codex-file-input" type="file" multiple hidden>
+            <button id="codex-attach" title="Прикрепить файлы (⇧⌘A)" aria-keyshortcuts="Meta+Shift+A" disabled><i data-lucide="paperclip"></i></button>
             <button id="codex-screen" title="Прикрепить снимок ВМ" disabled><i data-lucide="camera"></i><i data-lucide="loader-circle"></i></button>
             <textarea id="codex-input" rows="1" placeholder="Задайте вопрос Codex…" aria-label="Сообщение для Codex" spellcheck="false" aria-describedby="codex-howto"></textarea>
             <button class="primary" id="codex-send" title="Отправить (Enter)"><i data-lucide="arrow-up"></i></button>

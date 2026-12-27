@@ -1,6 +1,6 @@
 import type { BufferRequest, BufferState } from './buffer-api'
 import type { Session } from './vv'
-import type { ChatRequest, ChatState, ChatEvent, AppUpdate } from './codex-api'
+import type { ChatRequest, ChatState, ChatEvent, ChatFile, AppUpdate } from './codex-api'
 export type ScreenRequest = { id: string; sessionId: string; cancel?: boolean }
 export type Action =
   | 'codex'
@@ -17,6 +17,8 @@ export type Action =
 export interface Client {
   codex(request: ChatRequest): Promise<ChatState>
   onCodex(cb: (event: ChatEvent) => void): void
+  prepareFile(name: string, data: Uint8Array): Promise<{ file: ChatFile } | { error: string }>
+  discardFile(id: string): void
   onScreenRequest(cb: (request: ScreenRequest) => void): void
   screenReply(id: string, sessionId: string, url?: string): void
   appUpdate(action: 'state' | 'check' | 'install' | 'dismiss'): Promise<AppUpdate>

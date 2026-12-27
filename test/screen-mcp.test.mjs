@@ -9,7 +9,7 @@ import { PassThrough } from 'node:stream'
 import test from 'node:test'
 import { crc32 } from 'node:zlib'
 import core from '../src/buffer/core/index.cjs'
-import { listen, proxy, screenTool } from '../src/buffer/transport.ts'
+import { attachmentTool, listen, proxy, screenTool } from '../src/buffer/transport.ts'
 
 // Synthetic 2 × 2 black frames, no real VM or clipboard.
 const png =
@@ -18,9 +18,11 @@ const jpeg =
   '/9j/4AAQSkZJRgABAgAAAQABAAD//gAPTGF2YzYzLjEuMTAyAP/bAEMACAQEBAQEBQUFBQUFBgYGBgYGBgYGBgYGBgcHBwgICAcHBwYGBwcICAgICQkJCAgICAkJCgoKDAwLCw4ODhERFP/EAEsAAQEAAAAAAAAAAAAAAAAAAAAIAQEAAAAAAAAAAAAAAAAAAAAAEAEAAAAAAAAAAAAAAAAAAAAAEQEAAAAAAAAAAAAAAAAAAAAA/8AAEQgAAgACAwEiAAIRAAMRAP/aAAwDAQACEQMRAD8An8AH/9k='
 const url = 'data:image/png;base64,' + png
 const name = 'capture_vm_screen'
+const attachment = 'read_chat_attachment'
+const file = randomUUID()
 const modes = { embedded: true, snapshotOnly: false, sessionEditsOnly: false }
 
-async function stdio(t, call, tools = [...core.allTools, screenTool]) {
+async function stdio(t, call, tools = [...core.allTools, screenTool, attachmentTool]) {
   const input = new PassThrough()
   const output = new PassThrough()
   const server = core.serveMcp({ version: 'test', tools, call, input, output })
@@ -69,7 +71,7 @@ function host(t, call) {
   return { client, session, path: join(dir, 'host.sock') }
 }
 
-test('only the additional embedded tool can emit an MCP image block, with no arguments', async (t) => {
+test('screen capture accepts no arguments and emits an image only for embedded MCP', async (t) => {
   const external = await stdio(t, assert.fail, core.allTools)
   assert.ok(!(await external('tools/list')).result.tools.some((tool) => tool.name === name))
   assert.equal((await external('tools/call', { name })).error.code, -32602)
@@ -97,6 +99,82 @@ test('only the additional embedded tool can emit an MCP image block, with no arg
       content: [{ type: 'image', data, mimeType }],
     })
   }
+})
+
+test('attachments accept only a file UUID and arguments appropriate to the read mode', async (t) => {
+  const external = await stdio(t, assert.fail, core.allTools)
+  const listed = (await external('tools/list')).result.tools
+  assert.equal(listed.length, 93)
+  assert.ok(!listed.some((tool) => tool.name === attachment))
+  const invoke = (ask, args) => ask('tools/call', { name: attachment, arguments: args })
+  assert.equal((await invoke(external, { id: file, mode: 'text' })).error.code, -32602)
+  const ask = await stdio(t, assert.fail)
+  const spec = (await ask('tools/list')).result.tools.find((tool) => tool.name === attachment)
+  assert.deepEqual(spec.inputSchema.required, ['id', 'mode'])
+  assert.equal(spec.inputSchema.additionalProperties, false)
+  for (const args of [
+    undefined,
+    null,
+    [],
+    {},
+    { mode: 'text' },
+    { id: file },
+    { id: '/tmp/notes.txt', mode: 'text' },
+    { id: file, mode: 'read' },
+    { id: file, mode: 'text', path: '/tmp/notes.txt' },
+    { id: file, mode: 'text', page: 0 },
+    { id: file, mode: 'text', offset: -1 },
+    { id: file, mode: 'text', query: 'hello' },
+    { id: file, mode: 'search' },
+    { id: file, mode: 'search', query: 1 },
+    { id: file, mode: 'search', query: '' },
+    { id: file, mode: 'search', query: 'я'.repeat(257) },
+    { id: file, mode: 'search', query: 'Q', page: 2 },
+    { id: file, mode: 'page' },
+    { id: file, mode: 'page', page: 1.5 },
+    { id: file, mode: 'page', page: '1' },
+    { id: file, mode: 'page', page: 1, offset: 0 },
+    { id: file, mode: 'hex', page: 1 },
+    { id: file, mode: 'hex', offset: Number.MAX_SAFE_INTEGER + 1 },
+  ])
+    assert.equal((await invoke(ask, args)).error.code, -32602, JSON.stringify(args))
+})
+
+test('only attachment page mode turns a data URL into an image through stdio and the socket', async (t) => {
+  const calls = []
+  let response = url
+  const { client } = host(t, async (name, args) => {
+    calls.push({ name, args })
+    return response
+  })
+  const ask = await stdio(t, client.call)
+  const read = async (options) => {
+    const args = { id: file, ...options }
+    const { result } = await ask('tools/call', { name: attachment, arguments: args })
+    assert.deepEqual(calls.pop(), { name: attachment, args })
+    return result
+  }
+  for (const opts of [
+    { mode: 'text' },
+    { mode: 'text', page: 1, offset: 23 },
+    { mode: 'search', query: 'Протокол', offset: 2 },
+    { mode: 'search', query: '🌐'.repeat(256) },
+    { mode: 'hex', offset: 0 },
+  ])
+    assert.deepEqual(await read(opts), { content: [{ type: 'text', text: url }], isError: false })
+  assert.deepEqual(await read({ mode: 'page', page: 2 }), {
+    content: [{ type: 'image', data: png, mimeType: 'image/png' }],
+    isError: false,
+  })
+  response = 'data:image/jpeg;base64,' + jpeg
+  assert.deepEqual(await read({ mode: 'page', page: 1 }), {
+    content: [{ type: 'image', data: jpeg, mimeType: 'image/jpeg' }],
+    isError: false,
+  })
+  response = 'secret text where page image was expected'
+  const bad = await read({ mode: 'page', page: 2 })
+  assert.equal(bad.isError, true)
+  assert.ok(!JSON.stringify(bad).includes(response))
 })
 
 test('malformed, mislabeled and oversized images produce a tool error without echoing any payload', async (t) => {
@@ -134,7 +212,11 @@ test('a 6 MiB PNG crosses the local socket, preserving the 2 MiB limit for norma
   assert.equal(result.isError, false)
   assert.equal(result.content[0].type, 'image')
   assert.equal(result.content[0].data, data)
+  const page = await ask('tools/call', { name: attachment, arguments: { id: file, mode: 'page', page: 1 } })
+  assert.equal(page.result.content[0].data, data)
   assert.equal((await ask('tools/call', { name: 'project_status' })).result.isError, true)
+  const oversized = await ask('tools/call', { name: attachment, arguments: { id: file, mode: 'text' } })
+  assert.equal(oversized.result.isError, true)
 })
 
 test(
@@ -146,7 +228,7 @@ test(
       calls++
       return url
     })
-    for (const [overrides, args = {}] of [
+    for (const [overrides, args] of [
       [{ embedded: false }],
       [{ screenToken: null }],
       [{ screenToken: randomUUID() }],
@@ -154,23 +236,30 @@ test(
       [{ sessionEditsOnly: true }],
       [{}, { sessionId: 'other' }],
     ]) {
-      const socket = createConnection(path)
       const hello = { type: 'hello', ...modes, screenToken: session.token, ...overrides }
-      socket.on('data', () => assert.fail('Unexpected screen data'))
-      socket.write(JSON.stringify(hello) + '\n' + JSON.stringify({ type: 'call', name, args }) + '\n')
-      await once(socket, 'close')
+      for (const call of [
+        { name, args: args ?? {} },
+        { name: attachment, args: { id: file, mode: 'text', ...args } },
+      ]) {
+        const socket = createConnection(path)
+        socket.on('data', () => assert.fail('Unexpected data from a private tool'))
+        socket.write(JSON.stringify(hello) + '\n' + JSON.stringify({ type: 'call', ...call }) + '\n')
+        await once(socket, 'close')
+      }
     }
     assert.equal(calls, 0)
   },
 )
 
-test('a session change during a preview withholds even a late successful screenshot', async (t) => {
-  const { client, session } = host(t, async () => {
-    session.token = randomUUID()
-    return url
-  })
-  const ask = await stdio(t, client.call)
-  const { result } = await ask('tools/call', { name })
-  assert.equal(result.isError, true)
-  assert.match(result.content[0].text, /отменён/)
+test('a session change withholds late replies from both private tools', async (t) => {
+  for (const params of [{ name }, { name: attachment, arguments: { id: file, mode: 'text' } }]) {
+    const { client, session } = host(t, async () => {
+      session.token = randomUUID()
+      return url
+    })
+    const ask = await stdio(t, client.call)
+    const { result } = await ask('tools/call', params)
+    assert.equal(result.isError, true)
+    assert.match(result.content[0].text, /отменён/)
+  }
 })

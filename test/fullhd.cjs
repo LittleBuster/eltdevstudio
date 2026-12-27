@@ -119,10 +119,10 @@ app.once('browser-window-created', (_, win) => {
       // from a known key even when rerunning against the same test guest.
       await press('Q')
       await wait(1200)
-      // Only compare the static BIOS key readout. QEMU can lag by several
-      // display frames while the menu and clipboard services are starting.
+      // Only compare the key glyph. The BIOS paints its hex scan code
+      // independently and that region can arrive several frames later.
       const keyRegion = async () =>
-        (await wc.capturePage({ x: 320, y: 450, width: 375, height: 55 })).toBitmap()
+        (await wc.capturePage({ x: 320, y: 450, width: 110, height: 55 })).toBitmap()
       async function sendKey(keyCode) {
         const before = await keyRegion()
         wc.sendInputEvent({ type: 'keyDown', keyCode })
@@ -345,10 +345,60 @@ async function checkGuestImages({ wc, js, click, capture, until, press }) {
   await capture('guest-attachment')
   assert.equal(await js("document.querySelector('#codex-suggestions button').textContent"), 'Прочитать текст')
   assert.equal(sent.length, 0)
+  // Use real drag-and-drop bytes with an isolated account. The CLI smoke test
+  // exercises the native PDF reader and the file tools separately.
+  const { fixture } = await import('./pdf-fixture.mjs')
+  const files = [
+    { name: 'protocol.pdf', kind: 'pdf', pages: 2, data: fixture() },
+    { name: 'gateway.log', kind: 'text', data: Buffer.from('TX: ACK\nRX: TIMEOUT\n') },
+  ]
+  const paths = files.map(({ name, data }) => {
+    const path = join(user, name)
+    writeFileSync(path, data)
+    return path
+  })
+  const prepared = []
+  ipcMain.removeHandler('chat-prepare-file')
+  ipcMain.handle('chat-prepare-file', (_, name, data) => {
+    prepared.push([name, data])
+    const file = files.find((f) => f.name === name)
+    return { file: { id: name, name, kind: file.kind, pages: file.pages, bytes: data.byteLength } }
+  })
+  const { x, y } = await js(`(() => {
+    const box=document.querySelector('#codex-input').getBoundingClientRect()
+    return { x:Math.round(box.left+15), y:Math.round(box.top+10) }
+  })()`)
+  wc.debugger.attach()
+  try {
+    for (const type of ['dragEnter', 'dragOver', 'drop'])
+      await wc.debugger.sendCommand('Input.dispatchDragEvent', {
+        type,
+        x,
+        y,
+        data: { items: [], files: paths, dragOperationsMask: 1 },
+      })
+  } finally {
+    wc.debugger.detach()
+  }
+  await until(
+    "document.querySelector('#codex-files .cx-file[data-kind=pdf]') && document.querySelector('#codex-files .cx-file[data-kind=text]')",
+  )
+  for (const [i, { name, data }] of files.entries()) {
+    assert.equal(prepared[i][0], name)
+    assert.ok(prepared[i][1] instanceof Uint8Array)
+    assert.ok(Buffer.from(prepared[i][1]).equals(data))
+  }
+  await capture('guest-files')
+  assert.equal(sent.length, 0)
   await click('#codex-send')
   await until(removed)
+  await until("document.querySelector('#codex-files').hidden")
   assert.equal(sent.length, 1)
   assert.equal(sent[0].text, draft)
+  assert.deepEqual(
+    sent[0].files,
+    files.map((item) => item.name),
+  )
   const { sessionId, url } = sent[0].image
   const { width, height } = nativeImage.createFromDataURL(url).getSize()
   assert.equal(width + ' × ' + height, size)

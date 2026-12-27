@@ -4,15 +4,15 @@ import { createConnection, createServer, type Socket } from 'node:net'
 import { join } from 'node:path'
 import { isUtf8 } from 'node:buffer'
 import core, { type Call } from './core/index.cjs'
-import { screenTool, maxScreenUrl } from './screen.cjs'
+import { attachmentTool, maxScreenUrl, screenTool, validAttachmentArgs } from './screen.cjs'
 
-export { screenTool }
+export { attachmentTool, screenTool }
 
 export type Modes = { snapshotOnly: boolean; sessionEditsOnly: boolean; embedded?: boolean }
 export type Peer = { call: Call; close(): void }
 const offline = 'Откройте SpiceBridge512 на Mac и подключите канал MCP в нужной вкладке.'
 const textLimit = 2 * 1024 * 1024
-const screenLimit = maxScreenUrl + Buffer.byteLength(JSON.stringify({ text: '' }))
+const imageLimit = maxScreenUrl + Buffer.byteLength(JSON.stringify({ text: '' }))
 
 // No TCP listener, no shared clipboard and no project credentials on the command
 // line. macOS limits socket paths to 104 bytes, even in a long userData path.
@@ -77,7 +77,7 @@ export function listen(
   root: string,
   createPeer: (m: Modes) => Peer,
   failed: () => void,
-  authorizeScreen?: (token: string) => boolean,
+  authorizeEmbedded?: (token: string) => boolean,
 ) {
   const path = endpoint(root)
   const previous = lstatSync(path, { throwIfNoEntry: false })
@@ -92,7 +92,7 @@ export function listen(
     let peer: Peer | undefined
     let current: AbortController | undefined
     let screenToken: string | undefined
-    const canCapture = () => !!screenToken && authorizeScreen?.(screenToken) === true
+    const authorized = () => !!screenToken && authorizeEmbedded?.(screenToken) === true
     socket.on('error', () => socket.destroy())
     socket.once('close', () => {
       connections.delete(socket)
@@ -131,21 +131,24 @@ export function listen(
           return
         }
         const screen = msg.name === screenTool.name
+        const attachment = msg.name === attachmentTool.name
+        const privateTool = screen || attachment
         if (
           current ||
           msg.type !== 'call' ||
           typeof msg.name !== 'string' ||
           !object(msg.args) ||
-          (screen
-            ? Object.keys(msg.args).length > 0 || !canCapture()
-            : !core.allTools.some((t) => t.name === msg.name))
+          (privateTool && !authorized()) ||
+          (screen && Object.keys(msg.args).length > 0) ||
+          (attachment && !validAttachmentArgs(msg.args)) ||
+          (!privateTool && !core.allTools.some((t) => t.name === msg.name))
         )
           return void socket.destroy()
         current = new AbortController()
         const progress = (progress: string) => send(socket, { progress })
         const done = (msg: Message) => {
-          if (screen && (current?.signal.aborted || !canCapture()))
-            msg = { error: 'Запрос снимка экрана ВМ отменён.' }
+          if (privateTool && (current?.signal.aborted || !authorized()))
+            msg = { error: screen ? 'Запрос снимка экрана ВМ отменён.' : 'Запрос вложения отменён.' }
           current = undefined
           send(socket, msg)
         }
@@ -189,7 +192,7 @@ export function proxy(root: string, modes: Modes): Peer {
         resolve: (s: string) => void
         reject: (e: Error) => void
         report: (s: string) => void
-        screen: boolean
+        image: boolean
       }
     | undefined
   function connect() {
@@ -206,7 +209,7 @@ export function proxy(root: string, modes: Modes): Peer {
     send(conn, { type: 'hello', ...modes, screenToken })
     messages(
       conn,
-      () => (pending?.screen ? screenLimit : textLimit),
+      () => (pending?.image ? imageLimit : textLimit),
       (msg) => {
         if (!pending) return
         if (typeof msg.progress === 'string') return pending.report(msg.progress)
@@ -222,15 +225,19 @@ export function proxy(root: string, modes: Modes): Peer {
     async call(name, args, signal, report) {
       if (closed || pending) throw Error(offline)
       const screen = name === screenTool.name
+      const attachment = name === attachmentTool.name
       if (screen && (!screenToken || !object(args) || Object.keys(args).length))
         throw Error('Запрос снимка экрана ВМ недоступен.')
+      if (attachment && (!screenToken || !validAttachmentArgs(args)))
+        throw Error('Запрос вложения чата недоступен.')
+      const image = screen || (attachment && args.mode === 'page')
       signal.throwIfAborted()
       const conn = socket && !socket.destroyed ? socket : connect()
       const cancel = () => send(conn, { type: 'cancel' })
       signal.addEventListener('abort', cancel, { once: true })
       try {
         return await new Promise<string>((resolve, reject) => {
-          pending = { resolve, reject, report, screen }
+          pending = { resolve, reject, report, image }
           send(conn, { type: 'call', name, args })
         })
       } finally {

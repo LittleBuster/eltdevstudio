@@ -1,6 +1,6 @@
 'use strict';
 const {isUtf8}=require('node:buffer');
-const {parseScreen,screenTool}=require('../screen.cjs');
+const {attachmentTool,parseScreen,screenTool,validAttachmentArgs}=require('../screen.cjs');
 const versions=['2025-11-25','2025-06-18','2025-03-26','2024-11-05'];
 const object=x=>x!==null && typeof x==='object' && !Array.isArray(x);
 const identifier=x=>typeof x==='string' || Number.isSafeInteger(x);
@@ -40,7 +40,10 @@ function serveMcp({version,tools,call,input=process.stdin,output=process.stdout}
     const job=active={id,controller:new AbortController()};
     const signal=job.controller.signal;
     const screen=params.name===screenTool.name;
-    let progress=0,last=-Infinity,stage=screen?'Ожидаю подтверждения снимка экрана ВМ.':'Ожидаю ответ в «Buffer512» на Ubuntu.';
+    const attachment=params.name===attachmentTool.name;
+    const image=screen||(attachment&&params.arguments.mode==='page');
+    let progress=0,last=-Infinity,stage=screen?'Ожидаю подтверждения снимка экрана ВМ.':
+      attachment?'Читаю вложение чата.':'Ожидаю ответ в «Buffer512» на Ubuntu.';
     function report(message){
       if(progressToken===undefined||active!==job||signal.aborted||closed)return;
       if(typeof message==='string' && message)stage=message.slice(0,240);
@@ -57,7 +60,7 @@ function serveMcp({version,tools,call,input=process.stdin,output=process.stdout}
       signal.throwIfAborted();
       const text=await call(params.name,params.arguments??{},signal,report);
       if(typeof text!=='string')throw Error('Неверный формат ответа.');
-      result=screen?{content:[{type:'image',...parseScreen(text)}],isError:false}:toolResult(text);
+      result=image?{content:[{type:'image',...parseScreen(text)}],isError:false}:toolResult(text);
     }catch(e){
       result=toolResult(e instanceof Error && e.message || 'Запрос не выполнен.',true);
     }finally{
@@ -100,6 +103,7 @@ function serveMcp({version,tools,call,input=process.stdin,output=process.stdout}
     const token=params._meta?.progressToken;
     if(!tools.some(t=>t.name===params.name)||('arguments' in params&&!object(params.arguments))||
        (params.name===screenTool.name&&Object.keys(params.arguments??{}).length)||
+       (params.name===attachmentTool.name&&!validAttachmentArgs(params.arguments))||
        Object.keys(params).some(k=>!['name','arguments','_meta'].includes(k))||
        (token!==undefined&&!identifier(token)))return invalid(id);
     if(active)return send({id,result:toolResult('Дождись завершения предыдущего запроса.',true)});

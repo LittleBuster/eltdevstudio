@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { buildPdfReader } from '../native/build-pdf.mjs'
 
 process.chdir(fileURLToPath(new URL('../', import.meta.url)))
 if (process.platform !== 'darwin' || process.arch !== 'arm64') {
@@ -19,6 +20,7 @@ const flags = (...args) =>
 // Homebrew splits libuv headers out of Node. Use the host runtime's own libuv
 // and Node-API symbols, so we don't link a second Node instance into Electron.
 const uvHeaders = existsSync(join(nodeHeaders, 'uv.h')) ? [] : flags('--cflags', 'libuv')
+buildPdfReader()
 execFileSync('bash', ['scripts/build-spice.sh'], { stdio: 'inherit' })
 const spice = 'build/libspice-client-glib-2.0.8.dylib'
 mkdirSync('build', { recursive: true })

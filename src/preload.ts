@@ -2,6 +2,8 @@ import { contextBridge, ipcRenderer as ipc, webUtils } from 'electron'
 import type { Client } from './shared'
 const api: Client = {
   codex: (request) => ipc.invoke('codex', request),
+  prepareFile: (name, data) => ipc.invoke('chat-prepare-file', name, data),
+  discardFile: (id) => ipc.send('chat-discard-file', id),
   onCodex: (cb) => {
     ipc.on('codex-event', (_, event) => cb(event))
   },

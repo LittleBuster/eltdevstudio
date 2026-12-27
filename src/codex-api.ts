@@ -18,11 +18,20 @@ export type RuntimeState = {
   message?: string
 }
 export type ChatImage = { sessionId: string; url: string }
+export const fileLimits = { count: 8, bytes: 32 * 1024 * 1024, total: 64 * 1024 * 1024 }
+export type ChatFile = {
+  id: string
+  name: string
+  bytes: number
+  kind: 'pdf' | 'image' | 'text' | 'binary'
+  pages?: number
+}
 export type ChatItem = {
   id: string
   role: 'user' | 'assistant' | 'tool' | 'error' | 'info'
   text: string
   image?: boolean
+  files?: string[]
   status?: 'running' | 'done' | 'error' | 'stopped'
 }
 export type ChatThread = { id: string; title: string; updatedAt: number }
@@ -59,6 +68,6 @@ export type ChatRequest =
         | 'history'
         | 'checkUpdate'
     }
-  | { action: 'send'; text: string; image?: ChatImage }
+  | { action: 'send'; text: string; image?: ChatImage; files?: string[] }
   | { action: 'resume' | 'model' | 'effort'; id: string }
   | { action: 'approval'; id: string; allow: boolean }

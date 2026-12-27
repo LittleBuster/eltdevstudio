@@ -172,6 +172,7 @@ el('notice').querySelector('button')!.onclick = () => {
 let directTarget: string | undefined
 const activity = createActivityPanel(bytes)
 const codex = createCodexPanel({
+  bytes,
   guest() {
     const tab = active
     if (!tab?.stats?.width || tab.stats.state !== 'connected') return

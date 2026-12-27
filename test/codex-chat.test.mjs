@@ -441,6 +441,88 @@ test('VM image input uses the app-server image type and only a marker returns to
   assert.ok(!JSON.stringify(f.events).includes('data:image/'))
 })
 
+test('only sent attachments can be read, with no VM or general access to Mac files', async (t) => {
+  const f = fixture(t)
+  f.setVm(undefined)
+  await f.request('start')
+  const log = Buffer.from('старт\n' + 'OK\n'.repeat(14000) + 'Ошибка соединения\n')
+  const file = await f.chat.prepareFile('сервис.log', log)
+  const other = await f.chat.prepareFile('another.bin', Buffer.from([0, 3, 5]))
+  const read = (file, args = {}) => f.invoke('read_chat_attachment', { id: file.id, mode: 'text', ...args })
+  await assert.rejects(read(file))
+  const sent = await f.request('send', { text: 'Найди ошибку', files: [file.id] })
+  assert.deepEqual(sent.items[0].files, ['сервис.log'])
+  assert.equal(sent.items[0].text, 'Найди ошибку')
+  await assert.rejects(read(other))
+  await assert.rejects(read(file, { path: '/etc/hosts' }))
+  const body = f.calls('turn/start')[0].input[0].text
+  const [preview] = JSON.parse(body.slice(body.indexOf('{'))).files
+  assert.equal(preview.id, file.id)
+  assert.equal(preview.partial, true)
+  assert.equal(preview.start.length + preview.end.length, 16000)
+  assert.ok(!body.includes(other.id))
+  f.turn('item/completed', { item: user(body) })
+  assert.ok(!JSON.stringify(f.events).includes('Ошибка соединения'))
+  const { matches } = JSON.parse(await read(file, { mode: 'search', query: 'Ошибка' }))
+  assert.equal(matches[0].line, 14002)
+  assert.equal(JSON.parse(await read(file, { offset: matches[0].offset })).text, 'Ошибка соединения\n')
+  f.turn('turn/completed', { turn: { id: 'turn', status: 'completed' } })
+  await assert.rejects(read(file))
+  await f.request('send', { text: 'Продолжи', files: [other.id] })
+  assert.equal(JSON.parse(await read(other, { mode: 'hex' })).hex, '000305')
+  assert.equal(JSON.parse(await read(file)).nextOffset, 12000)
+  f.turn('turn/completed', { turn: { id: 'turn', status: 'completed' } })
+  await f.request('new')
+  await f.request('send', { text: 'Другой чат' })
+  await assert.rejects(read(file))
+  await assert.rejects(read(other))
+  assert.deepEqual(f.operations, [])
+})
+
+test('failed file sends keep the draft, attachment removal revokes access, and connection profiles are excluded', async (t) => {
+  const f = fixture(t)
+  await f.request('start')
+  for (const name of ['../log', '/absolute', 'secret.VV', 'host\n.txt'])
+    await assert.rejects(f.chat.prepareFile(name, Buffer.from('x')))
+  await assert.rejects(f.chat.prepareFile('renamed.txt', Buffer.from('[virt-viewer]\npassword=demo')))
+  await assert.rejects(f.chat.prepareFile('huge.log', new Uint8Array(32 * 1024 * 1024 + 1)))
+  const { id } = await f.chat.prepareFile('app.log', Buffer.from('Сбой'))
+  const send = () => f.request('send', { text: '', files: [id] })
+  const start = f.handlers['turn/start']
+  f.handlers['turn/start'] = () => {
+    throw Error('offline')
+  }
+  assert.match((await send()).error, /offline/)
+  assert.equal((await f.request('state')).items.length, 0)
+  f.handlers['turn/start'] = start
+  assert.equal((await send()).running, true)
+  f.turn('turn/completed', { turn: { id: 'turn', status: 'completed' } })
+  const removed = await f.chat.prepareFile('removed.log', Buffer.from('test'))
+  f.chat.discardFile(removed.id)
+  assert.ok((await f.request('send', { text: '', files: [removed.id] })).error)
+  assert.ok((await send()).error)
+})
+
+test('image files work with no VM and remain distinct from a screenshot in history', async (t) => {
+  const f = fixture(t)
+  await f.request('start')
+  const file = await f.chat.prepareFile('pic.png', Buffer.from(image.url.split(',')[1], 'base64'))
+  const send = () => f.request('send', { text: 'Что это?', files: [file.id] })
+  await f.request('model', { id: 'one' })
+  assert.ok((await send()).error)
+  await f.request('model', { id: 'two' })
+  assert.ok((await send()).running)
+  const input = f.calls('turn/start')[0].input
+  assert.deepEqual(input[1], { type: 'image', url: image.url })
+  f.turn('item/completed', { item: { id: 'u', type: 'userMessage', content: input } })
+  assert.deepEqual((await f.request('state')).items[0], {
+    id: 'u',
+    role: 'user',
+    text: 'Что это?',
+    files: ['pic.png'],
+  })
+})
+
 test('invalid images and unsupported models are rejected before creating a thread', async (t) => {
   const f = fixture(t, account, undefined, { screenSession: () => vm.id })
   await f.request('start')

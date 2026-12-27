@@ -20,7 +20,7 @@ import { preferences } from './codex/preferences.ts'
 import { startServer, profile, probe } from './codex/server.ts'
 import { createRuntime } from './codex/runtime.ts'
 import { createAppUpdater } from './app-update.ts'
-import { listen, proxy, screenTool } from './buffer/transport.ts'
+import { listen, proxy, screenTool, attachmentTool } from './buffer/transport.ts'
 import core from './buffer/core/index.cjs'
 import { mkdtempSync, rmSync, mkdirSync } from 'node:fs'
 import { open, writeFile } from 'node:fs/promises'
@@ -559,6 +559,16 @@ on('clipboard', (id: string, value: boolean) => {
   }
 })
 on('fullscreen', toggle)
+on('chat-discard-file', (id) => chat?.discardFile(id))
+ipcMain.handle('chat-prepare-file', async (event, name, data) => {
+  if (!chat || !win || event.sender !== win.webContents || event.senderFrame !== event.sender.mainFrame)
+    return { error: 'Чат недоступен.' }
+  try {
+    return { file: await chat.prepareFile(name, data) }
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : 'Не удалось прочитать файл.' }
+  }
+})
 ipcMain.handle('codex', (event, request) => {
   if (
     !chat ||
@@ -681,7 +691,7 @@ if (rpc) {
       try {
         const tools =
           flags.length === 1 && flags[0] === '--embedded' && process.env.SPICEBRIDGE_SESSION
-            ? [...core.allTools, screenTool]
+            ? [...core.allTools, screenTool, attachmentTool]
             : core.allTools
         await core.serveMcp({ tools, call: link.call, version: app.getVersion() })
       } finally {

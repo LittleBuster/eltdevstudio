@@ -11,6 +11,7 @@ import { randomUUID } from 'node:crypto'
 import { createChat } from '../src/codex/chat.ts'
 import { profile, startServer, probe } from '../src/codex/server.ts'
 import { listen } from '../src/buffer/transport.ts'
+import { fixture as pdfFixture } from '../test/pdf-fixture.mjs'
 
 const app = resolve(process.argv[2] || 'release/SpiceBridge512.app')
 const binary = resolve(process.argv[3] || join(app, 'Contents/Resources/codex/codex'))
@@ -22,10 +23,19 @@ const imageUrl =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGNgFdHdJ8LA8P//f6F9KQAcVQVKAExZ5QAAAABJRU5ErkJggg=='
 const hasImage = (blocks) =>
   Array.isArray(blocks) && blocks.some((p) => p.type === 'input_image' && p.image_url === imageUrl)
+const logData = 'connected\nTIMEOUT local-fixture-491\nclosed'
+const marker = '\n\n[SpiceBridge512 attachments]\n'
+const inputs = new Map()
+const results = new Map()
+// Use the opaque IDs the model actually receives, never the app's local state.
+function attachmentFromInput(rows) {
+  const block = rows
+    .findLast((row) => row.role === 'user')
+    ?.content?.find((part) => part.type === 'input_text' && part.text.includes(marker))
+  if (block) return JSON.parse(block.text.split(marker)[1]).files[0]
+}
 let count = 0,
   sawImage = false,
-  sawScreen = false,
-  sawReply = false,
   offeredDelegation = false
 const provider = createServer(async (req, res) => {
   if (req.method !== 'POST' || req.url !== '/v1/responses') {
@@ -40,30 +50,32 @@ const provider = createServer(async (req, res) => {
     offeredDelegation = JSON.stringify(body).includes('spawn_agent')
     sawImage = body.input?.some((row) => row.role === 'user' && hasImage(row.content))
   }
-  if (
-    body.input?.some(
-      (row) => row.type === 'function_call_output' && JSON.stringify(row.output).includes('guest-smoke'),
-    )
-  )
-    sawReply = true
   const n = ++count
-  if (n === 4) {
-    sawScreen = body.input?.some(
-      (row) => row.type === 'function_call_output' && row.call_id === 'test-3' && hasImage(row.output),
-    )
-  }
+  const output = body.input?.find(
+    (row) => row.type === 'function_call_output' && row.call_id === 'test-' + (n - 1),
+  )
+  if (output) results.set(n - 1, output.output)
   const id = 'smoke-' + n
   res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' })
   const event = (obj) => res.write('event: ' + obj.type + '\ndata: ' + JSON.stringify(obj) + '\n\n')
   event({ type: 'response.created', response: { id } })
-  if (n === 1 || n === 3) {
+  if ([1, 3, 5, 7].includes(n)) {
+    let args = {}
+    if (n === 5 || n === 7) {
+      const attachment = attachmentFromInput(body.input)
+      inputs.set(n, attachment)
+      args =
+        n === 5
+          ? { id: attachment?.id, mode: 'search', query: 'TIMEOUT' }
+          : { id: attachment?.id, mode: 'page', page: 2 }
+    }
     event({
       type: 'response.output_item.done',
       item: {
         type: 'function_call',
         namespace: 'mcp__spicebridge512',
-        name: n === 1 ? 'start_edit_session' : 'capture_vm_screen',
-        arguments: '{}',
+        name: n === 1 ? 'start_edit_session' : n === 3 ? 'capture_vm_screen' : 'read_chat_attachment',
+        arguments: JSON.stringify(args),
         call_id: 'test-' + n,
       },
     })
@@ -115,12 +127,12 @@ let active,
   calls = 0,
   screens = 0,
   deltas = 0
-const target = { id: 'fixture', title: 'Test VM' }
+let target = { id: 'fixture', title: 'Test VM' }
 const chat = createChat({
   version,
   cwd: paths.cwd,
   target: () => target,
-  screenSession: () => target.id,
+  screenSession: () => target?.id,
   async requestScreen(id, signal) {
     assert.equal(id, target.id)
     signal.throwIfAborted()
@@ -164,9 +176,15 @@ const shutdown = listen(
   () => assert.fail('MCP listener failed'),
   (token) => screenToken === token,
 )
-async function send(text, image) {
-  const sent = await chat.request({ action: 'send', text, image })
+function checkState(state) {
+  const visible = JSON.stringify(state)
+  for (const hidden of ['data:image/', '[SpiceBridge512 attachments]', 'local-fixture-491', '0x7F'])
+    assert.ok(!visible.includes(hidden), 'Attachment payload leaked into ChatState')
+}
+async function send(text, attachments = {}) {
+  const sent = await chat.request({ action: 'send', text, ...attachments })
   assert.ok(!sent.error, sent.error)
+  checkState(sent)
   const until = Date.now() + 25000
   while (Date.now() < until) {
     const state = await chat.request({ action: 'state' })
@@ -183,7 +201,7 @@ async function send(text, image) {
     state.items.filter((i) => i.role === 'error'),
     [],
   )
-  assert.ok(!JSON.stringify(state).includes('data:image/'))
+  checkState(state)
   assert.equal(state.items.at(-1)?.text, 'Привет, SpiceBridge512!')
   return state
 }
@@ -195,12 +213,12 @@ try {
   assert.ok(ultra, 'Expected a model with image and ultra support in the packaged model catalog')
   await chat.request({ action: 'model', id: ultra.id })
   assert.equal((await chat.request({ action: 'effort', id: 'ultra' })).effort, 'ultra')
-  const state = await send('Проверка', { url: imageUrl, sessionId: target.id })
+  const state = await send('Проверка', { image: { url: imageUrl, sessionId: target.id } })
   assert.equal(state.items.filter((i) => i.role === 'user').length, 1)
   assert.ok(sawImage, 'Responses did not receive the PNG attachment')
   assert.equal(state.items.find((i) => i.role === 'user')?.image, true)
   assert.equal(calls, 1)
-  assert.ok(sawReply)
+  assert.ok(JSON.stringify(results.get(1))?.includes('guest-smoke'))
   // Ultra is a CLI preset. Codex uses a model-specific wire effort plus
   // delegated work. Check its tools here and its own saved preset on resume.
   assert.ok(offeredDelegation)
@@ -223,8 +241,48 @@ try {
   assert.equal(screens, 0)
   await send('Посмотри на экран виртуальной машины.')
   assert.equal(screens, 1)
-  assert.ok(sawScreen, 'Responses did not receive an image block from capture_vm_screen')
-  console.log('Packaged Codex + MCP, image attachment, screen tool, approval, stream, history and resume OK')
+  assert.ok(hasImage(results.get(3)), 'Responses did not receive an image block from capture_vm_screen')
+  // The host-side attachment tool works without a VM or a Buffer512 project.
+  target = undefined
+  chat.targetChanged()
+  const log = await chat.prepareFile('gateway.log', new Uint8Array(Buffer.from(logData)))
+  const logQuestion = 'В какой строке ошибка?'
+  const withLog = await send(logQuestion, { files: [log.id] })
+  assert.deepEqual(inputs.get(5), { ...log, text: logData })
+  const search = results.get(5)?.find((p) => p.type === 'input_text' && p.text.includes('local-fixture-491'))
+  assert.ok(search, 'Log search did not return context to Responses')
+  const { matches } = JSON.parse(search.text)
+  assert.equal(matches[0].line, 2)
+  assert.equal(matches[0].context, logData)
+  assert.deepEqual(withLog.items.findLast((i) => i.role === 'user')?.files, [log.name])
+  const pdf = await chat.prepareFile('protocol.pdf', pdfFixture())
+  const pdfQuestion = 'Покажи схему на второй странице.'
+  const withPdf = await send(pdfQuestion, { files: [pdf.id] })
+  assert.equal(inputs.get(7)?.id, pdf.id)
+  assert.equal(inputs.get(7)?.pageTextFrom1[0].trim(), 'Packet "ACK" 0x7F')
+  assert.ok(
+    results
+      .get(7)
+      ?.some((p) => p.type === 'input_image' && p.image_url.startsWith('data:image/jpeg;base64,/9j/')),
+    'PDF page request did not return an image to Responses',
+  )
+  assert.deepEqual(withPdf.items.findLast((i) => i.role === 'user')?.files, [pdf.name])
+  await chat.request({ action: 'new' })
+  const reopened = await chat.request({ action: 'resume', id: state.threadId })
+  assert.equal(reopened.threadId, state.threadId, reopened.error)
+  checkState(reopened)
+  assert.deepEqual(
+    reopened.items.filter((item) => item.files).map(({ text, files }) => ({ text, files })),
+    [
+      { text: logQuestion, files: [log.name] },
+      { text: pdfQuestion, files: [pdf.name] },
+    ],
+  )
+  assert.equal(calls, 1)
+  assert.equal(screens, 1)
+  console.log(
+    'Packaged Codex + MCP, image, screen capture, log search, PDF page, approval, stream and resume OK',
+  )
 } finally {
   chat.close()
   await active?.close()

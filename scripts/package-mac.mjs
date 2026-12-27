@@ -76,6 +76,9 @@ try {
   copyFileSync('node_modules/marked/LICENSE', join(notices, 'marked.txt'))
   const codex = await bundleCodex(resources, notices)
   const minimum = bundleSpice(join(payload, 'build'), notices)
+  const pdfReader = join(payload, 'build', 'pdf-reader')
+  copyFileSync('build/pdf-reader', pdfReader)
+  run('codesign', '--force', '--sign', '-', pdfReader)
   const frameworks = join(app, 'Contents/Frameworks')
   for (const file of readdirSync(frameworks)) {
     if (!file.startsWith('Electron Helper') || !file.endsWith('.app')) continue
@@ -110,6 +113,7 @@ try {
     ],
   })
   run('codesign', '--verify', '--deep', '--strict', app)
+  run('codesign', '--verify', '--strict', pdfReader)
   // The host's ad hoc signing must leave OpenAI's original signature intact.
   await verifyBundledCodex(codex)
   symlinkSync('/Applications', join(volume, 'Applications'))

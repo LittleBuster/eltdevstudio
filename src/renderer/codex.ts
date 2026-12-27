@@ -15,6 +15,7 @@ import {
   LoaderCircle,
   LogOut,
   MessageSquareText,
+  Paperclip,
   Search,
   ShieldCheck,
   Square,
@@ -29,6 +30,7 @@ import { copyButton, markdown, node } from './codex-content'
 import { listbox } from './listbox'
 import { updates } from './update-view'
 import { guestImages, type Guest } from './guest-image'
+import { chatFiles, fileLabels } from './chat-files'
 
 export const codexIcons = {
   ArrowDown,
@@ -43,6 +45,7 @@ export const codexIcons = {
   History,
   LoaderCircle,
   LogOut,
+  Paperclip,
   Search,
   ShieldCheck,
   Square,
@@ -94,19 +97,21 @@ function message(item: ChatItem) {
       label.append(icon(Camera), 'Снимок ВМ')
       row.append(label)
     }
+    if (item.files?.length) row.append(fileLabels(item.files))
     row.append(item.text)
   }
   return row
 }
 
 type Options = {
+  bytes(size: number): string
   guest(): Guest | undefined
   openMcp(): void
   closeMenus(): void
   notify(text: string): void
 }
 
-export function createCodexPanel({ guest, openMcp, closeMenus, notify }: Options) {
+export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: Options) {
   const input = el('input') as HTMLTextAreaElement
   const search = el('search') as HTMLInputElement
   const account = el('account-window') as HTMLDialogElement
@@ -131,8 +136,12 @@ export function createCodexPanel({ guest, openMcp, closeMenus, notify }: Options
     dismissed = ''
   const pending = new Set<ChatRequest['action']>()
   const images = guestImages(guest, controls, notify)
+  const files = chatFiles(input, bytes, controls, error)
   let guestId: string | undefined
-  const rows = new Map<string, { text: string; status?: string; image?: boolean; node: HTMLElement }>()
+  const rows = new Map<
+    string,
+    { text: string; status?: string; image?: boolean; files?: string; node: HTMLElement }
+  >()
   const drafts = new Map<string, string>()
   const historyKey = 'spicebridge512.codex.history'
   let restoringView = true
@@ -198,9 +207,15 @@ export function createCodexPanel({ guest, openMcp, closeMenus, notify }: Options
           : ''
     images.update(blocked, reason)
     const wait = blocked || images.capturing
+    files.update(wait || state.status !== 'ready', !!vision)
     if (state.status === 'ready') renderSuggestions(state, !!guestId && !reason)
-    button('send').disabled = wait || (!input.value.trim() && !images.attachment)
-    input.placeholder = images.attachment ? 'Что видно на снимке?' : 'Задайте вопрос Codex…'
+    button('send').disabled =
+      wait || !files.ready || (!input.value.trim() && !images.attachment && !files.count)
+    input.placeholder = files.count
+      ? 'Что нужно узнать?'
+      : images.attachment
+        ? 'Что видно на снимке?'
+        : 'Задайте вопрос Codex…'
     button('send').hidden = busy
     button('stop').hidden = !busy
     button('stop').disabled = pending.has('stop')
@@ -262,38 +277,48 @@ export function createCodexPanel({ guest, openMcp, closeMenus, notify }: Options
     el('auth').classList.toggle('loading', s.status === 'starting' || s.status === 'idle')
   }
   function renderSuggestions(s: ChatState, canSee: boolean) {
-    const key = JSON.stringify([s.target?.id, canSee, !!images.attachment])
+    const key = JSON.stringify([s.target?.id, canSee, !!images.attachment, !!files.count])
     if (key === suggestionKey) return
     suggestionKey = key
     set(
       'hint',
-      images.attachment
-        ? 'Снимок прикреплён. Задайте вопрос или отправьте его без текста, чтобы получить описание.'
-        : canSee
-          ? 'Нажмите на камеру, чтобы прикрепить экран ВМ. Снимок можно обрезать перед отправкой.'
-          : s.target
-            ? 'Используйте MCP для работы с проектом в гостевой системе.'
-            : 'Задайте вопрос или подключите ВМ, чтобы работать с проектом через MCP.',
+      files.count
+        ? 'До отправки файлы остаются на Mac. Проверьте вложения на наличие паролей и личных данных.'
+        : images.attachment
+          ? 'Снимок прикреплён. Задайте вопрос или отправьте его без текста, чтобы получить описание.'
+          : canSee
+            ? 'Нажмите на камеру, чтобы прикрепить экран ВМ. Снимок можно обрезать перед отправкой.'
+            : s.target
+              ? 'Используйте MCP для работы с проектом в гостевой системе.'
+              : 'Задайте вопрос или подключите ВМ, чтобы работать с проектом через MCP.',
     )
-    const examples = images.attachment
+    const examples = files.count
       ? [
-          ['Прочитать текст', 'Прочитай текст со снимка, сохрани переносы строк.'],
-          ['Разобрать ошибку', 'Объясни ошибку на снимке и подскажи, как её исправить.'],
+          ['Краткое содержание', 'Кратко опиши содержимое каждого вложения и выдели главное.'],
+          [
+            'Найти ошибки',
+            'Найди ошибки и несоответствия во вложениях. Укажи файлы и номера строк или страниц.',
+          ],
         ]
-      : s.target
+      : images.attachment
         ? [
-            [
-              'Открыть сессию MCP',
-              'Вызови start_edit_session и покажи код для сверки с Buffer512 на гостевой машине.',
-            ],
-            ['Изучить проект', 'Вызови project_summary и расскажи, как устроен проект.'],
-            ['Проверить изменения', 'Проверь git_status и объясни, какие файлы изменились.'],
+            ['Прочитать текст', 'Прочитай текст со снимка, сохрани переносы строк.'],
+            ['Разобрать ошибку', 'Объясни ошибку на снимке и подскажи, как её исправить.'],
           ]
-        : [
-            ['Подключить ВМ к чату', ''],
-            ['Объяснить фрагмент кода', 'Объясни, что делает этот код, и укажи возможные ошибки.\n\n'],
-          ]
-    if (!images.attachment && canSee) {
+        : s.target
+          ? [
+              [
+                'Открыть сессию MCP',
+                'Вызови start_edit_session и покажи код для сверки с Buffer512 на гостевой машине.',
+              ],
+              ['Изучить проект', 'Вызови project_summary и расскажи, как устроен проект.'],
+              ['Проверить изменения', 'Проверь git_status и объясни, какие файлы изменились.'],
+            ]
+          : [
+              ['Подключить ВМ к чату', ''],
+              ['Объяснить фрагмент кода', 'Объясни, что делает этот код, и укажи возможные ошибки.\n\n'],
+            ]
+    if (!files.count && !images.attachment && canSee) {
       examples.unshift([
         'Что на экране ВМ?',
         'Посмотри на экран виртуальной машины и расскажи, что на нём видно.',
@@ -413,6 +438,7 @@ export function createCodexPanel({ guest, openMcp, closeMenus, notify }: Options
     else drafts.delete(key)
     const result = await request(payload)
     if (result?.status !== 'ready' || result.error) return
+    files.clear()
     images.clear()
     input.value = drafts.get(result.threadId || '') || ''
     following = true
@@ -443,17 +469,19 @@ export function createCodexPanel({ guest, openMcp, closeMenus, notify }: Options
         live = new Set<string>()
       for (const [index, item] of state.items.entries()) {
         const key = item.role + ':' + item.id
+        const names = item.files?.join('\0')
         live.add(key)
         let entry = rows.get(key)
         if (
           !entry ||
           entry.text !== item.text ||
           entry.status !== item.status ||
-          entry.image !== item.image
+          entry.image !== item.image ||
+          entry.files !== names
         ) {
           const rendered = message(item)
           if (entry) entry.node.replaceWith(rendered)
-          entry = { text: item.text, status: item.status, image: item.image, node: rendered }
+          entry = { text: item.text, status: item.status, image: item.image, files: names, node: rendered }
           rows.set(key, entry)
         }
         const current = container.children.item(index)
@@ -498,12 +526,19 @@ export function createCodexPanel({ guest, openMcp, closeMenus, notify }: Options
   button('send').onclick = async () => {
     if (!state || button('send').disabled) return
     const image = images.attachment
+    const ids = files.ids
     const text = input.value
     const key = state.threadId || ''
     following = true
     input.focus()
-    const next = await request({ action: 'send', text, ...(image ? { image } : {}) })
+    const next = await request({
+      action: 'send',
+      text,
+      ...(image ? { image } : {}),
+      ...(ids.length ? { files: ids } : {}),
+    })
     if (next && !next.error) {
+      if (ids.length) files.clear(true)
       if (image) images.clear()
       drafts.delete(key)
       if (input.value === text) {
@@ -553,6 +588,7 @@ export function createCodexPanel({ guest, openMcp, closeMenus, notify }: Options
     state = next
     renderRuntime(next.runtime)
     const ready = next.status === 'ready'
+    if (!ready || (previous?.threadId !== next.threadId && !pending.has('send'))) files.clear()
     if (restoringView && ready && !next.loading) {
       restoringView = false
       try {
