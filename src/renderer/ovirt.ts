@@ -1,5 +1,5 @@
 import { createElement as icon, Monitor, Server } from 'lucide'
-import type { OvirtProfile, OvirtRequest, OvirtState, OvirtVm } from '../ovirt-api'
+import type { CertificatePrompt, OvirtProfile, OvirtRequest, OvirtState, OvirtVm } from '../ovirt-api'
 import { bridge } from './viewer'
 
 const el = (id: string) => document.getElementById('ovirt-' + id)!
@@ -30,6 +30,8 @@ export function createConnections(closeMenus: () => void) {
   let data: OvirtState = { profiles: [], signedIn: [] }
   let selected: OvirtProfile | undefined
   let generation = 0
+  let promptId: string | undefined
+  let fromList = false
 
   function message(value = '', error = false) {
     el('message').hidden = !value
@@ -37,8 +39,10 @@ export function createConnections(closeMenus: () => void) {
     el('message').textContent = value
   }
 
-  function display(page: 'form' | 'list' | 'removing') {
-    for (const id of ['form', 'list', 'removing']) el(id).hidden = page !== id
+  function display(page: 'form' | 'list' | 'removing' | 'trust') {
+    for (const id of ['form', 'list', 'removing', 'trust']) el(id).hidden = page !== id
+    dialog.querySelector<HTMLElement>('.ov-side')!.inert = page === 'trust'
+    el('file').hidden = page === 'trust'
     message()
     password.value = ''
     const servers = el('servers')
@@ -68,6 +72,8 @@ export function createConnections(closeMenus: () => void) {
         field('address').value.trim() !== selected.address)
     const reuse = !!selected && !changed && (selected.saved || data.signedIn.includes(selected.id))
     password.required = !reuse
+    el('saved-cert').hidden = !selected?.fingerprint || field('address').value.trim() !== selected.address
+    el('saved-fingerprint').textContent = selected?.fingerprint ?? ''
     password.placeholder = reuse ? 'Оставьте пустым, чтобы не менять' : 'Введите пароль'
     el('hint').textContent =
       selected?.autoConnect.length && (changed || !remember.checked)
@@ -75,6 +81,53 @@ export function createConnections(closeMenus: () => void) {
         : remember.checked
           ? 'Пароль будет зашифрован с помощью связки ключей macOS. Станет доступно автоподключение.'
           : 'Без сохранения пароля при следующем запуске потребуется войти заново.'
+  }
+
+  function confirmCertificate(cert: CertificatePrompt) {
+    promptId = cert.id
+    fromList = !el('list').hidden
+    display('trust')
+    el('trust-title').textContent = cert.previous
+      ? 'Сертификат сервера изменился'
+      : 'Доверять сертификату сервера?'
+    el('trust-reason').textContent = cert.previous
+      ? 'Сервер предъявил другой сертификат. Проверьте его, прежде чем отправлять пароль.'
+      : 'macOS не доверяет издателю сертификата. Имя сервера и срок действия проверены.'
+    el('trust-address').textContent = cert.address
+    el('issuer').textContent = cert.issuer
+    el('expires').textContent = new Date(cert.expires).toLocaleDateString('ru-RU', { dateStyle: 'long' })
+    el('fingerprint').textContent = cert.fingerprint
+    el('previous').hidden = !cert.previous
+    el('previous-fingerprint').textContent = cert.previous ?? ''
+    button('reject').focus()
+  }
+
+  function backToLogin() {
+    if (fromList) edit(selected)
+    else {
+      display('form')
+      password.focus()
+    }
+  }
+
+  button('reject').onclick = () => {
+    promptId = undefined
+    void bridge.ovirt({ type: 'cancel' }).catch(() => {})
+    backToLogin()
+  }
+  button('accept').onclick = async () => {
+    if (!promptId) return
+    const id = promptId
+    promptId = undefined
+    const response = await send({ type: 'accept', id }, 'Проверяем сертификат и выполняем вход…')
+    if (response) {
+      search.value = ''
+      list(response)
+    } else if (dialog.open) {
+      const error = el('message').textContent
+      backToLogin()
+      message(error || 'Повторите вход.', true)
+    }
   }
 
   function edit(profile?: OvirtProfile) {
@@ -193,6 +246,10 @@ export function createConnections(closeMenus: () => void) {
       message(result.error, true)
       return
     }
+    if (result.certificate) {
+      confirmCertificate(result.certificate)
+      return
+    }
     message()
     data = result
     return result
@@ -217,7 +274,7 @@ export function createConnections(closeMenus: () => void) {
     search.value = ''
     const response = await send({ type: 'list', id: p.id }, 'Получаем список виртуальных машин…')
     if (response) list(response)
-    else if (dialog.open && selected?.id === p.id && p.autoConnect.length) renderMachines()
+    else if (dialog.open && !promptId && selected?.id === p.id && p.autoConnect.length) renderMachines()
   }
 
   form.oninput = hint
@@ -238,7 +295,7 @@ export function createConnections(closeMenus: () => void) {
     if (response) {
       search.value = ''
       list(response)
-    } else if (dialog.open) password.focus()
+    } else if (dialog.open && !promptId) password.focus()
   }
   search.oninput = renderMachines
   button('add').onclick = () => edit()
@@ -265,7 +322,12 @@ export function createConnections(closeMenus: () => void) {
   button('close').onclick = () => dialog.close()
   dialog.onclose = () => {
     generation++
-    if (dialog.getAttribute('aria-busy') === 'true') void bridge.ovirt({ type: 'cancel' }).catch(() => {})
+    if (promptId || dialog.getAttribute('aria-busy') === 'true')
+      void bridge.ovirt({ type: 'cancel' }).catch(() => {})
+    promptId = undefined
+    el('trust').hidden = true
+    dialog.querySelector<HTMLElement>('.ov-side')!.inert = false
+    el('file').hidden = false
     busy(false)
     password.value = ''
     trigger.setAttribute('aria-expanded', 'false')

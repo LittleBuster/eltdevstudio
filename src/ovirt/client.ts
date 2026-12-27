@@ -1,9 +1,11 @@
 import { MAX_VV } from '../vv.ts'
+import { UntrustedPeer } from './tls.ts'
 
 const invalidAddress = 'Укажите HTTPS-адрес сервера oVirt без логина и пароля.'
 const invalidReply = 'Некорректный ответ oVirt. Проверьте адрес сервера и версию API.'
 const tooLarge = 'Ответ oVirt слишком большой.'
-const signIn = 'Не удалось войти в oVirt. Проверьте логин с профилем, пароль и разрешение на вход через API.'
+const signIn =
+  'Не удалось войти в oVirt. Проверьте логин в формате пользователь@профиль, пароль и разрешение на вход через API.'
 const browserLogin = 'Сервер перенаправляет на страницу входа. Уточните, разрешён ли прямой вход в API oVirt.'
 const cancelled = 'Запрос к oVirt отменён.'
 
@@ -127,6 +129,25 @@ export class OvirtClient {
       if (timeout.aborted) throw Error('Время ожидания ответа oVirt истекло.')
       if (e instanceof ReplyError) throw e
       if (e instanceof SyntaxError) throw Error(invalidReply)
+      if (e instanceof UntrustedPeer) throw e
+      if (e instanceof Error) {
+        switch (e.message) {
+          case 'net::ERR_CERT_AUTHORITY_INVALID':
+            throw new UntrustedPeer()
+          case 'net::ERR_CERT_COMMON_NAME_INVALID':
+            throw Error('Имя сервера не совпадает с сертификатом. Проверьте адрес oVirt.')
+          case 'net::ERR_CERT_DATE_INVALID':
+            throw Error(
+              'Срок действия сертификата сервера не подходит. Проверьте дату на Mac и сертификат oVirt.',
+            )
+          case 'net::ERR_NAME_NOT_RESOLVED':
+            throw Error(
+              'Не удалось найти сервер oVirt. Проверьте адрес, DNS и подключение к корпоративной сети.',
+            )
+          case 'net::ERR_CONNECTION_REFUSED':
+            throw Error('Сервер отклонил соединение. Проверьте адрес и порт HTTPS.')
+        }
+      }
       // Electron rejects a manual redirect. Never expose the raw error, URL,
       // failed JSON, authorization header, ticket or error body to the renderer.
       if (e instanceof Error && /redirect/i.test(e.message)) throw Error(browserLogin)

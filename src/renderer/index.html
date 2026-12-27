@@ -624,11 +624,12 @@
           <label>Название <small>необязательно</small><input id="ovirt-name" maxlength="100" placeholder="Например, Работа"></label>
           <label>Адрес сервера<input id="ovirt-address" required spellcheck="false" autocapitalize="off" maxlength="4096" placeholder="https://ovirt.example.org или ссылка на портал"></label>
           <div class="ov-credentials">
-            <label>Логин<input id="ovirt-username" required spellcheck="false" autocapitalize="off" maxlength="256" placeholder="пользователь@профиль"></label>
+            <label>Логин <small>пользователь@профиль</small><input id="ovirt-username" required spellcheck="false" autocapitalize="off" maxlength="256" placeholder="Например, user@domain"></label>
             <label>Пароль<input id="ovirt-password" type="password" maxlength="4096" autocomplete="off" placeholder="Введите пароль"></label>
           </div>
           <label class="ov-remember"><input id="ovirt-remember" type="checkbox">Сохранить пароль на этом Mac</label>
           <p id="ovirt-hint"></p>
+          <div id="ovirt-saved-cert" hidden>Сертификат сервера · SHA-256<code id="ovirt-saved-fingerprint"></code></div>
           <div class="ov-actions">
             <button type="button" id="ovirt-delete" title="Удалить сервер"><i data-lucide="trash-2"></i>Удалить</button>
             <div class="space"></div>
@@ -636,6 +637,25 @@
             <button id="ovirt-save" class="primary" type="submit"><i data-lucide="log-in"></i>Сохранить и войти</button>
           </div>
         </form>
+        <section id="ovirt-trust" aria-labelledby="ovirt-trust-title" hidden>
+          <div class="ov-trust-heading">
+            <i data-lucide="shield-alert"></i>
+            <h2 id="ovirt-trust-title">Доверять сертификату сервера?</h2>
+          </div>
+          <p id="ovirt-trust-reason"></p>
+          <dl>
+            <dt>Сервер</dt><dd id="ovirt-trust-address" dir="ltr"></dd>
+            <dt>Издатель</dt><dd id="ovirt-issuer" dir="ltr"></dd>
+            <dt>Действует до</dt><dd id="ovirt-expires"></dd>
+          </dl>
+          <div class="ov-print">Отпечаток сертификата сервера · SHA-256<code id="ovirt-fingerprint" dir="ltr"></code></div>
+          <div class="ov-print" id="ovirt-previous" hidden>Предыдущий отпечаток<code id="ovirt-previous-fingerprint" dir="ltr"></code></div>
+          <p>Сверьте отпечаток с администратором перед входом. Доверие сохранится только для этого профиля в SpiceBridge512.</p>
+          <div class="ov-actions">
+            <button id="ovirt-reject" class="secondary">Отмена</button>
+            <button id="ovirt-accept" class="primary"><i data-lucide="shield-check"></i>Доверять и войти</button>
+          </div>
+        </section>
         <div id="ovirt-list" hidden>
           <div class="ov-tools">
             <div><h2>Виртуальные машины</h2><div id="ovirt-account"></div></div>

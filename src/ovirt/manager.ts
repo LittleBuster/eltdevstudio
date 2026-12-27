@@ -1,8 +1,12 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID, X509Certificate } from 'node:crypto'
 import type { OvirtProfile, OvirtRequest, OvirtState, OvirtVm } from '../ovirt-api.ts'
 import { OvirtClient } from './client.ts'
 import { OvirtProfiles, validateVmId } from './profiles.ts'
+import { inspectPeer, trustedFetch, UntrustedPeer, type OvirtTrust } from './tls.ts'
 import { parseVV } from '../vv.ts'
+
+type Prepared = Awaited<ReturnType<OvirtProfiles['prepare']>>
+type Approval = { id: string; draft: Prepared; peer: OvirtTrust; timer: NodeJS.Timeout }
 
 export type OvirtTarget = {
   profileId: string
@@ -21,6 +25,7 @@ function displayKey(p: OvirtProfile, vmId: string) {
 }
 
 function message(error: unknown) {
+  if (error instanceof UntrustedPeer) return 'Проверьте сертификат сервера в разделе «Подключения».'
   return error instanceof Error && !('code' in error) ? error.message : 'Ошибка подключения к oVirt.'
 }
 
@@ -29,6 +34,7 @@ export class OvirtManager {
   private restoring = new Map<string, Promise<void>>()
   private lifetime = new AbortController()
   private pending?: AbortController
+  #approval?: Approval
   private profiles: OvirtProfiles
   private requestHttp: typeof fetch
   private open: (target: OvirtTarget, automatic: boolean) => void
@@ -44,9 +50,71 @@ export class OvirtManager {
   }
 
   close() {
+    this.takeApproval()
     this.lifetime.abort()
     this.pending?.abort()
     this.sessions.clear()
+  }
+
+  private takeApproval() {
+    const approval = this.#approval
+    this.#approval = undefined
+    if (approval) clearTimeout(approval.timer)
+    return approval
+  }
+
+  private savedTrust({ id, address }: { id?: string; address: string }) {
+    if (id && this.profiles.get(id).address === address) return this.profiles.trust(id)
+  }
+
+  // Only an interactive operation can create a single-use certificate prompt.
+  // The actual draft and certificates stay in this process until the user decides.
+  private async ask(draft: Prepared, signal: AbortSignal): Promise<OvirtState> {
+    signal.throwIfAborted()
+    const peer = await inspectPeer(draft.address, signal)
+    signal.throwIfAborted()
+    const previous = this.savedTrust(draft)?.fingerprint
+    const cert = new X509Certificate(peer.leaf)
+    const issuer =
+      cert.issuer
+        .split('\n')
+        .find((line) => line.startsWith('CN='))
+        ?.slice(3) || cert.issuer
+    const id = randomUUID()
+    const timer = setTimeout(() => this.takeApproval(), 180_000).unref()
+    this.#approval = { id, draft, peer, timer }
+    return {
+      ...this.state(),
+      certificate: {
+        id,
+        address: draft.address,
+        previous,
+        fingerprint: peer.fingerprint,
+        issuer: issuer.replace(/[\p{Cc}\u202a-\u202e\u2066-\u2069]/gu, ' ').slice(0, 256),
+        expires: cert.validToDate.getTime(),
+      },
+    }
+  }
+
+  private client(address: string, username: string, password: string, peer?: OvirtTrust) {
+    return new OvirtClient(address, username, password, peer ? trustedFetch(address, peer) : this.requestHttp)
+  }
+
+  private async login(draft: Prepared, signal: AbortSignal, approved?: OvirtTrust) {
+    signal.throwIfAborted()
+    const peer = approved ?? this.savedTrust(draft)
+    const client = this.client(draft.address, draft.username, draft.password, peer)
+    let machines: OvirtVm[]
+    try {
+      machines = await client.list(signal)
+    } catch (error) {
+      if (error instanceof UntrustedPeer && !approved) return this.ask(draft, signal)
+      throw error
+    }
+    signal.throwIfAborted()
+    const profile = await this.profiles.save(draft, signal, peer)
+    if (!this.lifetime.signal.aborted) this.sessions.set(profile.id, { client, machines })
+    return this.state(profile.id)
   }
 
   private state(id?: string): OvirtState {
@@ -63,7 +131,7 @@ export class OvirtManager {
     const existing = this.sessions.get(id)
     const client =
       existing?.client ??
-      new OvirtClient(address, username, await this.profiles.password(id), this.requestHttp)
+      this.client(address, username, await this.profiles.password(id), this.savedTrust(profile))
     signal.throwIfAborted()
     const machines = await client.list(signal)
     signal.throwIfAborted()
@@ -111,6 +179,7 @@ export class OvirtManager {
 
   async request(req: OvirtRequest): Promise<OvirtState> {
     try {
+      if (req?.type !== 'state' && req?.type !== 'accept') this.takeApproval()
       switch (req?.type) {
         case 'state':
           return this.state()
@@ -132,27 +201,35 @@ export class OvirtManager {
         case 'connect':
           this.connect(this.profiles.get(req.id), validateVmId(req.vmId), false)
           return this.state(req.id)
+        case 'accept':
         case 'save':
         case 'list': {
           this.pending?.abort()
           const op = (this.pending = new AbortController())
           try {
+            if (req.type === 'accept') {
+              const approval = this.takeApproval()
+              if (!approval || req.id !== approval.id)
+                throw Error('Запрос подтверждения истёк. Повторите вход.')
+              return await this.login(approval.draft, op.signal, approval.peer)
+            }
             if (req.type === 'list') {
               // Opening the dialog during startup shouldn't prompt Keychain
               // twice or race a second login for the same profile.
-              await (this.restoring.get(req.id) ?? this.refresh(this.profiles.get(req.id), op.signal))
+              const profile = this.profiles.get(req.id)
+              try {
+                await (this.restoring.get(req.id) ?? this.refresh(profile, op.signal))
+              } catch (error) {
+                if (!(error instanceof UntrustedPeer)) throw error
+                op.signal.throwIfAborted()
+                const draft = await this.profiles.prepare({ ...profile, remember: profile.saved })
+                return await this.ask(draft, op.signal)
+              }
               op.signal.throwIfAborted()
               return this.state(req.id)
             }
             // Validate credentials before replacing a working profile on disk.
-            const draft = await this.profiles.prepare(req.draft)
-            op.signal.throwIfAborted()
-            const client = new OvirtClient(draft.address, draft.username, draft.password, this.requestHttp)
-            const machines = await client.list(op.signal)
-            op.signal.throwIfAborted()
-            const profile = await this.profiles.save(draft, op.signal)
-            if (!this.lifetime.signal.aborted) this.sessions.set(profile.id, { client, machines })
-            return this.state(profile.id)
+            return await this.login(await this.profiles.prepare(req.draft), op.signal)
           } finally {
             if (op === this.pending) this.pending = undefined
           }

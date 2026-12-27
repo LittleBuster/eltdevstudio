@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID, X509Certificate } from 'node:crypto'
 import {
   closeSync,
   constants,
@@ -11,12 +11,13 @@ import {
 } from 'node:fs'
 import type { OvirtDraft, OvirtProfile } from '../ovirt-api.ts'
 import { isVmId, normalizeAddress } from './client.ts'
+import type { OvirtTrust } from './tls.ts'
 
 type Vault = Pick<
   Electron.SafeStorage,
   'isAsyncEncryptionAvailable' | 'encryptStringAsync' | 'decryptStringAsync'
 >
-type Stored = Omit<OvirtProfile, 'saved'> & { secret?: string }
+type Stored = Omit<OvirtProfile, 'saved' | 'fingerprint'> & { secret?: string; trust?: OvirtTrust }
 type Prepared = OvirtDraft & { password: string }
 
 const maxBytes = 4 * 1024 * 1024
@@ -40,8 +41,43 @@ function validPassword(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0 && value.length <= 4096 && !value.includes('\0')
 }
 
-function view({ id, name, address, username, autoConnect, secret }: Stored): OvirtProfile {
-  return { id, name, address, username, saved: !!secret, autoConnect: [...autoConnect] }
+function certificate(pem: string) {
+  if (typeof pem !== 'string' || Buffer.byteLength(pem) > 64 * 1024) throw Error()
+  const cert = new X509Certificate(pem)
+  // The TLS client supplies a single canonical PEM. Parsing alone can ignore
+  // additional certificates, private keys or arbitrary data after the first one.
+  if (cert.toString() !== pem) throw Error()
+  return cert
+}
+
+function checkedTrust(trust: OvirtTrust): OvirtTrust {
+  try {
+    const { fingerprint, leaf, ca } = trust
+    if (
+      Object.keys(trust).length !== 3 ||
+      typeof fingerprint !== 'string' ||
+      !/^(?:[A-F0-9]{2}:){31}[A-F0-9]{2}$/.test(fingerprint) ||
+      certificate(leaf).fingerprint256 !== fingerprint
+    )
+      throw Error()
+    certificate(ca)
+    return { fingerprint, leaf, ca }
+  } catch {
+    throw Error('Некорректный сертификат сервера oVirt.')
+  }
+}
+
+// Keep existing system-trusted credentials readable. Changing either the pin
+// or the trust anchor on disk must invalidate a saved password.
+function passwordScope({ trust }: Stored) {
+  if (!trust) return 'ovirt/1'
+  return 'ovirt/2:' + trust.fingerprint + ':' + createHash('sha256').update(trust.ca).digest('hex')
+}
+
+function view({ id, name, address, username, autoConnect, secret, trust }: Stored): OvirtProfile {
+  const result: OvirtProfile = { id, name, address, username, saved: !!secret, autoConnect: [...autoConnect] }
+  if (trust) result.fingerprint = trust.fingerprint
+  return result
 }
 
 function checkProfiles(rows: Stored[]) {
@@ -49,7 +85,7 @@ function checkProfiles(rows: Stored[]) {
   const ids = new Set<string>()
   let count = 0
   for (const row of rows) {
-    const { id, address, username, name, secret, autoConnect } = row
+    const { id, address, username, name, secret, autoConnect, trust } = row
     if (
       !isVmId(id) ||
       id !== id.toLowerCase() ||
@@ -65,9 +101,10 @@ function checkProfiles(rows: Stored[]) {
       !Array.isArray(autoConnect) ||
       autoConnect.some((vm) => validateVmId(vm) !== vm) ||
       new Set(autoConnect).size !== autoConnect.length ||
-      Object.keys(row).length !== (secret === undefined ? 5 : 6)
+      Object.keys(row).length !== 5 + Number(secret !== undefined) + Number(trust !== undefined)
     )
       throw Error()
+    if (trust !== undefined) checkedTrust(trust)
     if (secret !== undefined) {
       if (
         typeof secret !== 'string' ||
@@ -157,10 +194,15 @@ export class OvirtProfiles {
     return view(this.#find(id))
   }
 
+  trust(id: string): OvirtTrust | undefined {
+    const { trust } = this.#find(id)
+    return trust && { ...trust }
+  }
+
   async #seal(row: Stored, password: string) {
     try {
       if (!(await this.#vault.isAsyncEncryptionAvailable())) throw Error()
-      const plain = JSON.stringify(['ovirt/1', row.id, row.address, row.username, password])
+      const plain = JSON.stringify([passwordScope(row), row.id, row.address, row.username, password])
       const bytes = await this.#vault.encryptStringAsync(plain)
       if (!Buffer.isBuffer(bytes) || !bytes.length || bytes.includes(plain)) throw Error()
       return bytes.toString('base64')
@@ -189,7 +231,7 @@ export class OvirtProfiles {
       if (
         !Array.isArray(data) ||
         data.length !== 5 ||
-        data[0] !== 'ovirt/1' ||
+        data[0] !== passwordScope(row) ||
         data[1] !== id ||
         data[2] !== row.address ||
         data[3] !== row.username ||
@@ -243,8 +285,9 @@ export class OvirtProfiles {
     return draft
   }
 
-  async save(input: OvirtDraft, signal?: AbortSignal): Promise<OvirtProfile> {
+  async save(input: OvirtDraft, signal?: AbortSignal, approved?: OvirtTrust): Promise<OvirtProfile> {
     signal?.throwIfAborted()
+    const trust = approved === undefined ? undefined : checkedTrust(approved)
     this.#checkCurrent(this.#prepared.get(input))
     const draft = await this.prepare(input)
     const previous = this.#prepared.get(draft)
@@ -254,6 +297,7 @@ export class OvirtProfiles {
     const id = previous?.id ?? randomUUID()
     const preserve = remember && previous?.address === address && previous.username === username
     const row: Stored = { id, address, name, username, autoConnect: preserve ? previous.autoConnect : [] }
+    if (trust) row.trust = trust
     if (remember) row.secret = await this.#seal(row, password)
     // Login and Keychain can both outlive an edit or deletion in a different request.
     signal?.throwIfAborted()

@@ -1,7 +1,7 @@
 {
   "name": "spicebridge512",
   "productName": "SpiceBridge512",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "SPICE-клиент для macOS на Apple Silicon",
   "private": true,
   "author": "LittleBuster",
@@ -22,7 +22,7 @@
     "test:native": "node --test native/test.mjs",
     "test:fullhd": "electron test/fullhd.cjs",
     "test:panel": "node test/panel-resize.cjs",
-    "test:ovirt": "node test/ovirt.cjs",
+    "test:ovirt": "node test/ovirt.cjs && node test/ovirt-https.cjs",
     "test:projects": "node test/project-sidebar.cjs"
   },
   "devDependencies": {

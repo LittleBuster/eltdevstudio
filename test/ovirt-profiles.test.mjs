@@ -1,9 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
+import { randomUUID, X509Certificate } from 'node:crypto'
 import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { rootCertificates } from 'node:tls'
 import { OvirtProfiles } from '../src/ovirt/profiles.ts'
 
 const draft = {
@@ -13,6 +14,13 @@ const draft = {
   password: '  тест+&=%  ',
   remember: true,
 }
+
+// Two bundled public certificates stand in for self-signed servers. No network
+// or system Keychain access is needed to exercise persistence and pin changes.
+const [approved, replacement] = rootCertificates.slice(0, 2).map((pem) => {
+  const cert = new X509Certificate(pem)
+  return { fingerprint: cert.fingerprint256, leaf: cert.toString(), ca: cert.toString() }
+})
 
 function fixture(t) {
   const dir = mkdtempSync(join(tmpdir(), 'sb512-ovirt-'))
@@ -129,6 +137,94 @@ test('oVirt credentials reject local reassignment to a different profile, server
     await assert.rejects(restored.password(row.id), /Не удалось прочитать пароль/)
   }
   assert.equal(vault.reads, 3)
+})
+
+test('only an explicitly approved certificate is saved and only its fingerprint is exposed to the UI', async (t) => {
+  const { store, load, vault } = fixture(t)
+  const input = { ...approved }
+  const saving = store.save(draft, undefined, input)
+  input.ca = replacement.ca
+  const profile = await saving
+  const { id } = profile
+  const vm = randomUUID()
+  store.auto(id, vm, true)
+  const restored = load()
+  const trust = restored.trust(id)
+  assert.deepEqual(trust, approved)
+  trust.leaf = replacement.leaf
+  assert.deepEqual(restored.trust(id), approved)
+  assert.equal(profile.fingerprint, approved.fingerprint)
+  assert.deepEqual(restored.list(), [{ ...profile, autoConnect: [vm] }])
+  assert.doesNotMatch(JSON.stringify(restored.get(id)), /CERTIFICATE|secret|password|trust/)
+  assert.equal(vault.reads, 0)
+  vault.rotate = true
+  assert.equal(await restored.password(id), draft.password)
+  assert.equal(await load().password(id), draft.password)
+  const updated = await restored.save({ ...draft, id }, undefined, replacement)
+  assert.equal(updated.fingerprint, replacement.fingerprint)
+  assert.deepEqual(load().trust(id), replacement)
+  await restored.save({ ...draft, id })
+  assert.equal(load().trust(id), undefined)
+  assert.equal('fingerprint' in load().get(id), false)
+  assert.equal(await load().password(id), draft.password)
+})
+
+test('oVirt keeps v1 passwords readable only with system trust and refuses tampered pins or CA changes', async (t) => {
+  const { store, load, file, data, vault } = fixture(t)
+  const { id, address, username } = await store.save(draft)
+  const legacy = JSON.parse(data())
+  legacy.profiles[0].secret = (
+    await vault.encryptStringAsync(JSON.stringify(['ovirt/1', id, address, username, draft.password]))
+  ).toString('base64')
+  writeFileSync(file, JSON.stringify(legacy))
+  assert.equal(await load().password(id), draft.password)
+  legacy.profiles[0].trust = approved
+  writeFileSync(file, JSON.stringify(legacy))
+  await assert.rejects(load().password(id), /Не удалось прочитать пароль/)
+  await store.save({ ...draft, id }, undefined, approved)
+  const pinned = JSON.parse(data())
+  for (const trust of [undefined, replacement, { ...approved, ca: replacement.ca }]) {
+    pinned.profiles[0].trust = trust
+    writeFileSync(file, JSON.stringify(pinned))
+    await assert.rejects(load().password(id), /Не удалось прочитать пароль/)
+    await assert.rejects(load().prepare({ ...draft, id, password: '' }), /Не удалось прочитать пароль/)
+  }
+})
+
+test('oVirt accepts only a matching SHA-256 pin and one public certificate per PEM field', async (t) => {
+  const { store, load, file, data, vault } = fixture(t)
+  const { id } = await store.save(draft, undefined, approved)
+  const saved = JSON.parse(data())
+  for (const trust of [
+    null,
+    { ...approved, ca: '' },
+    { ...approved, leaf: replacement.leaf },
+    { ...approved, fingerprint: approved.fingerprint.toLowerCase() },
+    { ...approved, fingerprint: approved.fingerprint.replaceAll(':', '') },
+    { ...approved, ca: approved.ca + replacement.ca },
+    { ...approved, leaf: approved.leaf + '-----BEGIN PRIVATE KEY-----' },
+    { ...approved, ca: approved.ca + ' '.repeat(65536) },
+    { ...approved, privateKey: 'secret' },
+  ]) {
+    await assert.rejects(store.save({ ...draft, id }, undefined, trust), /Некорректный сертификат/)
+    saved.profiles[0].trust = trust
+    writeFileSync(file, JSON.stringify(saved))
+    assert.throws(load, /настройки серверов/)
+  }
+  assert.equal(vault.reads, 0)
+  assert.deepEqual(store.trust(id), approved)
+})
+
+test('temporary passwords remain session-only even when a certificate was approved', async (t) => {
+  const { store, load, data } = fixture(t)
+  const { id } = await store.save({ ...draft, remember: false }, undefined, approved)
+  assert.deepEqual(load().trust(id), approved)
+  assert.equal(load().get(id).saved, false)
+  assert.equal(await store.password(id), draft.password)
+  assert.equal(data().includes(draft.password), false)
+  await assert.rejects(load().password(id), /Введите пароль/)
+  const another = await store.save({ ...draft, address: 'another.example', trust: approved })
+  assert.equal(load().trust(another.id), undefined)
 })
 
 test('oVirt rejects corrupt, untrusted or redirected files without decrypting credentials', async (t) => {

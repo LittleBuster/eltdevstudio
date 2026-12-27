@@ -40,6 +40,24 @@
 #ovirt-form { display: flex; flex-direction: column; gap: 16px; flex: 1 }
 #ovirt-form label { font-size: 13px; font-weight: 510; color: #e0eaf0; min-width: 0 }
 #ovirt-form small { margin-left: 5px; font-size: 12px; color: var(--hint); font-weight: 400 }
+#ovirt-trust { display: flex; flex: 1; flex-direction: column; min-width: 0 }
+.ov-trust-heading { display: flex; align-items: center; gap: 10px }
+.ov-trust-heading svg { width: 23px; height: 23px; color: #ffbf78; flex: none }
+#ovirt-trust dl {
+  display: grid; grid-template-columns: auto 1fr; gap: 8px 20px; font-size: 13px;
+  margin: 3px 0 15px; border-block: 1px solid var(--line); padding-block: 13px;
+}
+#ovirt-trust dt, .ov-print, #ovirt-saved-cert { color: var(--hint); font-size: 12px }
+#ovirt-trust dd { margin: 0; overflow-wrap: anywhere; user-select: text }
+#ovirt-trust-address { font-weight: 600 }
+#ovirt-trust .ov-print + .ov-print { margin-top: 9px }
+#ovirt-window .ov-print code, #ovirt-saved-cert code {
+  display: block; font: 12px/1.5 "SF Mono", Menlo, monospace; margin-top: 4px;
+  color: #bbf6e5; user-select: all; overflow-wrap: anywhere; max-width: 48.25ch;
+}
+#ovirt-window #ovirt-previous code { color: #ffc686 }
+#ovirt-trust .ov-actions { flex: none }
+#ovirt-window .ov-side[inert] { opacity: .58 }
 #ovirt-window input:not([type=checkbox]) {
   display: block; width: 100%; font-size: 14px; font-weight: 400;
   margin-top: 6px; background: #0b131a; color: var(--text); border: 1px solid #354450;
