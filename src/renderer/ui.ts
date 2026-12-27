@@ -6,6 +6,7 @@ import {
   Check,
   ChevronDown,
   Clipboard,
+  Columns3,
   Crop,
   FileUp,
   FolderOpen,
@@ -122,6 +123,7 @@ createIcons({
     Check,
     ChevronDown,
     Clipboard,
+    Columns3,
     Crop,
     FileUp,
     FolderOpen,
@@ -287,20 +289,31 @@ function returnToViewer() {
   else button('choose').focus()
 }
 button('codex-back-to-vm').onclick = returnToViewer
-function workspacePreset(withChat: boolean) {
-  if (codexMain) moveCodex(false)
+function workspacePreset(layout: 'work' | 'vm' | 'codex') {
   pendingClipboardPanel = false
-  vmOnly = !withChat
-  if (withChat) activity.open()
-  else activity.hide()
-  showPanel(withChat ? 'codex' : undefined)
-  active?.viewer.setVisible(true)
-  if (withChat) codex.focus()
+  vmOnly = layout === 'vm'
+  const mainChat = layout === 'codex'
+  if (mainChat !== codexMain) moveCodex(mainChat)
+  if (mainChat) {
+    // The main chat hides the bottom panel without changing its saved height or visibility.
+    buffer.showLog()
+    showPanel('mcp')
+    codex.showProjects()
+  } else if (vmOnly) {
+    activity.hide()
+    showPanel()
+  } else {
+    activity.open()
+    showPanel('codex')
+  }
+  active?.viewer.setVisible(!mainChat)
+  if (!vmOnly) codex.focus()
   else if (active) active.viewer.focus()
   else button('choose').focus()
 }
-button('work-layout').onclick = () => workspacePreset(true)
-button('vm-layout').onclick = () => workspacePreset(false)
+button('work-layout').onclick = () => workspacePreset('work')
+button('vm-layout').onclick = () => workspacePreset('vm')
+button('codex-layout').onclick = () => workspacePreset('codex')
 function togglePanel(next: Panel) {
   if (next === 'codex' && codexMain) return returnToViewer()
   if (next === 'clipboard' || next === 'mcp' || next === 'codex') pendingClipboardPanel = false

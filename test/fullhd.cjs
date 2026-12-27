@@ -476,6 +476,13 @@ async function checkGuestImages({ wc, js, click, capture, until, press }) {
   await startVmUse('#codex-main', 'vm-use')
   state.running = true
   publish()
+  await click('#codex-project-toggle')
+  await click('#work-layout')
+  await click('#codex-layout')
+  await until("document.querySelector('#codex-projects').offsetWidth > 0 && document.activeElement.id === 'codex-input'")
+  assert.ok(await js("document.querySelector('aside #mcp-log-page').offsetWidth > 0"))
+  assert.equal(await js("document.querySelector('#codex-input').value"), draft)
+  assert.equal(state.vmUse, sessionId)
   const replyTo = async (replies, id) => {
     for (let n = 0; n < 100; n++) {
       const reply = replies.find(([key]) => key === id)

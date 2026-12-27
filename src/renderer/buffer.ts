@@ -601,6 +601,9 @@ export function createBufferPanel({ open, notify, onTarget, onState }: Controls)
   bridge.onBuffer(apply)
   void request({ action: 'state' })
   return {
+    showLog() {
+      if (page !== 'log') setPage('log')
+    },
     show(opened: boolean) {
       visible = opened
       button('help').hidden = !opened

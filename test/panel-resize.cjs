@@ -7,7 +7,7 @@ const { join } = require('node:path')
 
 // Chromium flushes some data after Electron's quit event. Clean up from the
 // parent only after every instance has exited.
-const phases = ['resize', 'restore', 'hidden', 'vm-only']
+const phases = ['resize', 'restore', 'hidden', 'vm-only', 'codex-mcp']
 if (!process.versions.electron) {
   const profile = mkdtempSync(join(tmpdir(), 'spicebridge-panel-'))
   try {
@@ -44,6 +44,14 @@ app.once('browser-window-created', (_, win) => {
   const click = (id) => js('document.getElementById(' + JSON.stringify(id) + ').click()')
   const painted = () => js('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))')
   const width = () => js("document.querySelector('aside').offsetWidth")
+  async function checkCodexLayout() {
+    await painted()
+    assert.ok(await js("document.querySelector('#codex-main #codex-panel').offsetWidth > 0"))
+    assert.ok(await js("document.querySelector('aside #mcp-log-page').offsetWidth > 0"))
+    assert.ok(
+      await js("document.querySelector('#surfaces').hidden && document.querySelector('#activity-panel').hidden"),
+    )
+  }
   async function checkActivityLayout() {
     const layout = await js(`(() => {
       const box = selector => document.querySelector(selector).getBoundingClientRect()
@@ -162,15 +170,22 @@ app.once('browser-window-created', (_, win) => {
         await click('work-layout')
         assert.equal(await js("document.getElementById('activity-panel').offsetHeight"), height)
         await checkActivityLayout()
+        assert.deepEqual(
+          await js("[...document.querySelectorAll('.workspace-presets button')].map(b => b.id)"),
+          ['work-layout', 'vm-layout', 'codex-layout'],
+        )
+        assert.equal(await js("document.querySelector('#codex-layout').textContent.trim()"), 'Codex + MCP')
         win.setContentSize(920, 600)
         await painted()
-        assert.ok(await js(`(() => {
-          const presets = document.querySelector('.workspace-presets')
+        const presetsFit = await js(`(() => {
           const footer = document.querySelector('footer')
-          return footer.scrollWidth <= footer.clientWidth && presets.querySelectorAll('button svg').length === 2
-            && document.querySelector('#work-layout').getBoundingClientRect().right <=
-               document.querySelector('#vm-layout').getBoundingClientRect().left
-        })()`))
+          const buttons = [...footer.querySelectorAll('.workspace-presets button')]
+          const boxes = buttons.map(button => button.getBoundingClientRect())
+          return footer.scrollWidth <= footer.clientWidth
+            && buttons.every(button => button.querySelector('svg')?.getBoundingClientRect().width > 0)
+            && boxes.every((box, i) => !i || boxes[i - 1].right <= box.left)
+        })()`)
+        assert.ok(presetsFit, 'All three preset icons fit the narrow footer without overlap')
         await drag(-100)
         await checkActivityLayout()
         await drag(100)
@@ -190,10 +205,20 @@ app.once('browser-window-created', (_, win) => {
         assert.ok(await js("!document.body.classList.contains('codex-main')"))
         assert.ok(await js("document.querySelector('aside').hidden && document.querySelector('#activity-panel').hidden"))
         assert.ok(await js("document.activeElement.id === 'choose'"))
-      } else {
-        const { height } = JSON.parse(readFileSync(expected, 'utf8'))
+      } else if (phase === 'vm-only') {
         assert.ok(await js("document.querySelector('aside').hidden && document.querySelector('#activity-panel').hidden"))
         assert.ok(await js("JSON.parse(localStorage.getItem('panelLayout')).vmOnly"))
+        await click('codex-layout')
+        await checkCodexLayout()
+        await click('mcp-index')
+        await click('work-layout')
+        await checkActivityLayout()
+        await click('codex-layout')
+        await checkCodexLayout()
+      } else {
+        const { original, height } = JSON.parse(readFileSync(expected, 'utf8'))
+        await checkCodexLayout()
+        assert.equal(await width(), original, 'The preset restores the independent MCP width')
         await click('work-layout')
         assert.equal(await js("document.getElementById('activity-panel').offsetHeight"), height)
         assert.equal(await width(), 360)

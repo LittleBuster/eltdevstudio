@@ -455,6 +455,15 @@ export function projectSidebar(
     if (!children.length) list.append(node('p', 'cx-no-results', 'Ничего не найдено'))
   }
   return {
+    showSidebar() {
+      // In a narrow workspace keep the drawer off the conversation until requested.
+      drawer = false
+      if (!shown) {
+        shown = true
+        save()
+      }
+      layout()
+    },
     setMain(on: boolean, fromHistory: boolean) {
       main = on
       drawer = false

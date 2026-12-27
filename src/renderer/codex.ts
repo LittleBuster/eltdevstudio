@@ -782,6 +782,7 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
   void request({ action: 'state' })
   return {
     closeMenu,
+    showProjects: projects.showSidebar,
     bufferState({ target, invitation, session }: BufferState) {
       if (
         target?.id === channel?.target?.id &&

@@ -414,6 +414,13 @@ async function exercise(phase) {
     check(!get('#codex-pair-code').textContent, 'Clear the hidden code')
     check(get('#send-file').disabled, 'A connected agent can still prohibit file transfer')
     fits()
+  } else if (phase === 'codex-layout') {
+    click('#codex-layout')
+    await until(() => visible(thread('header')) && visible('aside #mcp-log-rows tr'), 'Projects and MCP log')
+    await message('заголовок из 4 байт')
+    check(visible('#codex-main #codex-chat') && !visible('#activity-panel'), 'Chat replaces VM and bottom panel')
+    check(document.activeElement === get('#codex-input'), 'Typing goes to the conversation')
+    fits()
   } else if (phase === 'file-ready') {
     await until(() => visible('#send-file:enabled'), 'Allow sending through the guest agent')
     check(visible('#send-file svg') && get('#send-file').innerText.includes('Отправить файл'), 'File action')
@@ -532,8 +539,17 @@ app.once('browser-window-created', (_, win) => {
       await capture('invitation', true)
       await run('pair')
       await capture('pairing', true)
-      wc.send('buffer-state', { ...buffer, target, session: true })
+      const entries = ['Канал SPICE подключён', 'Согласование сессии MCP', 'Сессия · project_tree'].map(
+        (action, i) => {
+          const start = Date.now() - (3 - i) * 5000
+          return { id: String(i), action, start, end: start + [4, 3100, 382][i], status: 'done' }
+        },
+      )
+      wc.send('buffer-state', { ...buffer, target, session: true, clients: 1, entries })
       await run('paired')
+      await run('codex-layout')
+      await capture('codex-layout')
+      await wc.executeJavaScript("document.querySelector('#codex-dock').click()")
       assert.equal(pairRequests, 1)
 
       // Exercise the real preload. Only main may choose a path, so the renderer sends the VM id alone.
