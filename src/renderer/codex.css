@@ -85,9 +85,16 @@ aside:has(#codex-panel:not([hidden])) { min-width: 0 }
   color: #c6d9e3; background: #1b2a34; border: 1px solid #394b55;
 }
 #codex-panel #codex-vm-use svg { width: 15px; height: 15px }
-#codex-panel #codex-vm-use:hover:enabled, #codex-panel #codex-vm-use[aria-pressed=true]:enabled {
+#codex-panel #codex-vm-use[aria-pressed=false]:hover:enabled {
   color: var(--mint); background: #183a32; border-color: var(--selected);
 }
+#codex-panel #codex-vm-use[aria-pressed=true] {
+  color: #ffbfaf; background: #48252b; border-color: #dc645c;
+}
+#codex-panel #codex-vm-use[aria-pressed=true]:hover { color: #fff; background: #7d3935 }
+#codex-vm-use .lucide-square { fill: currentColor }
+#codex-vm-use[aria-pressed=false] .lucide-square,
+#codex-vm-use[aria-pressed=true] .lucide-mouse-pointer-2 { display: none }
 #codex-pair {
   display: flex; flex: none; align-items: center; gap: 12px; padding: 8px 18px;
   background: #101c24; border-bottom: 1px solid #293941; color: var(--hint); font-size: 12px;
@@ -103,19 +110,11 @@ aside:has(#codex-panel:not([hidden])) { min-width: 0 }
 #codex-pair-hide svg { width: 16px; height: 16px }
 #codex-vm-status {
   display: flex; align-items: center; gap: 7px; padding: 6px 16px; font-size: 12px;
-  flex: none; background: #12312c; color: #9af4d6; border-bottom: 1px solid #295049;
+  flex: none; background: #1a242d; color: #c6d9e3; border-bottom: 1px solid #293941;
 }
 #codex-vm-status svg { flex: none; width: 15px; height: 15px }
 #codex-vm-status strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
 #codex-vm-status span { flex: none; margin-left: auto }
-.vm-use-stop {
-  color: #ffbfaf; background: #39232a; border-color: #b76b63; margin-left: 12px;
-  font-size: 13px; font-weight: 550; height: 31px; flex: none;
-}
-.vm-use-stop:hover:enabled { color: #fff; background: #7d3935 }
-.vm-use-stop svg { width: 12px; height: 12px; fill: currentColor }
-#vm-use-floating { display: none; position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 4 }
-.fullscreen:not(.reveal) #vm-use-floating { display: flex }
 #codex-target:hover { background-color: #1b2b35 }
 #codex-target svg:last-child { margin-left: auto; color: var(--hint); width: 15px }
 #codex-target.linked { color: var(--mint) }

@@ -10,8 +10,6 @@ export function vmControl(
   notify: (message: string) => void,
 ) {
   const toggle = button('codex-vm-use')
-  const stop = button('vm-use-stop')
-  const floating = button('vm-use-floating')
   const status = document.getElementById('codex-vm-status')!
   // Both the chat guard and this renderer must have seen the user's grant.
   // Never restore permission from preferences, history, or a stale IPC event.
@@ -47,7 +45,6 @@ export function vmControl(
       document.getElementById('codex-input')?.focus({ preventScroll: true })
     }
   }
-  stop.onclick = floating.onclick = revoke
   window.addEventListener(
     'keydown',
     (event) => {
@@ -103,8 +100,10 @@ export function vmControl(
               : 'Разрешить Codex получать снимки и управлять мышью и клавиатурой «' +
                 source.title +
                 '» без дополнительных подтверждений')
-      toggle.setAttribute('aria-label', 'VM Use · ' + toggle.title)
-      status.hidden = floating.hidden = stop.hidden = !on
+      toggle.setAttribute('aria-label', on ? 'Остановить VM Use' : 'VM Use · ' + toggle.title)
+      if (on) toggle.setAttribute('aria-keyshortcuts', 'Meta+.')
+      else toggle.removeAttribute('aria-keyshortcuts')
+      status.hidden = !on
       const title = on ? source?.title || 'Виртуальная машина' : ''
       const label = status.querySelector('strong')!
       if (label.textContent !== title) label.textContent = title

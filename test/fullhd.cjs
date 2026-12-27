@@ -309,11 +309,12 @@ async function checkGuestImages({ wc, js, click, capture, until, press }) {
   await click('#codex')
   await until("!document.querySelector('#codex-screen').disabled")
   const draft = 'Какое разрешение указано на экране?'
-  await js(`(() => {
+  const fillDraft = () => js(`(() => {
     const input = document.querySelector('#codex-input')
     input.value = ${JSON.stringify(draft)}
     input.dispatchEvent(new Event('input'))
   })()`)
+  await fillDraft()
   await attach()
   await capture('guest-direct')
   assert.equal(sent.length, 0)
@@ -447,11 +448,32 @@ async function checkGuestImages({ wc, js, click, capture, until, press }) {
   assert.deepEqual([...full.crop({ x: 220, y: 880, width: 1, height: 1 }).toBitmap()], [72, 72, 255, 255])
   state.running = false
   publish()
-  await until("!document.querySelector('#codex-vm-use').disabled")
-  await click('#codex-vm-use')
-  await until("!document.querySelector('#vm-use-stop').hidden")
-  assert.equal(state.vmUse, sessionId)
-  await capture('vm-use')
+  const vmButton = '#codex-vm-use'
+  const startVmUse = async (container, screenshot) => {
+    const selector = container + ' ' + vmButton
+    await until(`document.querySelector('${selector}:enabled[aria-pressed=false]')?.offsetWidth > 0`)
+    const bounds = () => js(`document.querySelector('${selector}').getBoundingClientRect().toJSON()`)
+    const original = await bounds()
+    await click(selector)
+    await until(`document.querySelector('${selector}:enabled[aria-pressed=true]')?.offsetWidth > 0`)
+    await capture(screenshot)
+    assert.equal(state.vmUse, sessionId)
+    assert.deepEqual(await bounds(), original, 'The stop action stays in the same position')
+    assert.ok(await js("!document.querySelector('#vm-use-stop, #vm-use-floating')"))
+    assert.ok(await js(`document.querySelector('${selector} svg rect')?.getBoundingClientRect().width > 0`))
+    const [red, green, blue] = await js(
+      `getComputedStyle(document.querySelector('${selector}')).borderTopColor.match(/\\d+/g).map(Number)`,
+    )
+    assert.ok(red > green && red > blue, 'VM Use must turn red in place')
+  }
+  const checkStopped = async () => {
+    await until(`document.querySelector('${vmButton}').getAttribute('aria-pressed') === 'false'`)
+    assert.equal(state.vmUse, undefined)
+    assert.equal(await js("document.querySelector('#codex-input').value"), draft)
+    assert.equal(sent.length, 1)
+  }
+  await fillDraft()
+  await startVmUse('#codex-main', 'vm-use')
   state.running = true
   publish()
   const replyTo = async (replies, id) => {
@@ -496,23 +518,21 @@ async function checkGuestImages({ wc, js, click, capture, until, press }) {
   assert.equal(await perform('key', { action: 'key', keys: ['KeyB'] }), undefined)
   await waitGlyph('key', true)
   assert.ok(await perform('outside', { action: 'click', x: 1920, y: 500 }), 'Reject an out-of-bounds click')
-  await click('#vm-use-stop')
-  await until("document.querySelector('#vm-use-stop').hidden")
-  assert.equal(state.vmUse, undefined)
+  await click(vmButton)
+  await checkStopped()
   assert.equal(await auto('denied'), undefined)
   assert.ok(await perform('denied', { action: 'key', keys: ['KeyV'] }), 'Reject stale input after revocation')
   state.running = false
   publish()
-  await until("!document.querySelector('#codex-vm-use').disabled")
-  await click('#codex-vm-use')
-  await until("!document.querySelector('#vm-use-stop').hidden")
+  await click('#codex-dock')
+  await startVmUse('aside', 'vm-use-sidebar')
+  await click('#hide')
+  await until("document.querySelector('aside').hidden")
+  assert.equal(state.vmUse, sessionId)
   wc.sendInputEvent({ type: 'keyDown', keyCode: '.', modifiers: ['meta'] })
   wc.sendInputEvent({ type: 'keyUp', keyCode: '.', modifiers: ['meta'] })
-  await until("document.querySelector('#vm-use-stop').hidden")
-  assert.equal(state.vmUse, undefined)
+  await checkStopped()
   console.log('VM Use native frames, SPICE text and key input, immediate revocation passed')
-  await click('#codex-dock')
-  await click('#hide')
   console.log('Full HD image capture, crop, consent and hidden guest passed')
 }
 require('../dist/main.cjs')
