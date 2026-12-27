@@ -264,10 +264,52 @@ async function checkGuestImages({ wc, js, click, capture, until, press }) {
   const ready =
     "document.querySelector('#guest-image-window').open && !document.querySelector('#guest-image-accept').disabled"
   const closed = "!document.querySelector('#guest-image-window').open"
+  const removed = "document.querySelector('#codex-attachment').hidden"
+  const attach = async () => {
+    await until("!document.querySelector('#codex-screen').disabled")
+    // Detect even a brief modal that closes before the image is encoded.
+    await js(`(() => {
+      const dialog = document.querySelector('#guest-image-window')
+      delete dialog.dataset.toggled
+      dialog.addEventListener('beforetoggle', () => { dialog.dataset.toggled = 'yes' }, { once: true })
+      const camera = document.querySelector('#codex-screen')
+      camera.focus()
+      camera.click()
+    })()`)
+    await until(`document.querySelector('#guest-image-window').dataset.toggled ||
+      (!document.querySelector('#codex-attachment').hidden &&
+       document.querySelector('#codex-attachment img').naturalWidth > 0)`)
+    assert.ok(
+      await js(closed + " && !document.querySelector('#guest-image-window').dataset.toggled"),
+      'Camera must attach directly without opening a dialog',
+    )
+    assert.equal(await js('document.activeElement.id'), 'codex-input')
+    assert.deepEqual(
+      await js(`(() => {
+      const img = document.querySelector('#codex-attachment img')
+      return [img.naturalWidth, img.naturalHeight]
+    })()`),
+      [1920, 1080],
+    )
+  }
   publish()
   await click('#codex')
   await until("!document.querySelector('#codex-screen').disabled")
-  await click('#codex-screen')
+  const draft = 'Какое разрешение указано на экране?'
+  await js(`(() => {
+    const input = document.querySelector('#codex-input')
+    input.value = ${JSON.stringify(draft)}
+    input.dispatchEvent(new Event('input'))
+  })()`)
+  await attach()
+  await capture('guest-direct')
+  assert.equal(sent.length, 0)
+  assert.equal(await js("document.querySelector('#codex-input').value"), draft)
+  await click('#codex-remove')
+  await until(removed)
+  assert.equal(await js("document.querySelector('#codex-input').value"), draft)
+  await attach()
+  await click('#codex-crop')
   await until(ready)
   assert.deepEqual(
     await js(`(() => {
@@ -298,18 +340,24 @@ async function checkGuestImages({ wc, js, click, capture, until, press }) {
   assert.ok(Math.abs(w - 1920 * 0.68) < 5 && Math.abs(h - 540) < 5, size)
   await capture('guest-selection')
   await click('#guest-image-accept')
-  await until("document.querySelector('#codex-attachment img').naturalWidth > 0")
+  await until(closed)
+  await until(`document.querySelector('#codex-attachment img').naturalWidth === ${w}`)
   await capture('guest-attachment')
   assert.equal(await js("document.querySelector('#codex-suggestions button').textContent"), 'Прочитать текст')
   assert.equal(sent.length, 0)
   await click('#codex-send')
-  await until("document.querySelector('#codex-attachment').hidden")
+  await until(removed)
   assert.equal(sent.length, 1)
+  assert.equal(sent[0].text, draft)
   const { sessionId, url } = sent[0].image
   const { width, height } = nativeImage.createFromDataURL(url).getSize()
   assert.equal(width + ' × ' + height, size)
   await click('#codex-dock')
   await until("document.body.classList.contains('codex-main')")
+  await attach()
+  await click('#codex-remove')
+  await until(removed)
+  assert.equal(sent.length, 1)
   state.running = true
   publish()
   wc.send('screen-request', { id: 'deny', sessionId })

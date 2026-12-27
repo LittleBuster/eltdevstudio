@@ -130,7 +130,7 @@ export function createCodexPanel({ guest, openMcp, closeMenus, notify }: Options
     threadsKey = '',
     dismissed = ''
   const pending = new Set<ChatRequest['action']>()
-  const images = guestImages(guest, controls)
+  const images = guestImages(guest, controls, notify)
   let guestId: string | undefined
   const rows = new Map<string, { text: string; status?: string; image?: boolean; node: HTMLElement }>()
   const drafts = new Map<string, string>()
@@ -188,7 +188,7 @@ export function createCodexPanel({ guest, openMcp, closeMenus, notify }: Options
     if (!state) return
     const busy = state.running || !!state.approval
     const loading = state.loading || pending.has('resume') || pending.has('new') || pending.has('logout')
-    const wait = busy || loading || pending.has('send') || pending.has('model') || pending.has('effort')
+    const blocked = busy || loading || pending.has('send') || pending.has('model') || pending.has('effort')
     const vision = state.models.find((m) => m.id === state?.model)?.vision
     const reason =
       state.status !== 'ready' || !vision
@@ -196,7 +196,8 @@ export function createCodexPanel({ guest, openMcp, closeMenus, notify }: Options
         : state.target && state.target.id !== guest()?.sessionId
           ? 'Откройте вкладку ВМ, подключённой к MCP'
           : ''
-    images.update(wait, reason)
+    images.update(blocked, reason)
+    const wait = blocked || images.capturing
     if (state.status === 'ready') renderSuggestions(state, !!guestId && !reason)
     button('send').disabled = wait || (!input.value.trim() && !images.attachment)
     input.placeholder = images.attachment ? 'Что видно на снимке?' : 'Задайте вопрос Codex…'
@@ -267,9 +268,9 @@ export function createCodexPanel({ guest, openMcp, closeMenus, notify }: Options
     set(
       'hint',
       images.attachment
-        ? 'Снимок готов. Задайте вопрос или отправьте его без текста, чтобы получить описание.'
+        ? 'Снимок прикреплён. Задайте вопрос или отправьте его без текста, чтобы получить описание.'
         : canSee
-          ? 'Покажите Codex весь экран ВМ или выделите нужную область на снимке.'
+          ? 'Нажмите на камеру, чтобы прикрепить экран ВМ. Снимок можно обрезать перед отправкой.'
           : s.target
             ? 'Используйте MCP для работы с проектом в гостевой системе.'
             : 'Задайте вопрос или подключите ВМ, чтобы работать с проектом через MCP.',
