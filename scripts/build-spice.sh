@@ -17,7 +17,7 @@ lib=libspice-client-glib-2.0.8.dylib
 patchfile="$root/native/spicebridge.patch"
 stamp="$arch:$(cat "$root/scripts/build-spice.sh" "$patchfile" | shasum -a 256)"
 if [[ -f ready && $(cat ready) == "$stamp" && -f "$build/$lib" && -f "$notices/source.tar.gz" && -f out/src/spice-version.h ]] &&
-    lipo -verify_arch "$arch" "$build/$lib" &&
+    lipo "$build/$lib" -verify_arch "$arch" &&
     otool -L "$build/$lib" | awk '/^\t\//{print $1}' | while read -r dep; do
         [[ "$dep" == /usr/lib/* || "$dep" == /System/* || -f "$dep" ]] || exit 1
     done; then
@@ -53,7 +53,7 @@ export LDFLAGS="${LDFLAGS:-} -arch $arch"
 meson setup --prefix="$PWD/prefix" --libdir=lib --buildtype=release --wrap-mode=nodownload \
     -Dauto_features=disabled -Dbuiltin-mjpeg=true -Dopus=enabled -Dlz4=enabled -Dspice-common:tests=false out spice-gtk-0.43
 ninja -C out "src/$lib"
-lipo -verify_arch "$arch" "out/src/$lib"
+lipo "out/src/$lib" -verify_arch "$arch"
 cp "out/src/$lib" "$build/$lib"
 install_name_tool -id "@loader_path/$lib" "$build/$lib"
 codesign --force --sign - "$build/$lib"

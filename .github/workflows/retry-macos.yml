@@ -44,24 +44,25 @@ jobs:
           run="$repo/actions/runs/$RUN_ID"
           jobs="$(gh api "$run/attempts/$ATTEMPT/jobs")"
           retry=()
+          retry_cancelled=false
           while read -r job; do
             case "$(jq -r .conclusion <<<"$job")" in
               failure|timed_out) ;;
               cancelled)
-                # Hosted capacity failures and user cancellations both say cancelled.
+                # GitHub can report both runner shortages and job timeouts as cancelled.
                 check="$(jq -er '.check_run_url | split("/") | last | tonumber' <<<"$job")"
                 notes="$(gh api "$repo/check-runs/$check/annotations")"
                 jq -e 'any(.[]; .annotation_level == "failure" and
-                  (.message | test("job was not acquired by runner"; "i")))' <<<"$notes" >/dev/null ||
-                  skip "Cancelled without a runner allocation error."
-                allocation_failed=true
+                  (.message | test("job was not acquired by runner|job has exceeded the maximum execution time"; "i")))' <<<"$notes" >/dev/null ||
+                  skip "Cancelled without a runner allocation error or job timeout."
+                retry_cancelled=true
                 ;;
               *) continue ;;
             esac
             retry+=("$(jq -er '.id | tonumber' <<<"$job")")
           done < <(jq -c '.jobs[] | select(.name == "build-mac-arm64" or .name == "build-mac-intel")' <<<"$jobs")
           (( ${#retry[@]} )) || skip "No failed Mac build in this attempt."
-          [[ "$RESULT" != cancelled || "${allocation_failed:-false}" == true ]] || skip "Cancelled by user."
+          [[ "$RESULT" != cancelled || "$retry_cancelled" == true ]] || skip "Cancelled by user."
 
           # Avoid retrying a superseded commit or racing a manual re-run.
           branch="$(jq -rn --arg name "$BRANCH" '$name | @uri')"
@@ -73,7 +74,7 @@ jobs:
           echo "Retry $ATTEMPT/20 for run $RUN_ID ($COMMIT)"
           if (( ${#retry[@]} == 1 )); then
             gh api --method POST "$repo/actions/jobs/${retry[0]}/rerun"
-          elif [[ "${allocation_failed:-false}" == true ]]; then
+          elif [[ "$retry_cancelled" == true ]]; then
             # A cancelled job is not necessarily included in rerun-failed-jobs.
             gh api --method POST "$run/rerun"
           else

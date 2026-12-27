@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdtempSync, readFileSync, realpathSync, rmdirSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createConnection } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import test from 'node:test'
 import { crc32 } from 'node:zlib'
+import { buildSync } from 'esbuild'
 import core from '../src/buffer/core/index.cjs'
 import { summaryFor } from '../src/buffer/core/dev-tools.cjs'
 import { attachmentTool, listen, proxy, screenTool, vmInputTool } from '../src/buffer/transport.ts'
@@ -25,6 +27,56 @@ const click = { action: 'click', x: 30, y: 80 }
 const file = randomUUID()
 const modes = { embedded: true, snapshotOnly: false, sessionEditsOnly: false }
 const windows = process.platform === 'win32'
+
+function socketDirectory(root) {
+  const id = createHash('sha256').update(realpathSync(root)).digest('hex').slice(0, 32)
+  return join('/tmp', 'spicebridge512-' + id)
+}
+
+test('Windows MCP entry answers on the first stdout line and gates embedded tools', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'MCP test '))
+  const productName = 'SpiceBridge512'
+  const data = join(root, productName)
+  t.after(() => {
+    if (!windows && existsSync(data) && existsSync(socketDirectory(data))) rmdirSync(socketDirectory(data))
+    rmSync(root, { recursive: true, force: true })
+  })
+  const entry = join(root, 'dist', 'mcp.cjs')
+  buildSync({
+    entryPoints: [join(import.meta.dirname, '../src/mcp.ts')],
+    bundle: true, platform: 'node', format: 'cjs', outfile: entry,
+  })
+  const version = '1.2.3'
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ productName, version }))
+  const binary = windows || process.platform === 'darwin' ? (await import('electron')).default : process.execPath
+  const params = { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'test', version } }
+  const input = [
+    { id: 1, method: 'initialize', params },
+    { method: 'notifications/initialized' },
+    { id: 2, method: 'tools/list' },
+  ].map((msg) => JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\n').join('')
+  function run(args, token) {
+    const child = spawnSync(binary, [entry, ...args], {
+      env: {
+        ...process.env, HOME: root, USERPROFILE: root, APPDATA: root,
+        ELECTRON_RUN_AS_NODE: '1', SPICEBRIDGE_SESSION: token,
+      },
+      input, encoding: 'utf8', windowsHide: true, timeout: 15000,
+    })
+    assert.ifError(child.error)
+    assert.equal(child.status, 0, child.stderr)
+    const lines = child.stdout.split(/\r?\n/)
+    assert.equal(lines.length, 3)
+    assert.deepEqual(JSON.parse(lines[0]).result.serverInfo, { name: 'spicebridge512', version })
+    return JSON.parse(lines[1]).result.tools.map((tool) => tool.name)
+  }
+  const external = run(['--mcp', '--snapshot-only'], randomUUID())
+  assert.ok(existsSync(data))
+  const embedded = ['--user-data-dir=' + data, '--mcp', '--embedded']
+  assert.deepEqual(external, core.allTools.map((tool) => tool.name))
+  assert.deepEqual(run(embedded, ''), external)
+  assert.deepEqual(run(embedded, randomUUID()), [...external, name, vmInput, attachment])
+})
 
 async function stdio(t, call, tools = [...core.allTools, screenTool, attachmentTool, vmInputTool]) {
   const input = new PassThrough()
@@ -52,8 +104,7 @@ async function stdio(t, call, tools = [...core.allTools, screenTool, attachmentT
 
 function host(t, call, flags = modes) {
   const root = mkdtempSync(join(tmpdir(), 'screen-mcp-'))
-  const id = createHash('sha256').update(realpathSync(root)).digest('hex').slice(0, 32)
-  const dir = join('/tmp', 'spicebridge512-' + id)
+  const dir = socketDirectory(root)
   const session = { token: randomUUID() }
   const stop = listen(
     root,

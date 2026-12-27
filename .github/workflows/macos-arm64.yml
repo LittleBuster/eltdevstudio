@@ -70,13 +70,34 @@ jobs:
       - shell: bash
         run: npm version "$VERSION" --no-git-tag-version --ignore-scripts --allow-same-version
 
-      - name: Build and test the macOS DMG
+      - name: Install macOS dependencies
         if: runner.os == 'macOS'
         run: |
           test "$(uname -m)" = "${{ matrix.cpu }}"
           test "$(node -p process.arch)" = "${{ matrix.arch }}"
-          brew install pkgconf meson ninja spice-protocol glib glib-networking json-glib pixman openssl opus lz4 jpeg-turbo gstreamer gettext ca-certificates
+          deps=(pkgconf meson ninja spice-protocol glib glib-networking json-glib pixman openssl opus lz4 jpeg-turbo gstreamer gettext ca-certificates)
+          if [[ "$(uname -m)" == x86_64 ]]; then
+            # Current core no longer ships Intel bottles. Use a snapshot with
+            # a complete binary dependency tree on the disposable Intel runner.
+            export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_FROM_API=1
+            export HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1
+            test "$(brew --prefix)" = /usr/local
+            core="$(brew --repository homebrew/core)"
+            revision=b56b892c50661d9b6ba4ef39e769bad93e3f1037
+            if [[ ! -d "$core/.git" ]]; then
+              git init -q "$core"
+              git -C "$core" remote add origin https://github.com/Homebrew/homebrew-core.git
+            fi
+            git -C "$core" fetch --no-tags --depth=1 origin "$revision"
+            git -C "$core" checkout --detach "$revision"
+            brew install --force-bottle "${deps[@]}"
+          else
+            brew install "${deps[@]}"
+          fi
           pkg-config --modversion spice-protocol gio-2.0 gstreamer-1.0
+      - name: Build and test the macOS DMG
+        if: runner.os == 'macOS'
+        run: |
           npm test
           npm run dmg
           npm run test:native

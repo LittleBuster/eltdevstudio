@@ -30,7 +30,7 @@ const shared = { bundle: true, logLevel: 'info', outdir: 'dist', legalComments: 
 await Promise.all([
   build({
     ...shared,
-    entryPoints: ['src/main.ts', 'src/preload.ts', 'src/worker.ts'],
+    entryPoints: ['src/main.ts', 'src/preload.ts', 'src/worker.ts', 'src/mcp.ts'],
     platform: 'node',
     format: 'cjs',
     target: 'node22',
