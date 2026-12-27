@@ -10,6 +10,7 @@ import {
   Camera,
   CircleCheck,
   CircleUserRound,
+  FolderCog,
   FolderPlus,
   PanelLeft,
   MousePointer2,
@@ -49,6 +50,7 @@ export const codexIcons = {
   Box,
   BrainCircuit,
   CircleUserRound,
+  FolderCog,
   FolderPlus,
   PanelLeft,
   MousePointer2,
@@ -163,6 +165,8 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
   const draftKey = (s: ChatState) => (s.threadId ? 'chat:' + s.threadId : 'new:' + (s.projectId ?? ''))
   const historyKey = 'spicebridge512.codex.history'
   let restoringView = true
+  let libraryError = ''
+  const switchingLibrary = () => pending.has('chooseLibrary') || pending.has('defaultLibrary')
   function rememberView() {
     try {
       // Remember the screen only. The main process validates the conversation.
@@ -183,7 +187,7 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
     error()
   }
   async function request(payload: ChatRequest) {
-    if (pending.has(payload.action)) return
+    if (pending.has(payload.action) || (switchingLibrary() && payload.action !== 'vmUse')) return
     pending.add(payload.action)
     dismissed = ''
     controls()
@@ -199,12 +203,73 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
     }
   }
 
+  function libraryBlock(s: ChatState) {
+    if (switchingLibrary()) return 'Открываем библиотеку…'
+    if (s.running || s.approval) return 'Дождитесь окончания ответа Codex.'
+    if (s.status === 'signingIn') return 'Завершите или отмените вход.'
+    // Opening the account dialog also refreshes weekly usage in the background.
+    const busy = [...pending].some((action) => action !== 'usage')
+    if (busy || s.loading || s.status === 'starting' || images.capturing)
+      return 'Дождитесь завершения операции.'
+    if (files.count || images.attachment) return 'Отправьте или удалите вложения.'
+    if (input.value) return 'Отправьте или очистите черновик.'
+    // Text drafts also survive navigation to another chat in this library.
+    for (const key of drafts.keys()) {
+      if (key === draftKey(s)) continue
+      const title = key === 'new:'
+        ? 'Без проекта'
+        : key.startsWith('chat:')
+          ? s.threads.find((t) => 'chat:' + t.id === key)?.title
+          : s.projects.find((p) => 'new:' + p.id === key)?.name
+      if (title) return 'Отправьте или очистите черновик в «' + title + '».'
+    }
+    return ''
+  }
+  function renderLibrary(s: ChatState) {
+    const library = s.library
+    const shortcut = button('project-library')
+    shortcut.hidden = el('library').hidden = !library
+    el('library-recovery').hidden = !library || !(s.status === 'error' || s.status === 'signedOut')
+    if (!library) return
+    const path = library.path.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '�')
+    const reason = libraryBlock(s)
+    const note = reason || libraryError
+    const hint = el('library-note').textContent
+    button('library-recover').title = hint || ''
+    shortcut.title = ['Выбрать папку проектов и чатов', path, reason || hint].join('\n')
+    set('project-library-label', reason || path.replace(/^.*\//, '…/'))
+    for (const id of ['library-path', 'library-location']) {
+      set(id, path)
+      el(id).title = path
+    }
+    button('library-default').hidden = button('library-reset').hidden = !library.custom
+    for (const id of ['project-library', 'library-choose', 'library-default', 'library-recover', 'library-reset'])
+      button(id).disabled = !!reason
+    for (const id of ['library-reason', 'library-recovery-reason']) {
+      set(id, note)
+      el(id).hidden = !note
+    }
+  }
+  async function changeLibrary(action: 'chooseLibrary' | 'defaultLibrary') {
+    if (!state?.library || libraryBlock(state)) return
+    libraryError = ''
+    const result = await request({ action })
+    if (result && !result.error) return
+    libraryError = result?.error || 'Не удалось открыть библиотеку. Попробуйте ещё раз.'
+    renderLibrary(state)
+  }
+  for (const id of ['project-library', 'library-choose', 'library-recover'])
+    button(id).onclick = () => void changeLibrary('chooseLibrary')
+  for (const id of ['library-default', 'library-reset'])
+    button(id).onclick = () => void changeLibrary('defaultLibrary')
+
   function focus() {
     if (!visible || document.querySelector('dialog[open]')) return
     if (!state || ['idle', 'starting'].includes(state.status)) {
       deferredFocus = true
       button('target').focus()
-    } else if (history) search.focus()
+    } else if (state.library?.unavailable && state.status === 'error') button('library-recover').focus()
+    else if (history) search.focus()
     else if (state.approval) button('deny').focus()
     else if (state.status === 'ready') input.focus({ preventScroll: true })
     else
@@ -261,7 +326,9 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
     if (!state) return
     renderPairing()
     const busy = state.running || !!state.approval
+    const switching = switchingLibrary()
     const loading =
+      switching ||
       state.loading ||
       pending.has('resume') ||
       pending.has('new') ||
@@ -292,6 +359,8 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
     const wait = blocked || images.capturing
     vm.update(state, wait, reason)
     files.update(wait || state.status !== 'ready', !!vision)
+    input.readOnly = switching
+    renderLibrary(state)
     if (state.status === 'ready') renderSuggestions(state, !!guestId && !reason)
     button('send').disabled =
       wait || !files.ready || (!input.value.trim() && !images.attachment && !files.count)
@@ -310,18 +379,20 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
     button('history').disabled = button('new').disabled = button('logout').disabled = wait
     projects.update(state, wait || pending.has('history'))
     button('approve').disabled = button('deny').disabled = pending.has('approval') || pending.has('stop')
-    const loggingIn = pending.has('login') || pending.has('deviceLogin')
+    const loggingIn = switching || pending.has('login') || pending.has('deviceLogin')
     button('login').disabled = button('device').disabled = loggingIn
     button('reopen').disabled = pending.has('reopenLogin')
     button('cancel-login').disabled = pending.has('cancelLogin')
-    button('retry').disabled = pending.has('start')
+    button('retry').disabled = switching || pending.has('start')
     el('work').hidden =
       !!state.approval || pending.has('pairMcp') || !(loading || busy || pending.has('send'))
-    el('work').querySelector('span')!.textContent = loading
-      ? 'Загружаем чат…'
-      : pending.has('stop')
-        ? 'Останавливаем…'
-        : 'Codex работает…'
+    el('work').querySelector('span')!.textContent = switching
+      ? 'Открываем библиотеку…'
+      : loading
+        ? 'Загружаем чат…'
+        : pending.has('stop')
+          ? 'Останавливаем…'
+          : 'Codex работает…'
     el('indicator').hidden = !busy
     el('indicator').classList.toggle('needs-approval', !!state.approval)
   }
@@ -340,7 +411,9 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
             ? 'Вход по коду'
             : 'Завершите вход в браузере'
           : failed
-            ? 'Codex недоступен'
+            ? s.library?.unavailable
+              ? 'Папка чатов недоступна'
+              : 'Codex недоступен'
             : 'Запуск Codex…',
     )
     set(
@@ -352,7 +425,9 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
             ? 'Введите этот код в браузере на странице входа ChatGPT. Не сообщайте его другим людям.'
             : 'После входа вернитесь в SpiceBridge512. Чат откроется автоматически.'
           : failed
-            ? 'Проверьте версию Codex CLI в настройках приложения.'
+            ? s.library?.unavailable
+              ? 'Подключите диск и повторите запуск или выберите другую папку. Чаты останутся в прежней папке.'
+              : 'Проверьте версию Codex CLI в настройках приложения.'
             : 'Подключаем встроенный клиент.',
     )
     el('login-code').hidden = !waiting || !s.loginCode
@@ -422,6 +497,7 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
         const b = node('button', '', label)
         b.append(icon(prompt ? ArrowUpRight : ArrowLeft))
         b.onclick = () => {
+          if (switchingLibrary()) return
           if (!prompt) {
             openMcp()
             return
@@ -691,6 +767,31 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
   function apply(next: ChatState) {
     const previous = state
     state = next
+    const changedLibrary = switchingLibrary() && previous?.library && next.library && (
+      previous.library.path !== next.library.path ||
+      (previous.library.unavailable && !next.library.unavailable)
+    )
+    if (changedLibrary) {
+      if (account.open) account.close()
+      closeMenu()
+      projects.resetLibrary()
+      vm.cancel()
+      history = restoringView = false
+      following = true
+      search.value = libraryError = dismissed = ''
+      rememberView()
+      button('jump').hidden = true
+      if (images.attachment) images.clear()
+      files.clear()
+    }
+    if (changedLibrary || next.status === 'signedOut') {
+      input.value = ''
+      drafts.clear()
+      rows.clear()
+      el('messages').replaceChildren()
+      el('thread-list').replaceChildren()
+      threadsKey = ''
+    }
     renderRuntime(next.runtime)
     const ready = next.status === 'ready'
     usage.update(ready ? next.weekly : undefined)
@@ -711,14 +812,6 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
       if (next.status === 'signedOut' || next.status === 'error') rememberView()
       if (account.open) account.close()
       el('account-info').replaceChildren()
-      if (next.status === 'signedOut') {
-        input.value = ''
-        drafts.clear()
-        rows.clear()
-        el('messages').replaceChildren()
-        el('thread-list').replaceChildren()
-        threadsKey = ''
-      }
       renderAuth(next)
     }
     const a = next.approval

@@ -36,8 +36,10 @@ export type ChatItem = {
 }
 export type ChatProject = { id: string; name: string }
 export type ChatThread = { id: string; title: string; updatedAt: number; projectId?: string }
+export type ChatLibrary = { path: string; custom: boolean; unavailable?: boolean }
 export type ChatState = {
   runtime: RuntimeState
+  library?: ChatLibrary
   status: 'idle' | 'starting' | 'signedOut' | 'signingIn' | 'ready' | 'error'
   account?: { email?: string; plan?: string; workspace?: string }
   weekly?: { remaining: number; resetsAt?: number }
@@ -71,6 +73,8 @@ export type ChatRequest =
         | 'logout'
         | 'stop'
         | 'history'
+        | 'chooseLibrary'
+        | 'defaultLibrary'
         | 'usage'
         | 'checkUpdate'
         | 'hidePairing'

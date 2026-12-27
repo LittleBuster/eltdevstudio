@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { realpathSync } from 'node:fs'
 import type {
   ChatImage,
+  ChatLibrary,
   ChatItem,
   ChatThread,
   ChatEvent,
@@ -14,6 +15,7 @@ import { validInput, type VmInput } from '../vm-input.ts'
 import { attachmentTool, parseScreen, screenTool, vmInputTool } from '../buffer/screen.cjs'
 import { createAttachments, questionPreview, visibleMessage } from './attachments.ts'
 import { chatProjects, validThreadId } from './projects.ts'
+import type { chatLibraries } from './libraries.ts'
 import { watchUsage } from './usage.ts'
 import { groups } from '../buffer-config.ts'
 import { initialize, checkPolicy, threadAccess, type Server, type Callbacks, type Json } from './server.ts'
@@ -22,7 +24,7 @@ type Target = ChatState['target']
 type Options = {
   version: string
   cwd: string
-  launch: (cb: Callbacks) => Promise<Server>
+  launch: (cb: Callbacks, selection?: ChatLibrary) => Promise<Server>
   runtime: () => RuntimeState
   checkUpdate: () => Promise<void>
   open: (url: string) => Promise<void>
@@ -34,6 +36,7 @@ type Options = {
   requestInput?: (sessionId: string, input: VmInput, signal: AbortSignal) => Promise<void>
   preferences?: { read(): Selection; write(value: Selection): void }
   projectRoot?: string
+  libraries?: ReturnType<typeof chatLibraries>
 }
 export type Selection = { model: string; efforts: Record<string, string>; threadId?: string }
 
@@ -203,12 +206,13 @@ export function createChat(options: Options) {
   let pairing: { sessionId: string; invitation: string; threadId: string; used: boolean } | undefined
   let handshake: AbortController | undefined
   let lastTarget: Target = options.target()
-  const saved: Selection = options.preferences?.read() ?? { model: '', efforts: {} }
+  let settings = options.preferences
+  let saved: Selection = settings?.read() ?? { model: '', efforts: {} }
   function rememberThread(id?: string) {
     if (id === saved.threadId) return
     if (id) saved.threadId = id
     else delete saved.threadId
-    options.preferences?.write(saved)
+    settings?.write(saved)
   }
   function choose(id: string, effort?: string) {
     const model = state.models.find((m) => m.id === id)
@@ -221,12 +225,17 @@ export function createChat(options: Options) {
   function remember() {
     saved.model = state.model
     saved.efforts[state.model] = state.effort
-    options.preferences?.write(saved)
+    settings?.write(saved)
   }
   function freshSelection() {
     choose(saved.model || state.model)
   }
-  const snapshot = (): ChatState => ({ ...state, runtime: options.runtime(), target: options.target() })
+  const snapshot = (): ChatState => ({
+    ...state,
+    library: options.libraries?.state,
+    runtime: options.runtime(),
+    target: options.target(),
+  })
   function publish() {
     if (!closed) options.notify({ type: 'state', state: snapshot() })
   }
@@ -272,14 +281,14 @@ export function createChat(options: Options) {
     stopping = false
     pendingApproval?.(false)
   }
-  function forget() {
+  function forget(keepLastThread = false) {
     delete state.pairingCode
     pairing = undefined
     resetUsage()
     delete state.vmUse
     endTurn()
     attachments.clear()
-    rememberThread()
+    if (!keepLastThread) rememberThread()
     login = undefined
     delete state.loginCode
     delete state.account
@@ -468,11 +477,21 @@ export function createChat(options: Options) {
         })
         choose((data.find((m: Json) => m.isDefault) || data[0])?.model ?? '')
         freshSelection()
-        projects = chatProjects(options.projectRoot, state.account)
+        projects = chatProjects(options.libraries?.projectRoot ?? options.projectRoot, state.account)
         syncProjects()
         state.status = 'ready'
         resetUsage(current)
         if (saved.threadId) await restoreThread(saved.threadId)
+        else if (options.libraries) {
+          state.loading = true
+          try {
+            await history(false)
+          } catch {
+            if (current === server) state.error = 'Не удалось прочитать список чатов. Обновите историю.'
+          } finally {
+            state.loading = false
+          }
+        }
         else void history().catch(() => {})
       }
     } catch (error) {
@@ -482,13 +501,16 @@ export function createChat(options: Options) {
     }
     publish()
   }
-  async function start() {
+  async function start(selection?: ChatLibrary) {
     if (state.status !== 'idle' && state.status !== 'error') return
     const serial = ++generation
     state.status = 'starting'
     publish()
-    await server?.close()
+    const previous = server
+    server = undefined
     try {
+      await previous?.close()
+      if (closed || serial !== generation) return
       const child = await options.launch({
         message(method, data) {
           if (generation === serial && !closed) stream(method, data)
@@ -502,12 +524,21 @@ export function createChat(options: Options) {
           state.error = 'Codex CLI остановлен. Запустите чат ещё раз.'
           publish()
         },
-      })
+      }, selection)
       if (serial !== generation || closed) {
         await child.close()
         return
       }
       server = child
+      if (options.libraries) {
+        settings = options.libraries.preferences
+        const next = settings.read()
+        if (!next.model) {
+          next.model = saved.model
+          next.efforts = saved.efforts
+        }
+        saved = next
+      }
       supportsContext = true
       await initialize(child, options.version)
       if (child === server) await refreshAccount()
@@ -834,6 +865,18 @@ export function createChat(options: Options) {
       publish()
       try {
         switch (cmd.action) {
+          case 'chooseLibrary':
+          case 'defaultLibrary': {
+            if (!options.libraries || state.status === 'starting' || state.status === 'signingIn') break
+            const selection = await options.libraries.pick(cmd.action === 'defaultLibrary')
+            if (!selection || closed) break
+            // Cancel retains the open chat. On a real switch invalidate old
+            // callbacks and clear the session without erasing its last chat.
+            forget(true)
+            state.status = 'idle'
+            await start(selection)
+            break
+          }
           case 'pairMcp':
             await pairMcp(cmd)
             break

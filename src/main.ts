@@ -20,7 +20,7 @@ import { createTftp } from './tftp/service.ts'
 import type { TftpState } from './tftp-api.ts'
 import { createChat } from './codex/chat.ts'
 import { createScreenRequests, createVmInputRequests } from './codex/screen.ts'
-import { preferences } from './codex/preferences.ts'
+import { chatLibraries } from './codex/libraries.ts'
 import { startServer, profile, probe } from './codex/server.ts'
 import { createRuntime } from './codex/runtime.ts'
 import { createAppUpdater } from './app-update.ts'
@@ -117,14 +117,30 @@ function setupChat() {
     '--mcp',
     '--embedded',
   ]
+  const libraries = chatLibraries(root, async () => {
+    if (!win || picking) return
+    picking = true
+    try {
+      const selected = await dialog.showOpenDialog(win, {
+        title: 'Папка чатов Codex',
+        message: 'Проекты и чаты будут открываться и сохраняться в подпапке «SpiceBridge512 Chats». Выбирайте только свои папки.',
+        buttonLabel: 'Открыть папку',
+        properties: ['openDirectory', 'createDirectory', 'noResolveAliases'],
+      })
+      if (!selected.canceled) return selected.filePaths[0]
+    } finally {
+      picking = false
+    }
+  })
   const appChat = (chat = createChat({
     cwd: join(root, 'Chat', 'workspace'),
-    preferences: preferences(root),
-    projectRoot: root,
+    libraries,
     version,
-    async launch(cb) {
+    async launch(cb, selection) {
       await init
       const paths = profile(root, { command: process.execPath, args: embeddedArgs }, app.getPath('home'))
+      libraries.open(selection)
+      paths.sqliteHome = libraries.sqliteHome
       screenToken = randomUUID()
       return startServer(runtime.binary(), paths, cb, screenToken)
     },

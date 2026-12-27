@@ -57,8 +57,11 @@ const model = {
   defaultEffort: 'medium',
   vision: true,
 }
+const defaultLibrary = { path: '/Users/test/Library/Application Support/SpiceBridge512/Codex', custom: false }
+const libraryRequests = []
 const state = {
   status: 'ready',
+  library: defaultLibrary,
   weekly: { remaining: 68, resetsAt: Date.now() + (3 * 24 + 6.5) * 3600000 },
   runtime: { phase: 'ready', version: '0.1.0' },
   models: [model],
@@ -73,6 +76,7 @@ const state = {
   running: false,
   loading: false,
 }
+const defaultProjects = state.projects
 const dialogue = [
   {
     id: 'question',
@@ -98,7 +102,7 @@ const dialogue = [
   },
 ]
 function resume(id) {
-  const thread = threads.find((t) => t.id === id)
+  const thread = state.threads.find((t) => t.id === id)
   assert.ok(thread, 'Unknown chat ' + id)
   state.threadId = id
   state.projectId = thread.projectId
@@ -112,6 +116,25 @@ const invitation = 'fixture-invite'
 let pairRequests = 0
 function codex(_, request) {
   switch (request.action) {
+    case 'chooseLibrary':
+      assert.deepEqual(request, { action: 'chooseLibrary' })
+      libraryRequests.push(request.action)
+      if (libraryRequests.length === 1) break // Cancel the native picker once.
+      state.library = { path: '/Volumes/Рабочие проекты/Резервная копия/История Codex', custom: true }
+      state.projects = [{ id: 'archive', name: 'Прошивки' }]
+      state.threads = [
+        { id: 'flash', title: 'Проверка загрузчика', projectId: 'archive', updatedAt: Date.now() },
+      ]
+      resume('flash')
+      break
+    case 'defaultLibrary':
+      assert.deepEqual(request, { action: 'defaultLibrary' })
+      libraryRequests.push(request.action)
+      state.library = defaultLibrary
+      state.projects = defaultProjects
+      state.threads = threads
+      resume('header')
+      break
     case 'pairMcp':
       assert.deepEqual(request, { action: 'pairMcp', sessionId: target.id, invitation })
       pairRequests++
@@ -194,6 +217,7 @@ async function exercise(phase) {
   const message = (text) =>
     until(() => visible('#codex-chat') && get('#codex-messages').textContent.includes(text), text)
   const nav = 'nav#codex-projects'
+  const chooseLibrary = nav + ' #codex-project-library'
   const toggle = '#codex-project-toggle'
   const dock = '#codex-dock'
   const thread = (id) => nav + ' button[data-thread-id="' + id + '"]'
@@ -227,6 +251,8 @@ async function exercise(phase) {
       '#codex-log',
       '#codex-compose',
       '#codex-howto',
+      '#codex-library',
+      chooseLibrary,
       '#codex-project-list',
       '#codex-project-form',
     ]) {
@@ -269,9 +295,11 @@ async function exercise(phase) {
     check(get(group('')).textContent.includes('Без проекта'), 'Ungrouped chats')
     check(get(group('protocol')).contains(get(thread('header'))), 'Correct parent project')
     fits()
-  } else if (phase === 'navigation') {
+  } else if (phase === 'library') {
     click('#codex-usage')
     await until(() => visible('#codex-weekly') && !get('#codex-usage-refresh').disabled, 'Account usage')
+    check(visible('#codex-library-choose:enabled') && !visible('#codex-library-default'), 'Default library')
+    check(get('#codex-library-path').textContent.includes('/Users/test/'), 'Default history location')
     check(get('#codex-weekly-detail').textContent.includes('Осталось 68%'), 'Quota information')
     check(get('#codex-weekly-date').textContent.includes('Сброс'), 'Local reset timestamp')
     click('#codex-usage-refresh')
@@ -281,6 +309,48 @@ async function exercise(phase) {
     await until(() => get('#codex-remaining').textContent === '—', 'No invented quota when unknown')
     check(!visible('#codex-reset'), 'Do not show a stale countdown')
     click('#codex-account-close')
+
+    fill('#codex-project-search', 'заголовок')
+    await until(() => visible(thread('header')) && !visible(thread('trace')), 'Filter before picker')
+    click(chooseLibrary)
+    await until(() => visible(chooseLibrary + ':enabled'), 'Dismiss native picker')
+    check(get('#codex-project-search').value === 'заголовок', 'Cancel keeps the project filter')
+    check(visible(thread('header')) && !visible(thread('trace')), 'Cancel keeps the current history')
+    await message('заголовок из 4 байт')
+
+    click(chooseLibrary)
+    await message('Проверка загрузчика')
+    check(get('#codex-project-search').value === '', 'Reset the filter after switching libraries')
+    check(visible(thread('flash')) && get(group('archive')).contains(get(thread('flash'))), 'New history')
+    check(!get(group('protocol')) && !get(thread('header')), 'Remove projects and chats from prior library')
+    check(get(chooseLibrary).title.includes('История Codex'), 'Current folder in project tooltip')
+    fill('#codex-input', 'Черновик прошивки')
+    await until(() => get(chooseLibrary).disabled, 'Keep a draft in its original library')
+    click('#codex-account')
+    await until(() => !get('#codex-usage-refresh').disabled, 'Account refresh with a draft')
+    check(
+      visible('#codex-library-reason') && get('#codex-library-reason').textContent.trim(),
+      'Explain why library selection is disabled',
+    )
+    check(
+      visible('#codex-library-choose:disabled') && visible('#codex-library-default:disabled'),
+      'Protect draft',
+    )
+    click('#codex-account-close')
+    check(get('#codex-input').value === 'Черновик прошивки', 'Preserve unsent text')
+    fill('#codex-input', '')
+    click('#codex-account')
+    await until(() => visible('#codex-library-default:enabled'), 'Allow reset once the draft is cleared')
+    fits()
+    return get('#codex-library-path').textContent
+  } else if (phase === 'library-default') {
+    fits()
+    click('#codex-library-default')
+    await message('заголовок из 4 байт')
+    check(!visible('#codex-account-window'), 'Close account after switching')
+    check(visible(thread('header')) && !get(group('archive')), 'Restore the default projects and chat')
+    check(get(chooseLibrary).title.includes('/Users/test/'), 'Restore default folder in project tooltip')
+  } else if (phase === 'navigation') {
     const resizer = get('#codex-project-resizer')
     const width = get(nav).offsetWidth
     resizer.focus()
@@ -489,6 +559,14 @@ app.once('browser-window-created', (_, win) => {
       await capture('sidebar')
       await run('main')
       await capture('main')
+      assert.equal(await run('library'), state.library.path, 'Full custom path')
+      await capture('library')
+      win.setContentSize(920, 600)
+      await painted()
+      await run('library-default')
+      assert.deepEqual(libraryRequests, ['chooseLibrary', 'chooseLibrary', 'defaultLibrary'])
+      win.setContentSize(1320, 860)
+      await painted()
       await run('navigation')
       enter()
       await run('create')

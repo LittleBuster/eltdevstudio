@@ -3,12 +3,13 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import { randomUUID } from 'node:crypto'
 import { createChat } from '../src/codex/chat.ts'
+import { chatLibraries } from '../src/codex/libraries.ts'
 import { profile, startServer, initialize, probe } from '../src/codex/server.ts'
 import { listen } from '../src/buffer/transport.ts'
 import { fixture as pdfFixture } from '../test/pdf-fixture.mjs'
@@ -250,9 +251,11 @@ let active,
   screens = 0,
   deltas = 0
 let target = { id: 'fixture', title: 'Test VM' }
+let choice
+const libraries = chatLibraries(root, async () => choice)
 const chat = createChat({
   version,
-  projectRoot: root,
+  libraries,
   cwd: paths.cwd,
   target: () => target,
   invitation: () => 'fixture-invite',
@@ -276,7 +279,9 @@ const chat = createChat({
   notify(event) {
     if (event.type === 'delta') deltas++
   },
-  async launch(callbacks) {
+  async launch(callbacks, selection) {
+    libraries.open(selection)
+    paths.sqliteHome = libraries.sqliteHome
     active = startServer(binary, paths, callbacks, screenToken)
     return {
       async rpc(method, params) {
@@ -483,6 +488,37 @@ try {
   console.log(
     'Packaged Codex + MCP pairing, VM Use, capture, log search, PDF, stream and project resume OK',
   )
+  const external = mkdtempSync(join(tmpdir(), 'spicebridge-library-'))
+  try {
+    choice = external
+    const empty = await chat.request({ action: 'chooseLibrary' })
+    assert.equal(empty.status, 'ready', empty.error)
+    assert.equal(empty.library.custom, true)
+    assert.deepEqual(empty.threads, [])
+    assert.deepEqual(empty.projects, [])
+    assert.deepEqual(empty.items, [])
+    assert.equal(empty.vmUse, undefined)
+    const other = (await chat.request({ action: 'createProject', name: 'Прошивки' })).projects[0]
+    await chat.request({ action: 'new', projectId: other.id })
+    const second = await send('Только в новой папке')
+    assert.equal(second.projectId, other.id)
+    const local = await chat.request({ action: 'defaultLibrary' })
+    assert.equal(local.threadId, state.threadId, local.error)
+    assert.equal(local.projectId, project.id)
+    assert.ok(!local.threads.some((t) => t.id === second.threadId))
+    const files = readdirSync(external, { recursive: true })
+    assert.ok(files.some((file) => file.endsWith(second.threadId + '.jsonl')))
+    assert.ok(!files.some((file) => /auth\.json|config\.toml|\.sqlite/.test(file)))
+    const again = await chat.request({ action: 'chooseLibrary' })
+    assert.equal(again.threadId, second.threadId, again.error)
+    assert.equal(again.projectId, other.id)
+    assert.deepEqual(again.threads.map((t) => t.id), [second.threadId])
+    assert.ok(again.items.some((i) => i.role === 'user' && i.text === 'Только в новой папке'))
+    assert.equal((await chat.request({ action: 'defaultLibrary' })).threadId, state.threadId)
+    console.log('Packaged Codex switched libraries, saved a real rollout and restored both histories OK')
+  } finally {
+    rmSync(external, { recursive: true, force: true })
+  }
 } finally {
   chat.close()
   await active?.close()

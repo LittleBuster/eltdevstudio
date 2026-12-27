@@ -15,7 +15,7 @@ export type Callbacks = {
   message: (method: string, params: Json) => void
   end: () => void
 }
-export type Profile = { home: string; cwd: string; config: string }
+export type Profile = { home: string; cwd: string; config: string; sqliteHome?: string }
 function directory(path: string) {
   mkdirSync(path, { recursive: true, mode: 0o700 })
   const stat = lstatSync(path)
@@ -75,6 +75,7 @@ export function startServer(binary: string, paths: Profile, cb: Callbacks, scree
     env: {
       HOME: paths.home,
       CODEX_HOME: paths.config,
+      ...(paths.sqliteHome ? { CODEX_SQLITE_HOME: paths.sqliteHome } : {}),
       ...(screenToken ? { SPICEBRIDGE_SESSION: screenToken } : {}),
       PATH: [process.env.PATH, '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin']
         .filter(Boolean)

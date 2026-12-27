@@ -167,6 +167,11 @@
               <p role="alert"></p>
             </form>
             <div id="codex-project-list"></div>
+            <button id="codex-project-library" aria-haspopup="dialog" hidden>
+              <i data-lucide="folder-cog"></i>
+              <span>Библиотека чатов<small id="codex-project-library-label"></small></span>
+              <i data-lucide="chevron-right"></i>
+            </button>
             <div id="codex-project-menu" popover></div>
             <div id="codex-project-resizer" class="panel-resizer" role="separator" aria-orientation="vertical" aria-label="Ширина списка проектов" aria-controls="codex-projects" tabindex="0" title="Потяните для изменения ширины. Двойной щелчок сбросит ширину."></div>
           </nav>
@@ -305,6 +310,15 @@
             <button class="primary" id="codex-reopen" hidden>Открыть браузер<i data-lucide="arrow-up-right"></i></button>
             <button id="codex-cancel-login" hidden>Отменить вход</button>
             <button class="secondary" id="codex-retry" hidden><i data-lucide="refresh-cw"></i>Повторить запуск</button>
+            <div id="codex-library-recovery" hidden>
+              <strong>Библиотека проектов и чатов</strong>
+              <bdi class="cx-library-path" id="codex-library-location"></bdi>
+              <div class="cx-library-actions">
+                <button class="secondary" id="codex-library-recover" aria-haspopup="dialog"><i data-lucide="folder-open"></i>Выбрать папку</button>
+                <button id="codex-library-reset">По умолчанию</button>
+              </div>
+              <p id="codex-library-recovery-reason" role="status" hidden></p>
+            </div>
           </div>
           <div class="cx-version" id="codex-auth-version"></div>
         </div>
@@ -827,6 +841,16 @@
       <div id="codex-weekly-track" hidden><div></div></div>
       <div id="codex-weekly-date"></div>
     </div>
+    <section id="codex-library" aria-labelledby="codex-library-title" hidden>
+      <h3 id="codex-library-title"><i data-lucide="folder-cog"></i>Библиотека проектов и чатов</h3>
+      <bdi class="cx-library-path" id="codex-library-path"></bdi>
+      <p id="codex-library-note">Пустая папка откроется без переноса проектов и чатов. Чтобы вернуть историю, снова выберите прежнюю папку.</p>
+      <div class="cx-library-actions">
+        <button id="codex-library-choose" class="secondary" aria-haspopup="dialog"><i data-lucide="folder-open"></i>Выбрать папку</button>
+        <button id="codex-library-default"><i data-lucide="rotate-ccw"></i>По умолчанию</button>
+      </div>
+      <p id="codex-library-reason" role="status" hidden></p>
+    </section>
     <div class="mcp-line mcp-dialog-foot">
       <span class="cx-version" id="codex-account-version"></span><div class="space"></div>
       <button id="codex-logout" class="mcp-danger"><i data-lucide="log-out"></i>Выйти из аккаунта</button>

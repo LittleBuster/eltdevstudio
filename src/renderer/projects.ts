@@ -455,6 +455,21 @@ export function projectSidebar(
     if (!children.length) list.append(node('p', 'cx-no-results', 'Ничего не найдено'))
   }
   return {
+    resetLibrary() {
+      cancelDrag()
+      closeMenu()
+      cancelEdit()
+      state = undefined
+      dragging = undefined
+      drawer = false
+      active = signature = search.value = ''
+      limits.clear()
+      // Collapsed groups are keyed by project UUID and survive a round trip.
+      list.replaceChildren()
+      breadcrumb.replaceChildren()
+      breadcrumb.hidden = true
+      layout()
+    },
     showSidebar() {
       // In a narrow workspace keep the drawer off the conversation until requested.
       drawer = false

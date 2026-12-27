@@ -348,8 +348,26 @@ aside:has(#codex-panel:not([hidden])) { min-width: 0 }
 #codex-chat:has(#codex-approval:not([hidden])) #codex-input { min-height: 23px; max-height: 38px }
 #codex-chat:has(#codex-approval:not([hidden])) #codex-howto { display: none }
 #codex-chat:has(#codex-approval:not([hidden])) #codex-compose { margin-block: 0 10px }
-#codex-account-window { width: 425px }
+#codex-account-window { width: 480px }
 #codex-account-info .row span { overflow-wrap: anywhere; text-align: right; user-select: text }
+#codex-library, #codex-library-recovery {
+  margin-top: 14px; padding-top: 15px; border-top: 1px solid var(--line); text-align: left;
+}
+#codex-library-title { display: flex; align-items: center; gap: 7px }
+#codex-library-title svg { width: 17px; height: 17px; color: var(--mint) }
+.cx-library-path {
+  display: block; margin-top: 8px; color: #b7d6df; user-select: text;
+  font: 12px/1.5 'SF Mono', Menlo, monospace; overflow-wrap: anywhere;
+  max-height: 72px; overflow-y: auto;
+}
+#codex-library p { margin: 8px 0 0; color: #afc1cb; font-size: 13px }
+.cx-library-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 11px }
+.cx-library-actions button { padding: 0 9px; gap: 6px; height: 33px; font-size: 13px }
+.cx-library-actions button svg { width: 16px; height: 16px; color: var(--mint) }
+#codex-library-recovery { width: 100%; max-width: 304px; font-size: 13px }
+#codex-library #codex-library-reason, #codex-library-recovery p {
+  font-size: 12px; color: #ffca7b; overflow-wrap: anywhere; margin: 8px 0 0;
+}
 #codex-check { width: 100%; height: 34px; font-size: 13px }
 #codex-check svg { width: 16px; height: 16px }
 #codex-update-window { width: 420px }
