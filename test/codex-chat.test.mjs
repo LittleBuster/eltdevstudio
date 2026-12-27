@@ -182,6 +182,111 @@ test('model capabilities drive effort and each model retains its choice between 
   assert.equal((await g.request('effort', { id: 'low' })).effort, 'ultra')
 })
 
+test('only the last thread ID is restored, after a scoped lookup and without starting work', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'sb-chat-view-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const settings = preferences(dir)
+  const f = fixture(t, account, settings)
+  const models = () => ({
+    data: [
+      { model: 'one', isDefault: true },
+      {
+        model: 'two',
+        supportedReasoningEfforts: [{ reasoningEffort: 'high' }, { reasoningEffort: 'ultra' }],
+      },
+    ],
+  })
+  f.handlers['model/list'] = models
+  await f.ask()
+  f.turn('turn/completed', { turn: { id: 'turn', status: 'completed' } })
+  await f.request('model', { id: 'two' })
+  await f.request('effort', { id: 'ultra' })
+  f.chat.close()
+  const persisted = readFileSync(join(dir, 'chat-model.json'), 'utf8')
+  assert.equal(JSON.parse(persisted).threadId, 'current')
+  assert.doesNotMatch(persisted, /Hello|qa@example|Earlier/)
+
+  const g = fixture(t, account, settings)
+  g.handlers['model/list'] = models
+  g.handlers['thread/list'] = () => ({ data: [{ id: 'current', cwd, preview: 'Earlier', updatedAt: 10 }] })
+  const reply = Promise.withResolvers()
+  g.handlers['thread/resume'] = () => reply.promise
+  const pending = g.request('start')
+  await tick()
+  assert.equal(g.calls('thread/list')[0].currentAccountOnly, true)
+  assert.equal(g.calls('thread/list')[0].cwd, cwd)
+  assert.equal(g.calls('thread/resume')[0].threadId, 'current')
+  assert.equal((await g.request('state')).loading, true)
+  await g.request('send', { text: 'do not send during restore' })
+  reply.resolve({
+    ...scope,
+    model: 'one',
+    thread: { id: 'current', cwd, turns: [{ items: [user('Earlier')] }] },
+  })
+  const restored = await pending
+  assert.equal(restored.threadId, 'current')
+  assert.equal(restored.items[0].text, 'Earlier')
+  assert.equal(restored.model, 'two')
+  assert.equal(restored.effort, 'ultra')
+  assert.equal(restored.running, false)
+  assert.equal(g.calls('turn/start').length, 0)
+  assert.equal(g.calls('thread/start').length, 0)
+  await assert.rejects(g.invoke('git_status'))
+  assert.deepEqual(g.operations, [])
+  await g.request('new')
+  assert.equal(settings.read().threadId, undefined)
+  await g.request('resume', { id: 'current' })
+  assert.equal(settings.read().threadId, 'current')
+  await g.request('logout')
+  assert.equal(settings.read().threadId, undefined)
+})
+
+test('signed-out, inaccessible, mismatched and unsafe threads fall back to an empty chat', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'sb-chat-fallback-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const settings = preferences(dir)
+  for (const reason of [
+    'signedOut',
+    'missing',
+    'wrong folder',
+    'lookup failed',
+    'mismatch',
+    'policy',
+    'resume failed',
+  ]) {
+    settings.write({ model: 'one', efforts: {}, threadId: 'prev' })
+    const f = fixture(t, reason === 'signedOut' ? null : account, settings)
+    if (reason === 'missing') f.handlers['thread/list'] = () => ({ data: [] })
+    if (reason === 'wrong folder')
+      f.handlers['thread/list'] = () => ({ data: [{ id: 'prev', cwd: '/other' }] })
+    if (reason === 'lookup failed')
+      f.handlers['thread/list'] = () => {
+        throw Error('offline')
+      }
+    f.handlers['thread/resume'] = () => {
+      if (reason === 'resume failed') throw Error('gone')
+      return {
+        ...scope,
+        approvalsReviewer: reason === 'policy' ? 'auto_review' : 'user',
+        thread: { id: reason === 'mismatch' ? 'other' : 'prev' },
+      }
+    }
+    const result = await f.request('start')
+    assert.equal(result.status, reason === 'signedOut' ? 'signedOut' : 'ready', reason)
+    assert.equal(result.threadId, undefined, reason)
+    assert.deepEqual(result.items, [], reason)
+    assert.equal(result.loading, false, reason)
+    assert.equal(
+      f.calls('thread/resume').length,
+      ['policy', 'mismatch', 'resume failed'].includes(reason) ? 1 : 0,
+      reason,
+    )
+    assert.equal(settings.read().threadId, undefined, reason)
+    assert.equal(settings.read().model, 'one', reason)
+    assert.equal(f.calls('turn/start').length, 0, reason)
+  }
+})
+
 test('a failed browser flow can be retried and only a ChatGPT account opens the chat', async (t) => {
   const f = fixture(t, { type: 'apiKey' })
   assert.equal((await f.request('start')).status, 'signedOut')

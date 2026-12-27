@@ -1,5 +1,6 @@
 import type { Client, Input, ServerEvent } from '../shared'
 import type { Session } from '../vv'
+import type { SessionDisplay } from './session-display'
 import { Display, createDisplay, type Filter } from './display'
 import {
   layout,
@@ -86,7 +87,7 @@ if (location.search === '?smoke') {
 
 export class Viewer {
   onStats?: (s: Stats) => void
-  onZoom?: (mode: Zoom) => void
+  onViewChange?: (change: { zoom?: Zoom; center: Point }) => void
   onAreaDone?: () => void
   private stats = fresh()
   private canvas = document.createElement('canvas')
@@ -103,11 +104,11 @@ export class Viewer {
   private timeout = 0
   private request = 0
   private resizeTimeout = 0
-  private auto = false
-  private retina = false
-  private filter: Filter = 'sharp'
-  private mode: Zoom = 'fit'
-  private center = { ...middle }
+  private auto: boolean
+  private retina: boolean
+  private filter: Filter
+  private mode: Zoom
+  private center: Point
   private view = layout(1, 1, 1, 1, 1, 'fit')
   private buttons = 0
   private pressed = new Set<number>()
@@ -132,7 +133,15 @@ export class Viewer {
   constructor(
     private session: Session,
     container: HTMLElement,
+    initial: SessionDisplay,
   ) {
+    // Initialize before connecting and without generating user-change events.
+    this.auto = initial.automatic
+    this.retina = initial.retina
+    this.filter = initial.filter
+    this.mode = initial.zoom
+    this.center = initial.center ?? middle
+    this.stats.muted = initial.muted ?? false
     const canvas = this.canvas
     canvas.tabIndex = 0
     canvas.setAttribute('aria-label', 'Удалённый экран ' + session.title)
@@ -255,7 +264,6 @@ export class Viewer {
         this.display.update(ev)
         this.send(['ack'])
         if (changed) {
-          this.center = { ...middle }
           this.publish()
           this.layout()
           // A guest resize (including auto-fit while opening a panel) must
@@ -286,7 +294,6 @@ export class Viewer {
     const { width, height } = this.stats
     if (!this.visible || !width || !this.cw || !this.ch) return
     this.view = layout(this.cw, this.ch, width, height, devicePixelRatio, this.mode, this.center)
-    this.center = normalized(this.view, { x: this.cw / 2, y: this.ch / 2 })
     if (this.stats.zoom !== this.view.zoom) {
       this.stats.zoom = this.view.zoom
       this.publish()
@@ -402,12 +409,19 @@ export class Viewer {
   resetView() {
     this.setZoom('fit')
   }
+  private commitView(zoom?: Zoom) {
+    // Store a normalized focus once per gesture. Relayouts caused by the
+    // sidebar, Retina scale or guest resolution must not overwrite it.
+    if (this.visible && this.stats.width && this.cw && this.ch)
+      this.center = normalized(this.view, { x: this.cw / 2, y: this.ch / 2 })
+    this.onViewChange?.({ zoom, center: this.center })
+  }
   setZoom(mode: Zoom) {
     this.cancelSelection()
     if (typeof mode !== 'number') this.center = { ...middle }
     this.mode = mode
     this.layout()
-    this.onZoom?.(mode)
+    this.commitView(mode)
   }
   zoomBy(factor: number, at: Point = { x: this.cw / 2, y: this.ch / 2 }) {
     if (!this.stats.width) return
@@ -538,7 +552,11 @@ export class Viewer {
     c.onpointerup = (e) => {
       if (this.drag) {
         if (this.drag.crop) this.area(this.drag.where, point(e))
-        else this.cancelSelection()
+        else {
+          const previous = this.drag.view
+          this.cancelSelection()
+          if (previous.x !== this.view.x || previous.y !== this.view.y) this.commitView()
+        }
       } else if (e.button <= 2 && this.buttons & (1 << e.button)) this.press(e.button + 1, false)
     }
     c.onpointercancel = () => this.release()

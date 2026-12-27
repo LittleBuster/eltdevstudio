@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { realpathSync } from 'node:fs'
 import type { ChatItem, ChatThread, ChatEvent, ChatRequest, ChatState, RuntimeState } from '../codex-api.ts'
 import type { Peer } from '../buffer/transport.ts'
 import { groups } from '../buffer-config.ts'
@@ -16,7 +17,7 @@ type Options = {
   target: () => Target
   preferences?: { read(): Selection; write(value: Selection): void }
 }
-export type Selection = { model: string; efforts: Record<string, string> }
+export type Selection = { model: string; efforts: Record<string, string>; threadId?: string }
 
 const readTools = new Set([
   'project_status',
@@ -105,7 +106,13 @@ export function createChat(options: Options) {
   let pendingUser: string | undefined
   let pendingApproval: ((allow: boolean) => void) | undefined
   let lastTarget: Target = options.target()
-  const saved = options.preferences?.read() ?? { model: '', efforts: {} }
+  const saved: Selection = options.preferences?.read() ?? { model: '', efforts: {} }
+  function rememberThread(id?: string) {
+    if (id === saved.threadId) return
+    if (id) saved.threadId = id
+    else delete saved.threadId
+    options.preferences?.write(saved)
+  }
   function choose(id: string, effort?: string) {
     const model = state.models.find((m) => m.id === id)
     if (!model) return
@@ -135,6 +142,7 @@ export function createChat(options: Options) {
   }
   function forget() {
     endTurn()
+    rememberThread()
     login = undefined
     delete state.loginCode
     delete state.account
@@ -210,7 +218,17 @@ export function createChat(options: Options) {
     if (!server || closed) throw Error('Сначала запустите Codex.')
     return server
   }
-  async function history() {
+  function currentWorkspace(cwd: unknown) {
+    if (cwd == null || cwd === options.cwd) return true
+    // On macOS thread/list may report /var/... and thread/resume /private/var/...
+    // Resolve only our own directory, never a path supplied by a thread.
+    try {
+      return cwd === realpathSync(options.cwd)
+    } catch {
+      return false
+    }
+  }
+  async function history(announce = true) {
     const current = client()
     const reply = await current.rpc('thread/list', {
       currentAccountOnly: true,
@@ -222,8 +240,33 @@ export function createChat(options: Options) {
       limit: 100,
     })
     if (current !== server || state.status !== 'ready') return
-    state.threads = reply.data.map(threadLabel)
-    publish()
+    state.threads = reply.data.filter((t: Json) => currentWorkspace(t.cwd)).map(threadLabel)
+    if (announce) publish()
+  }
+  async function restoreThread(id: string) {
+    // Never use an ID from disk as authority to read a conversation. Check
+    // the current account and workspace again before resuming, without a turn.
+    const current = client()
+    state.loading = true
+    try {
+      await history(false)
+      if (current !== server || state.status !== 'ready') return
+      if (!state.threads.some((t) => t.id === id)) {
+        rememberThread()
+        return
+      }
+      await load(id)
+      // The user may have picked a different model since the last reply.
+      if (saved.model) freshSelection()
+    } catch {
+      if (current !== server || state.status !== 'ready') return
+      rememberThread()
+      state.threadId = undefined
+      state.items = []
+      state.error = 'Не удалось восстановить последний чат. Открыт новый чат.'
+    } finally {
+      state.loading = false
+    }
   }
   async function refreshAccount() {
     const current = client()
@@ -256,7 +299,8 @@ export function createChat(options: Options) {
         choose((data.find((m: Json) => m.isDefault) || data[0])?.model ?? '')
         freshSelection()
         state.status = 'ready'
-        void history().catch(() => {})
+        if (saved.threadId) await restoreThread(saved.threadId)
+        else void history().catch(() => {})
       }
     } catch (error) {
       if (current !== server) return
@@ -337,6 +381,7 @@ export function createChat(options: Options) {
     if (state.threadId) await client().rpc('thread/unsubscribe', { threadId: state.threadId })
     state.threadId = undefined
     state.items = []
+    rememberThread()
   }
   async function load(id?: string) {
     const current = client()
@@ -351,7 +396,8 @@ export function createChat(options: Options) {
       : await current.rpc('thread/start', params)
     if (current !== server || state.status !== 'ready') throw Error('Сеанс Codex закрыт.')
     checkPolicy(result)
-    state.threadId = result.thread.id
+    if (id && (result.thread.id !== id || !currentWorkspace(result.thread.cwd)))
+      throw Error('Чат недоступен в текущем рабочем пространстве.')
     if (id) {
       state.items = []
       for (const turn of result.thread.turns ?? []) {
@@ -363,6 +409,8 @@ export function createChat(options: Options) {
       }
       choose(result.thread.model ?? result.model, result.thread.reasoningEffort ?? result.reasoningEffort)
     }
+    state.threadId = result.thread.id
+    rememberThread(state.threadId)
   }
   async function send(text: string) {
     if (typeof text !== 'string' || !text.trim() || Buffer.byteLength(text) > 128 * 1024)

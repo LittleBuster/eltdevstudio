@@ -29,7 +29,7 @@ aside:has(#codex-panel:not([hidden])) { min-width: 0 }
 #codex-main :is(#codex-messages, #codex-work) { margin-inline: var(--gutter) }
 #codex-main :is(#codex-compose, #codex-approval) { margin-inline: calc(var(--gutter) + 14px) }
 #codex-main #codex-threads { width: min(840px, 100%); align-self: center }
-.codex-main.fullscreen aside { position: static; box-shadow: none }
+.codex-main.fullscreen aside { position: relative; top: auto; box-shadow: none }
 .codex-main.fullscreen.reveal main { padding-top: 98px }
 .codex-main.fullscreen main:has(aside:not([hidden])) #notice { left: 50%; max-width: 85% }
 #codex-panel {

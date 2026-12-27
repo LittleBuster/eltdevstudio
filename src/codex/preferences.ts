@@ -3,8 +3,7 @@ import { lstatSync, readFileSync, renameSync, writeFileSync, unlinkSync } from '
 import { join } from 'node:path'
 import type { Selection } from './chat.ts'
 
-// Only the selected model and the last supported effort per model belong
-// here. Account details and access tokens stay with Codex.
+// Conversation content, account details and access tokens stay with Codex.
 export function preferences(root: string) {
   const path = join(root, 'chat-model.json')
   return {
@@ -19,7 +18,10 @@ export function preferences(root: string) {
         for (const [name, value] of Object.entries(data.efforts)) {
           if (typeof value === 'string') efforts[name] = value
         }
-        return { model: data.model, efforts }
+        const selection: Selection = { model: data.model, efforts }
+        if (typeof data.threadId === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(data.threadId))
+          selection.threadId = data.threadId
+        return selection
       } catch {
         return empty
       }

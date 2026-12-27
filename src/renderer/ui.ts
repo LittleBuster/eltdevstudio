@@ -19,6 +19,11 @@ import {
   Monitor,
   MonitorCog,
   MoveHorizontal,
+  PanelBottom,
+  PanelsRightBottom,
+  ArrowUp,
+  ArrowDown,
+  ListChecks,
   PanelRightClose,
   PanelRightOpen,
   Plus,
@@ -35,7 +40,10 @@ import {
   ZoomOut,
 } from 'lucide'
 import { bridge, Viewer, type Session, type Stats, type Zoom, type Filter } from './viewer'
+import { sessionDisplay, type Display } from './session-display'
 import { listbox } from './listbox'
+import { panelResizer, panelTitles, readLayout, type Panel } from './panel'
+import { createActivityPanel } from './activity'
 import { createBufferPanel, bufferIcons } from './buffer'
 import { createCodexPanel, codexIcons } from './codex'
 
@@ -47,22 +55,12 @@ const filter = button('filter')
 const presetList = listbox(preset, closeMenus)
 const filterList = listbox(filter, closeMenus)
 const aside = document.querySelector('aside')!
-const panelTitles = {
-  display: 'Изображение',
-  clipboard: 'Буфер обмена',
-  mcp: 'Buffer512',
-  codex: 'Codex',
-  stats: 'Статистика',
-  settings: 'Настройки',
-}
-type Panel = keyof typeof panelTitles
-type Display = { zoom: Zoom; automatic: boolean; retina: boolean; filter: Filter }
-type Tab = {
+const setPanelWidth = panelResizer(aside)
+type Tab = ReturnType<typeof sessionDisplay> & {
   session: Session
   viewer: Viewer
   surface: HTMLElement
   tab: HTMLElement
-  display: Display
   clipboard: boolean
   stats?: Stats
   traffic: number[]
@@ -128,6 +126,11 @@ createIcons({
     Monitor,
     MonitorCog,
     MoveHorizontal,
+    PanelBottom,
+    PanelsRightBottom,
+    ArrowUp,
+    ArrowDown,
+    ListChecks,
     PanelRightOpen,
     Plus,
     RefreshCw,
@@ -167,6 +170,7 @@ el('notice').querySelector('button')!.onclick = () => {
 }
 
 let directTarget: string | undefined
+const activity = createActivityPanel(bytes)
 const codex = createCodexPanel({
   openMcp: () => {
     if (panel !== 'mcp') togglePanel('mcp')
@@ -177,6 +181,7 @@ const codex = createCodexPanel({
   closeMenus,
 })
 const buffer = createBufferPanel({
+  onState: activity.buffer,
   open: () => showPanel('mcp'),
   notify,
   onTarget(id) {
@@ -186,7 +191,7 @@ const buffer = createBufferPanel({
   },
 })
 
-function showPanel(next?: Panel, newConnections = false) {
+function showPanel(next?: Panel, newConnections = false, remember = true) {
   closeMenus()
   if (next && next !== 'codex') {
     previousPanel = next
@@ -202,6 +207,17 @@ function showPanel(next?: Panel, newConnections = false) {
     pressed(name, open)
   }
   if (panel) aside.querySelector('h2')!.textContent = panelTitles[panel]
+  setPanelWidth(panel)
+  if (remember && location.search !== '?smoke') {
+    try {
+      localStorage.setItem(
+        'panelLayout',
+        JSON.stringify({ panel, codexMain, previousPanel, previousDefaults, editDefaults }),
+      )
+    } catch {
+      /* Use the in-memory layout. */
+    }
+  }
   el('codex-tools').hidden = !codexMain && panel !== 'codex'
   codex.show(codexMain || panel === 'codex')
   render()
@@ -245,6 +261,14 @@ function returnToViewer() {
   else button('choose').focus()
 }
 button('codex-back-to-vm').onclick = returnToViewer
+button('work-layout').onclick = () => {
+  if (codexMain) moveCodex(false)
+  pendingClipboardPanel = false
+  showPanel('codex')
+  active?.viewer.setVisible(true)
+  activity.open()
+  codex.focus()
+}
 function togglePanel(next: Panel) {
   if (next === 'codex' && codexMain) return returnToViewer()
   if (next === 'clipboard' || next === 'mcp' || next === 'codex') pendingClipboardPanel = false
@@ -382,9 +406,10 @@ function open(session: Session) {
   const surface = document.createElement('div')
   surface.className = 'surface'
   el('surfaces').append(surface)
+  const preferences = sessionDisplay(session.displayKey, defaults)
   let viewer: Viewer
   try {
-    viewer = new Viewer(session, surface)
+    viewer = new Viewer(session, surface, preferences.display)
   } catch {
     surface.remove()
     tab.remove()
@@ -392,7 +417,7 @@ function open(session: Session) {
     notify('Не удалось создать экран сеанса. Проверьте поддержку WebGL 2.')
     return
   }
-  const item: Tab = { tab, surface, viewer, session, display: { ...defaults }, clipboard: false, traffic: [] }
+  const item: Tab = { tab, surface, viewer, session, ...preferences, clipboard: false, traffic: [] }
   tabs.push(item)
   viewer.onStats = (stats) => {
     item.stats = stats
@@ -402,17 +427,13 @@ function open(session: Session) {
   viewer.onAreaDone = () => {
     if (active === item && el('notice').textContent?.includes('Выделите область')) el('notice').hidden = true
   }
-  viewer.onZoom = (zoom) => {
-    item.display.zoom = zoom
+  viewer.onViewChange = (change) => {
+    item.changeDisplay(change)
     if (active === item) renderDisplay()
   }
   select.onclick = () => activate(item)
   remove.onclick = () => close(item)
   activate(item)
-  viewer.setZoom(defaults.zoom)
-  viewer.setRetina(defaults.retina)
-  viewer.setFilter(defaults.filter)
-  viewer.setAutoResize(defaults.automatic)
 }
 for (const id of ['open', 'choose', 'other']) el(id).onclick = () => bridge.open()
 el('cancel').onclick = () => close(active)
@@ -427,7 +448,9 @@ el('retry').onclick = () => {
 }
 el('sound').onclick = () => {
   if (!active) return
-  active.viewer.setMuted(!active.stats?.muted)
+  const muted = !active.stats?.muted
+  active.changeDisplay({ muted })
+  active.viewer.setMuted(muted)
   active.viewer.focus()
 }
 async function capture() {
@@ -453,7 +476,6 @@ function displayTarget() {
 }
 function setZoom(next: Zoom, target = displayTarget()) {
   if (target) {
-    target.display.zoom = next
     if (next === 'fit') target.viewer.resetView()
     else target.viewer.setZoom(next)
   } else {
@@ -505,7 +527,7 @@ for (const key of ['automatic', 'retina'] as const) {
     const target = displayTarget()
     const value = field(key).checked
     if (target) {
-      target.display[key] = value
+      target.changeDisplay({ [key]: value })
       if (key === 'automatic') target.viewer.setAutoResize(value)
       if (key === 'retina') target.viewer.setRetina(value)
     } else {
@@ -519,7 +541,7 @@ filter.onchange = () => {
   const target = displayTarget()
   const value = filter.value as Filter
   if (target) {
-    target.display.filter = value
+    target.changeDisplay({ filter: value })
     target.viewer.setFilter(value)
   } else {
     defaults.filter = value
@@ -530,9 +552,10 @@ filter.onchange = () => {
 function resetPreset() {
   el('custom-size').hidden = true
 }
-function requestSize(w: number, h: number) {
+function requestSize(w: number, h: number, custom = false) {
   if (!active?.stats?.agent || active.stats.state !== 'connected' || active.display.automatic || editDefaults)
     return
+  if (custom) active.changeDisplay({ customSize: { width: w, height: h } })
   active.viewer.setResolution(w, h)
   resetPreset()
   renderDisplay()
@@ -541,6 +564,10 @@ function requestSize(w: number, h: number) {
 }
 preset.onchange = () => {
   if (preset.value === 'custom') {
+    // Prefill only when editing. Never resize a guest to an old manual request.
+    const size = active?.display.customSize
+    field('width').value = size ? String(size.width) : field('width').defaultValue
+    field('height').value = size ? String(size.height) : field('height').defaultValue
     el('custom-size').hidden = false
     field('width').select()
   } else if (preset.value) {
@@ -550,10 +577,11 @@ preset.onchange = () => {
 }
 el('custom-size').onsubmit = (e) => {
   e.preventDefault()
-  requestSize(field('width').valueAsNumber, field('height').valueAsNumber)
+  requestSize(field('width').valueAsNumber, field('height').valueAsNumber, true)
 }
 function renderDisplay() {
   const s = active?.stats
+  activity.display(active, codexMain)
   const hasFrame = !codexMain && s?.state === 'connected' && !!s.width
   const percent = Math.round(s?.zoom || 100)
   text('zoom-value', percent + '%')
@@ -656,6 +684,7 @@ function renderClipboard() {
   }
 }
 window.setInterval(() => {
+  activity.sample(tabs)
   for (const t of tabs) {
     if (t.stats?.state !== 'connected') continue
     t.traffic.push(t.stats.rate)
@@ -706,7 +735,7 @@ function render() {
     }
   }
   button('keys').disabled = codexMain || !connected
-  button('stats').disabled = !active
+  button('stats').disabled = !active && panel !== 'stats'
   button('sound').disabled = !connected || !s?.audio
   const muted = !!s?.muted
   if (el('sound').dataset.muted !== String(muted)) {
@@ -771,7 +800,7 @@ document.addEventListener('pointermove', (e) => {
     } else if (!hideControls && !document.querySelector('header:hover, nav:hover')) scheduleHide()
   }
 })
-bridge.onFullscreen((on) => {
+bridge.onFullscreen((on, restored) => {
   if (immersive === on) return
   immersive = on
   document.body.classList.toggle('fullscreen', on)
@@ -779,7 +808,7 @@ bridge.onFullscreen((on) => {
   if (on) {
     restorePanel = panel
     restoreDefaults = editDefaults
-    if (!codexMain && panel !== 'codex') showPanel()
+    if (!restored && !codexMain && panel !== 'codex') showPanel(undefined, false, false)
     title('fullscreen', 'Выйти из полноэкранного режима (⌃⌘F)')
     button('fullscreen').replaceChildren(icon(Minimize), 'Выйти')
     notify('Выход из полноэкранного режима — Esc или ⌃⌘F. Панель управления у верхнего края.', 4200)
@@ -854,5 +883,19 @@ bridge.onAction((action) => {
       break
   }
 })
-render()
+function restoreLayout() {
+  let saved: string | null = null
+  try {
+    if (location.search !== '?smoke') saved = localStorage.getItem('panelLayout')
+  } catch {
+    /* Use default layout. */
+  }
+  const layout = readLayout(saved)
+  previousPanel = layout.previousPanel
+  previousDefaults = layout.previousDefaults
+  if (layout.codexMain) moveCodex(true)
+  showPanel(layout.panel, layout.editDefaults, false)
+  if (layout.panel || layout.codexMain) pendingClipboardPanel = false
+}
+restoreLayout()
 bridge.ready()

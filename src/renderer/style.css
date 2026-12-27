@@ -219,7 +219,20 @@ main { display: flex; min-height: 0; min-width: 0; --panel-width: clamp(314px, 2
   z-index: 2;
 }
 
-aside { flex: 0 0 var(--panel-width); background: var(--bar); border-left: 1px solid #3c4650; min-height: 0; display: flex; flex-direction: column }
+aside { position: relative; flex: 0 0 var(--panel-width); background: var(--bar); border-left: 1px solid #3c4650; min-width: 0; min-height: 0; display: flex; flex-direction: column }
+#panel-resizer {
+  position: absolute; z-index: 2; inset: 0 auto 0 -7px; width: 13px;
+  cursor: col-resize; touch-action: none; -webkit-app-region: no-drag;
+}
+#panel-resizer::before, #panel-resizer::after {
+  content: ''; position: absolute; left: 5px; width: 3px; border-radius: 2px;
+}
+#panel-resizer::before { inset-block: 0; background: var(--mint); opacity: 0; transition: opacity .12s }
+#panel-resizer::after { top: calc(50% - 19px); height: 38px; background: #617683 }
+#panel-resizer:is(:hover, :focus-visible, .dragging)::before { opacity: .53 }
+#panel-resizer:is(:hover, :focus-visible, .dragging)::after { background: var(--mint) }
+#panel-resizer:focus-visible { outline: none }
+body:has(#panel-resizer.dragging) * { cursor: col-resize !important; user-select: none !important }
 .panel-heading { height: 54px; flex: none; border-bottom: 1px solid var(--line); padding: 0 14px 0 20px; justify-content: space-between }
 aside section { overflow-y: auto; padding: 0 20px 20px; scrollbar-width: thin; scrollbar-color: var(--line) transparent }
 .row { gap: 12px; min-height: 44px; border-bottom: 1px solid #2a343d }

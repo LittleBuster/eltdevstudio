@@ -22,9 +22,7 @@ function duration(ms: number) {
   return Math.floor(ms / 60000) + ' мин ' + (Math.floor(ms / 1000) % 60) + ' с'
 }
 
-export function renderLog(entries: Entry[]) {
-  const list = el('log-list')
-  const rows = el('log-rows')
+export function logRows(entries: Entry[], list: HTMLElement, rows: HTMLElement) {
   const first = rows.firstElementChild?.getAttribute('data-entry')
   const sorted = entries
     .slice(-100)
@@ -53,10 +51,15 @@ export function renderLog(entries: Entry[]) {
   }
   rows.replaceChildren(fragment)
   if (sorted[0]?.id !== first) list.scrollTop = 0
-  text('log-count', sorted.length ? number(sorted.length) : '')
-  el('no-log').hidden = !!sorted.length
-  list.hidden = !sorted.length
-  button('clear-log').disabled = !sorted.length
+}
+export function renderLog(entries: Entry[]) {
+  const list = el('log-list')
+  const count = Math.min(entries.length, 100)
+  logRows(entries, list, el('log-rows'))
+  text('log-count', count ? number(count) : '')
+  el('no-log').hidden = !!count
+  list.hidden = !count
+  button('clear-log').disabled = !count
 }
 
 function metrics(id: string, values: Record<string, string>) {

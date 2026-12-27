@@ -50,9 +50,11 @@ type Controls = {
   open(): void
   notify(message: string): void
   onTarget(id?: string): void
+  onState?(state: BufferState): void
 }
 const tabs = ['log', 'index', 'code', 'link'] as const
 type Page = (typeof tabs)[number]
+const uiKey = 'mcp.ui.v1'
 const codeLimit = 256 * 1024
 const input = (id: string) => el(id) as HTMLInputElement
 const sending = (s?: BufferState) => s && ['sending', 'receiving', 'testing'].includes(s.transfer.phase)
@@ -71,7 +73,7 @@ function confirm(question: string, detail: string, yes: string): Promise<boolean
   })
 }
 
-export function createBufferPanel({ open, notify, onTarget }: Controls) {
+export function createBufferPanel({ open, notify, onTarget, onState }: Controls) {
   let active: Session | undefined
   let connected = false
   let agent = false
@@ -118,6 +120,7 @@ export function createBufferPanel({ open, notify, onTarget }: Controls) {
     const changed = next.target?.id !== state?.target?.id
     const { error: _error, text: _text, ...snapshot } = next
     state = snapshot
+    onState?.(snapshot)
     if (changed) {
       onTarget(next.target?.id)
       el('probe-result').hidden = true
@@ -131,8 +134,16 @@ export function createBufferPanel({ open, notify, onTarget }: Controls) {
     if (release.open) renderRelease()
   }
 
-  function setPage(next: Page) {
+  function rememberView() {
+    try {
+      localStorage.setItem(uiKey, JSON.stringify({ page, wrap: editor.wrap !== 'off' }))
+    } catch {
+      // Storage may be unavailable. Keep using the current view for this session.
+    }
+  }
+  function setPage(next: Page, remember = true) {
     page = next
+    if (remember) rememberView()
     for (const id of tabs) {
       const selected = id === next
       button(id).tabIndex = selected ? 0 : -1
@@ -398,10 +409,13 @@ export function createBufferPanel({ open, notify, onTarget }: Controls) {
       content(editor.value)
     }
   }
-  button('wrap').onclick = () => {
-    const wrap = editor.wrap === 'off'
+  function setWrap(wrap: boolean) {
     editor.wrap = wrap ? 'soft' : 'off'
     button('wrap').setAttribute('aria-pressed', String(wrap))
+  }
+  button('wrap').onclick = () => {
+    setWrap(editor.wrap === 'off')
+    rememberView()
   }
   function expand(on: boolean) {
     const action = button('expand')
@@ -571,6 +585,14 @@ export function createBufferPanel({ open, notify, onTarget }: Controls) {
   button('release').onclick = () => void request({ action: 'openRelease' })
   button('logout').onclick = () => void update({ action: 'signout' })
 
+  // Restore presentation only. Never persist editor contents or restart transfers.
+  try {
+    const saved = JSON.parse(localStorage.getItem(uiKey) || 'null')
+    if (typeof saved?.wrap === 'boolean') setWrap(saved.wrap)
+    if (tabs.includes(saved?.page)) setPage(saved.page, false)
+  } catch {
+    // Missing or malformed preferences leave the initial layout intact.
+  }
   content('')
   bridge.onBuffer(apply)
   void request({ action: 'state' })

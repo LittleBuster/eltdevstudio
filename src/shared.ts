@@ -34,7 +34,7 @@ export interface Client {
   onError(cb: (msg: string) => void): void
   onEnd(cb: (id: string, message: string) => void): void
   onAction(cb: (a: Action) => void): void
-  onFullscreen(cb: (on: boolean) => void): void
+  onFullscreen(cb: (on: boolean, restored?: boolean) => void): void
   onTransfer(cb: (id: string, received: number, sent: number) => void): void
   smoke(phase: string): void
 }

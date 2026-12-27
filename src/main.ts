@@ -9,6 +9,7 @@ import {
   utilityProcess,
   nativeImage,
   safeStorage,
+  screen,
   shell,
 } from 'electron'
 import type { UtilityProcess, MenuItemConstructorOptions } from 'electron'
@@ -23,8 +24,9 @@ import core from './buffer/core/index.cjs'
 import { mkdtempSync, rmSync, mkdirSync } from 'node:fs'
 import { open, writeFile } from 'node:fs/promises'
 import { join, extname, resolve } from 'node:path'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { MAX_VV, parseVV } from './vv'
+import { minimumWindow, windowState } from './window-state.ts'
 import type { Action } from './shared'
 
 const rpc = process.argv.includes('--mcp')
@@ -36,6 +38,7 @@ const smokeSession = smoke && queue.length > 0
 let win: BrowserWindow | null = null
 let ready = false,
   active = '',
+  fullscreen = false,
   switching = false,
   picking = false
 type Entry = ReturnType<typeof parseVV> & {
@@ -322,10 +325,14 @@ async function load(path: string) {
     if (!win || !ready) return
     const id = randomUUID()
     tabs.set(id, { ...session, sync: false, agent: false, enabled: false, direct: false, epoch: 0, last: '' })
+    const { host, port, tlsPort } = session.options
     emit('session', {
       id,
       title: session.title,
-      host: session.options.host,
+      host,
+      displayKey: createHash('sha256')
+        .update(JSON.stringify([host, port, tlsPort, session.title]))
+        .digest('hex'),
       clipboardAllowed: session.clipboardAllowed,
     })
     if (session.fullscreen && !win.isFullScreen()) toggle()
@@ -437,11 +444,11 @@ function menu() {
   )
 }
 function create() {
+  const saved = smoke ? undefined : windowState(app.getPath('userData'), screen)
+  let restoring = saved?.fullscreen ?? false
   const w = new BrowserWindow({
-    width: 1320,
-    height: 840,
-    minWidth: 920,
-    minHeight: 600,
+    ...(saved?.bounds ?? { width: 1320, height: 840 }),
+    ...minimumWindow,
     show: false,
     titleBarStyle: 'hidden',
     trafficLightPosition: { x: 18, y: 18 },
@@ -457,6 +464,7 @@ function create() {
     },
   })
   win = w
+  if (saved) app.once('before-quit', saved.watch(w))
   const wc = w.webContents
   wc.setWindowOpenHandler(() => ({ action: 'deny' }))
   wc.on('will-navigate', (e) => e.preventDefault())
@@ -472,18 +480,24 @@ function create() {
   })
   w.on('enter-full-screen', () => {
     switching = false
-    emit('fullscreen', true)
+    fullscreen = true
+    emit('fullscreen', true, restoring)
+    restoring = false
   })
   w.on('leave-full-screen', () => {
     switching = false
+    fullscreen = false
     emit('fullscreen', false)
   })
   w.on('closed', () => {
     clear()
     win = null
   })
-  w.on('ready-to-show', () => {
-    if (!smoke) w.show()
+  w.once('ready-to-show', () => {
+    if (smoke) return
+    w.show()
+    if (saved?.maximized && !switching && !fullscreen) w.maximize()
+    if (restoring && !fullscreen) toggle()
   })
   void w.loadFile(join(__dirname, 'index.html'), smoke ? { search: 'smoke' } : {})
 }
@@ -493,6 +507,9 @@ const on = (name: string, fn: (...args: any[]) => void) =>
   })
 on('ready', () => {
   ready = true
+  // A restored macOS Space may have entered full screen before the
+  // renderer subscribed, or the renderer may have been reloaded.
+  if (fullscreen) emit('fullscreen', true, true)
   void enqueue([])
   checkAtStartup?.()
   checkAtStartup = undefined

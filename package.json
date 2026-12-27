@@ -1,7 +1,7 @@
 {
   "name": "spicebridge512",
   "productName": "SpiceBridge512",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "SPICE-клиент для macOS на Apple Silicon",
   "private": true,
   "author": "LittleBuster",
@@ -20,7 +20,8 @@
     "smoke": "electron . --smoke-test",
     "dmg": "npm run build && node scripts/package-mac.mjs",
     "test:native": "node --test native/test.mjs",
-    "test:fullhd": "electron test/fullhd.cjs"
+    "test:fullhd": "electron test/fullhd.cjs",
+    "test:panel": "node test/panel-resize.cjs"
   },
   "devDependencies": {
     "@noble/hashes": "1.8.2",

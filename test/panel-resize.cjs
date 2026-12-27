@@ -1,0 +1,166 @@
+// Run with npm run test:panel after building the renderer. No VM required.
+const assert = require('node:assert/strict')
+const { spawnSync } = require('node:child_process')
+const { mkdtempSync, rmSync, readFileSync, writeFileSync } = require('node:fs')
+const { tmpdir } = require('node:os')
+const { join } = require('node:path')
+
+// Chromium flushes some data after Electron's quit event. Clean up from the
+// parent only after every instance has exited.
+const phases = ['resize', 'restore', 'hidden']
+if (!process.versions.electron) {
+  const profile = mkdtempSync(join(tmpdir(), 'spicebridge-panel-'))
+  try {
+    for (const phase of phases) {
+      const { error, status } = spawnSync(require('electron'), [__filename, profile, phase], {
+        stdio: 'inherit',
+        timeout: 30000,
+      })
+      if (error) throw error
+      assert.equal(status, 0, 'Electron test failed during ' + phase)
+    }
+  } finally {
+    rmSync(profile, { recursive: true, force: true, maxRetries: 3 })
+  }
+  return
+}
+
+const { app } = require('electron')
+const [profile, phase] = process.argv.slice(-2)
+assert.ok(phases.includes(phase), 'Run with npm run test:panel')
+const expected = join(profile, 'expected-widths.json')
+app.setPath('userData', profile)
+app.setPath('sessionData', profile)
+app.setActivationPolicy('prohibited')
+global.fetch = async () => {
+  throw Error('Offline UI test')
+}
+
+app.once('browser-window-created', (_, win) => {
+  const wc = win.webContents
+  win.show = () => {}
+  wc.setBackgroundThrottling(false)
+  const js = (code) => wc.executeJavaScript(code, true)
+  const click = (id) => js('document.getElementById(' + JSON.stringify(id) + ').click()')
+  const painted = () => js('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))')
+  const width = () => js("document.querySelector('aside').offsetWidth")
+  async function key(keyCode) {
+    wc.sendInputEvent({ type: 'keyDown', keyCode })
+    wc.sendInputEvent({ type: 'keyUp', keyCode })
+    await painted()
+  }
+  async function drag(dx, cancel = false) {
+    const { x, y } = await js(`(() => {
+      const r = document.getElementById('panel-resizer').getBoundingClientRect()
+      return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }
+    })()`)
+    const mouse = (type, x, clickCount = 1) =>
+      wc.sendInputEvent({
+        type,
+        x,
+        y,
+        button: 'left',
+        clickCount,
+        modifiers: type === 'mouseMove' ? ['leftbuttondown'] : [],
+      })
+    mouse('mouseDown', x)
+    if (dx) {
+      mouse('mouseMove', x + dx)
+      await painted()
+      if (cancel) await key('Escape')
+      mouse('mouseUp', x + dx)
+    } else {
+      mouse('mouseUp', x)
+      mouse('mouseDown', x, 2)
+      mouse('mouseUp', x, 2)
+    }
+    await painted()
+  }
+  wc.once('did-finish-load', async () => {
+    try {
+      win.setContentSize(1320, 840)
+      wc.focus()
+      await painted()
+      if (phase === 'resize') {
+        await click('mcp')
+        const original = await width()
+        await drag(-160)
+        const expanded = await width()
+        assert.ok(Math.abs(expanded - original - 160) <= 1, 'Dragging left expands the panel')
+        await drag(70, true)
+        assert.equal(await width(), expanded, 'Escape cancels the gesture')
+        await js("document.getElementById('panel-resizer').focus()")
+        await key('Right')
+        assert.ok((await width()) < expanded, 'Right arrow narrows the panel')
+        await key('Left')
+        assert.equal(await width(), expanded)
+        win.setContentSize(920, 600)
+        await painted()
+        assert.equal(await width(), 460, 'The workspace keeps enough room')
+        win.setContentSize(1320, 840)
+        await painted()
+        assert.equal(await width(), expanded, 'Window resize preserves the preferred width')
+
+        await click('mcp-code')
+        await click('mcp-wrap')
+        await js("document.getElementById('mcp-editor').value = 'temporary text'")
+        await click('mcp-index')
+        await click('activity-toggle')
+        await js("document.getElementById('activity-resizer').focus()")
+        await key('Up')
+        const height = await js("document.getElementById('activity-panel').offsetHeight")
+        assert.equal(height, 166)
+        await click('codex')
+        await drag(350)
+        assert.equal(await width(), 360)
+        await click('codex-dock')
+        assert.equal(await width(), expanded, 'The MCP width is independent of the chat width')
+        assert.ok(await js("document.getElementById('activity-panel').hidden"))
+        writeFileSync(expected, JSON.stringify({ original, expanded, height }))
+      } else if (phase === 'restore') {
+        const { original, expanded, height } = JSON.parse(readFileSync(expected, 'utf8'))
+        assert.ok(await js("document.getElementById('activity-panel').hidden"))
+        assert.ok(await js("document.body.classList.contains('codex-main')"))
+        assert.ok(await js("document.querySelector('aside #mcp-index-page').offsetWidth > 0"))
+        assert.equal(await js("document.getElementById('mcp-editor').wrap"), 'off')
+        assert.equal(await js("document.getElementById('mcp-editor').value"), '')
+        assert.equal(await width(), expanded)
+        await drag(460)
+        assert.equal(await width(), 340)
+        for (const id of ['mcp-index', 'mcp-code', 'mcp-log', 'mcp-link']) {
+          await click(id)
+          const fits = await js(`[...document.querySelectorAll('aside, #mcp-panel, .mcp-page')]
+            .every(e => !e.clientWidth || e.scrollWidth <= e.clientWidth)`)
+          assert.ok(fits, id + ' fits the minimum panel width')
+        }
+        await drag(0)
+        assert.equal(await width(), original, 'Double click restores the default')
+        await click('codex-dock')
+        assert.equal(await js("document.getElementById('activity-panel').offsetHeight"), height)
+        assert.equal(await width(), 360, 'Resetting MCP leaves the chat unchanged')
+        await click('activity-close')
+      } else {
+        const { height } = JSON.parse(readFileSync(expected, 'utf8'))
+        assert.ok(await js("!!document.querySelector('aside #codex-panel').offsetWidth"))
+        assert.ok(await js("document.getElementById('activity-panel').hidden"))
+        await click('work-layout')
+        assert.equal(await js("document.getElementById('activity-panel').offsetHeight"), height)
+        await click('mcp')
+        await click('mcp-log')
+        assert.equal(await js("document.querySelector('.activity-log').offsetHeight"), 0)
+        await click('codex')
+        await click('codex-dock')
+        assert.ok(await js("document.getElementById('activity-panel').hidden"))
+        assert.ok(await js("!!document.querySelector('aside #mcp-log-page').offsetWidth"))
+        await click('codex-dock')
+        assert.ok(await js("!!document.querySelector('.activity-log').offsetHeight"))
+        console.log('Panel resizing and layout restoration passed')
+      }
+      app.quit()
+    } catch (error) {
+      console.error(error)
+      app.exit(1)
+    }
+  })
+})
+require('../dist/main.cjs')

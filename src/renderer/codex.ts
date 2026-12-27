@@ -122,6 +122,17 @@ export function createCodexPanel({ openMcp, closeMenus, notify }: Options) {
   const pending = new Set<ChatRequest['action']>()
   const rows = new Map<string, { text: string; status?: string; node: HTMLElement }>()
   const drafts = new Map<string, string>()
+  const historyKey = 'spicebridge512.codex.history'
+  let restoringView = true
+  function rememberView() {
+    try {
+      // Remember the screen only. The main process validates the conversation.
+      if (history) localStorage.setItem(historyKey, state?.threadId ? 'thread' : 'empty')
+      else localStorage.removeItem(historyKey)
+    } catch {
+      /* Session only. */
+    }
+  }
 
   function error(text = '') {
     const visibleError = text && text !== dismissed
@@ -347,6 +358,7 @@ export function createCodexPanel({ openMcp, closeMenus, notify }: Options) {
   }
   function viewHistory(on: boolean) {
     history = on
+    rememberView()
     el('options').hidden = on
     search.value = ''
     button('history').setAttribute('aria-pressed', String(on))
@@ -495,8 +507,19 @@ export function createCodexPanel({ openMcp, closeMenus, notify }: Options) {
     state = next
     renderRuntime(next.runtime)
     const ready = next.status === 'ready'
+    if (restoringView && ready && !next.loading) {
+      restoringView = false
+      try {
+        const saved = localStorage.getItem(historyKey)
+        history = saved === (next.threadId ? 'thread' : 'empty') && !next.running && !next.error
+        if (!history && saved) localStorage.removeItem(historyKey)
+      } catch {
+        /* Use the chat view. */
+      }
+    }
     if (!ready) {
       history = false
+      if (next.status === 'signedOut' || next.status === 'error') rememberView()
       if (account.open) account.close()
       el('account-info').replaceChildren()
       if (next.status === 'signedOut') {
@@ -512,9 +535,11 @@ export function createCodexPanel({ openMcp, closeMenus, notify }: Options) {
     const a = next.approval
     if (a && a.id !== previous?.approval?.id) {
       history = false
+      rememberView()
       if (!visible) notify('Codex запрашивает подтверждение. Откройте чат (⇧⌘J).')
     }
     el('actions').hidden = !visible || !ready
+    button('history').setAttribute('aria-pressed', String(history))
     el('options').hidden = !ready || history
     if (el('options').hidden) closeMenu()
     el('threads').hidden = !ready || !history

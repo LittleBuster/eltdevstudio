@@ -136,12 +136,60 @@ app.once('browser-window-created', (_, win) => {
       const second = await sendKey('A')
       assert.ok(!first.equals(second), 'The guest changed the displayed key')
       await capture('key')
+      await click('#work-layout')
+      await until("document.getElementById('activity-panel').offsetHeight>=96")
+      const drawerHeight = () => js("document.getElementById('activity-panel').offsetHeight")
+      const autoHeight = await drawerHeight()
+      assert.ok(
+        await js(
+          "Math.abs(document.getElementById('surfaces').offsetHeight - document.getElementById('workspace').clientWidth*9/16)<=1",
+        ),
+        'Both letterbox bands converted to useful space',
+      )
+      assert.ok(
+        await js(
+          "document.querySelector('aside').offsetHeight === document.querySelector('#workspace').offsetHeight",
+        ),
+      )
+      await capture('work-layout')
+      const { x, y } = await js(
+        "(()=>{const r=document.getElementById('activity-resizer').getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()",
+      )
+      for (const [type, dy] of [
+        ['mouseDown', 0],
+        ['mouseMove', -40],
+        ['mouseUp', -40],
+      ]) {
+        wc.sendInputEvent({
+          type,
+          x,
+          y: y + dy,
+          button: 'left',
+          clickCount: 1,
+          modifiers: type === 'mouseMove' ? ['leftbuttondown'] : [],
+        })
+        await wait(60)
+      }
+      const manualHeight = await drawerHeight()
+      assert.equal(manualHeight, autoHeight + 40)
+      await click('#activity-close')
+      assert.equal(await drawerHeight(), 0)
+      await click('#activity-toggle')
+      assert.equal(await drawerHeight(), manualHeight)
       await click('#mcp')
+      assert.ok(
+        await js(
+          "!document.querySelector('.activity-log').offsetWidth && document.getElementById('activity-graph').clientWidth>0",
+        ),
+        'Do not show two MCP journals',
+      )
       await click('#mcp-index')
+      assert.ok(await js("!!document.querySelector('.activity-log').offsetWidth"))
       await click('#codex')
       await until("document.getElementById('codex-dock').getBoundingClientRect().width>0")
       await click('#codex-dock')
       await until("document.body.classList.contains('codex-main')")
+      assert.equal(await drawerHeight(), 0)
       assert.ok(await js("!!document.querySelector('#codex-main #codex-panel')"))
       assert.ok(await js("document.querySelector('aside #mcp-index-page').getBoundingClientRect().width>0"))
       await click('#mcp-log')
@@ -149,9 +197,11 @@ app.once('browser-window-created', (_, win) => {
       await press('X')
       await click('#codex-dock')
       await until("!!document.querySelector('aside #codex-panel')")
+      assert.equal(await drawerHeight(), manualHeight)
       await click('#codex-dock')
       await until("document.querySelector('aside #mcp-log-page').getBoundingClientRect().width>0")
       await click('#codex')
+      await click('#activity-close')
       await click('#hide')
       await wait(1200)
       assert.ok(second.equals(await keyRegion()), 'Typing in the main chat must not change the guest')

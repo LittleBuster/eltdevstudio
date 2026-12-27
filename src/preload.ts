@@ -40,7 +40,7 @@ const api: Client = {
     ipc.on('action', (_, action) => cb(action))
   },
   onFullscreen: (cb) => {
-    ipc.on('fullscreen', (_, on) => cb(on))
+    ipc.on('fullscreen', (_, on, restored) => cb(on, restored))
   },
   onTransfer: (cb) => {
     ipc.on('transfer', (_, id, rx, tx) => cb(id, rx, tx))
