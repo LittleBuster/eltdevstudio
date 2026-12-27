@@ -88,16 +88,6 @@
       <section id="activity-panel" aria-label="Журнал MCP и трафик буфера" hidden>
         <div id="activity-resizer" role="separator" aria-orientation="horizontal" aria-label="Высота нижней панели"
           aria-controls="activity-panel" tabindex="0" title="Потяните вверх или вниз. Двойной щелчок вернёт автоматическую высоту."></div>
-        <div class="activity-log">
-          <div class="activity-row">
-            <i data-lucide="list-checks"></i><h3>Журнал MCP</h3>
-            <span id="activity-count"></span><span id="activity-target"></span>
-          </div>
-          <div id="activity-list" hidden>
-            <table aria-label="Операции MCP, последние сверху"><tbody id="activity-rows"></tbody></table>
-          </div>
-          <div id="activity-empty">Операций пока нет</div>
-        </div>
         <div class="activity-traffic">
           <div class="activity-row">
             <h3>Буфер</h3>
@@ -109,17 +99,27 @@
           </svg>
         </div>
         <div class="activity-metrics">
-          <div class="activity-row">
-            <span class="space"></span>
-            <button id="activity-auto" title="Подобрать высоту под свободное место в режиме «Вписать»" aria-pressed="true">Авто</button>
-            <button id="activity-close" title="Скрыть нижнюю панель"><i data-lucide="x"></i></button>
-          </div>
+          <div class="activity-row"><h3>Сеанс</h3></div>
           <div class="activity-values">
             <span>FPS <b id="activity-fps">—</b></span>
             <span>RTT <b id="activity-rtt">—</b></span>
             <span class="activity-extra" title="Загрузка процессора клиентом SPICE на Mac">CPU <b id="activity-cpu">—</b></span>
             <span class="activity-extra" title="Память клиента SPICE на Mac">ОЗУ <b id="activity-memory">—</b></span>
           </div>
+        </div>
+        <div class="activity-log">
+          <div class="activity-row">
+            <i data-lucide="list-checks"></i><h3>Журнал MCP</h3>
+            <span id="activity-count"></span><span id="activity-target"></span>
+          </div>
+          <div id="activity-list" hidden>
+            <table aria-label="Операции MCP, последние сверху"><tbody id="activity-rows"></tbody></table>
+          </div>
+          <div id="activity-empty">Операций пока нет</div>
+        </div>
+        <div class="activity-row activity-controls">
+          <button id="activity-auto" title="Подобрать высоту под свободное место в режиме «Вписать»" aria-pressed="true">Авто</button>
+          <button id="activity-close" title="Скрыть нижнюю панель"><i data-lucide="x"></i></button>
         </div>
       </section>
       <div id="codex-main" hidden>

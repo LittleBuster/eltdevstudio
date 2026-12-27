@@ -44,6 +44,22 @@ app.once('browser-window-created', (_, win) => {
   const click = (id) => js('document.getElementById(' + JSON.stringify(id) + ').click()')
   const painted = () => js('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))')
   const width = () => js("document.querySelector('aside').offsetWidth")
+  async function checkActivityLayout() {
+    const layout = await js(`(() => {
+      const box = selector => document.querySelector(selector).getBoundingClientRect()
+      return {
+        left: box('.activity-traffic').left - box('#activity-panel').left,
+        graph: box('#activity-graph').width,
+        journal: box('.activity-log').width,
+        gap: box('aside').left - box('.activity-log').right,
+        clearance: box('#activity-auto').left - box('.activity-log h3').right,
+      }
+    })()`)
+    assert.ok(layout.graph > 0 && layout.journal > 0)
+    assert.ok(Math.abs(layout.left) < 1, 'Traffic starts at the left edge')
+    assert.ok(Math.abs(layout.gap) < 1, 'The MCP log touches the Codex sidebar')
+    assert.ok(layout.clearance > 0, 'Panel controls do not cover the log title')
+  }
   async function key(keyCode) {
     wc.sendInputEvent({ type: 'keyDown', keyCode })
     wc.sendInputEvent({ type: 'keyUp', keyCode })
@@ -145,6 +161,14 @@ app.once('browser-window-created', (_, win) => {
         assert.ok(await js("document.getElementById('activity-panel').hidden"))
         await click('work-layout')
         assert.equal(await js("document.getElementById('activity-panel').offsetHeight"), height)
+        await checkActivityLayout()
+        win.setContentSize(920, 600)
+        await painted()
+        await drag(-100)
+        await checkActivityLayout()
+        await drag(100)
+        win.setContentSize(1320, 840)
+        await painted()
         await click('mcp')
         await click('mcp-log')
         assert.equal(await js("document.querySelector('.activity-log').offsetHeight"), 0)
@@ -153,7 +177,7 @@ app.once('browser-window-created', (_, win) => {
         assert.ok(await js("document.getElementById('activity-panel').hidden"))
         assert.ok(await js("!!document.querySelector('aside #mcp-log-page').offsetWidth"))
         await click('codex-dock')
-        assert.ok(await js("!!document.querySelector('.activity-log').offsetHeight"))
+        await checkActivityLayout()
         console.log('Panel resizing and layout restoration passed')
       }
       app.quit()

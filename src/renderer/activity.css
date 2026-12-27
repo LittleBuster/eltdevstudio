@@ -4,8 +4,7 @@
 #work-layout svg { width: 16px; height: 16px; color: var(--mint) }
 #activity-panel {
   position: absolute; inset: auto 0 0; height: var(--activity-height); z-index: 2;
-  display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 130px;
-  grid-template-rows: minmax(0, 1fr); container: activity / inline-size;
+  display: flex; container: activity / inline-size;
   background: linear-gradient(110deg, #101b23, #101820);
   border-top: 1px solid #3c4650; font-size: 12px; font-variant-numeric: tabular-nums;
 }
@@ -23,11 +22,15 @@
 #activity-resizer:is(:hover, :focus-visible, .dragging)::after { background: var(--mint) }
 #activity-resizer:focus-visible { outline: none }
 body:has(#activity-resizer.dragging) * { cursor: row-resize !important; user-select: none !important }
-#activity-panel > div:not(#activity-resizer) {
+#activity-panel > :is(.activity-traffic, .activity-metrics, .activity-log) {
   display: flex; flex-direction: column; min-width: 0; min-height: 0;
   padding: 0 15px 10px; overflow: hidden;
 }
-#activity-panel > .activity-traffic, #activity-panel > .activity-metrics { border-left: 1px solid var(--line) }
+.activity-traffic { flex: 1 }
+.activity-metrics { flex: 0 0 130px; border-left: 1px solid var(--line) }
+.activity-log { flex: 1.4; border-left: 1px solid var(--line) }
+.activity-log .activity-row { margin-right: 84px }
+.activity-controls { position: absolute; top: 0; right: 10px }
 .activity-row, .activity-row > span { display: flex; align-items: center; gap: 8px; white-space: nowrap }
 .activity-row { height: 36px; flex: none }
 .activity-row > svg, .activity-row span svg, #activity-close svg { height: 15px; width: 15px; flex: none }
@@ -47,13 +50,11 @@ body:has(#activity-resizer.dragging) * { cursor: row-resize !important; user-sel
 #activity-list [data-status=running] td:nth-child(3), .activity-tx { color: #6fd8ff }
 #activity-list [data-status=error] td:nth-child(3) { color: var(--alert) }
 .activity-traffic h3 { margin-right: auto }
-.activity-traffic { grid-column: 2; grid-row: 1 }
 /* The full journal in the sidebar takes precedence over its compact copy. */
 main:has(aside:not([hidden]) #mcp-panel:not([hidden]) #mcp-log-page:not([hidden])) #activity-panel {
-  grid-template-columns: 0 minmax(0, 1fr) 130px;
-}
-main:has(aside:not([hidden]) #mcp-panel:not([hidden]) #mcp-log-page:not([hidden])) #activity-panel > .activity-log {
-  display: none;
+  .activity-log { display: none }
+  .activity-metrics h3 { display: none }
+  .activity-traffic .activity-row { margin-right: var(--traffic-controls, 0) }
 }
 body:has(#activity-panel[data-wide]:not([hidden])) :is(#brief-fps,#brief-rtt) { display:none }
 #activity-panel:not([data-tall]) .activity-extra { display: none }
@@ -72,21 +73,19 @@ body:has(#activity-panel[data-wide]:not([hidden])) :is(#brief-fps,#brief-rtt) { 
 .activity-values span { display:flex; align-items: baseline; justify-content: space-between }
 .activity-values b { font-size: 13px; font-weight: 540; color: var(--text) }
 @container activity (width < 790px) {
-  #activity-panel > div:not(#activity-resizer) { padding-inline: 10px }
+  #activity-panel > :is(.activity-traffic, .activity-metrics, .activity-log) { padding-inline: 10px }
   .activity-traffic h3 { display: none }
   .activity-traffic .activity-row { justify-content: space-between; gap: 3px }
   #activity-list td:nth-child(2) { padding-inline: 6px }
   #activity-target { font-size: 11px }
 }
 @container activity (width < 650px) {
-  .activity-log { grid-column: 1 / 2 }
-  .activity-traffic { grid-column: 2 / 4; grid-row: 1 }
-  #activity-panel > .activity-metrics { position: absolute; top: 0; right: 0; padding: 0 8px; border: 0 }
-  .activity-metrics .activity-values, #activity-count, #activity-list td:first-child { display: none }
-  #activity-panel .activity-traffic .activity-row { margin-right: 64px; gap: 4px; justify-content: start; flex-wrap: wrap; align-content: center }
+  #activity-panel > .activity-metrics, #activity-count, #activity-list td:first-child { display: none }
+  .activity-log .activity-row { margin-right: 72px }
+  .activity-traffic .activity-row { --traffic-controls: 72px; flex-wrap: wrap; align-content: center }
   #activity-panel .activity-traffic span { font-size: 11px; gap: 1px }
   .activity-traffic .activity-row svg { width: 12px }
-  #activity-panel .activity-metrics .activity-row { gap: 2px }
+  .activity-controls { gap: 2px; right: 8px }
   #activity-panel #activity-auto { font-size: 11px; padding: 0 4px }
 }
 @media (max-width: 1050px) {
