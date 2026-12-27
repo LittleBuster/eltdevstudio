@@ -741,7 +741,7 @@ test('the chat guard allows reads and requires explicit, matching approval for e
   const changes = groups
     .filter((g) => ['mcpAutoEdit', 'mcpAutoGitWrite'].includes(g.id))
     .flatMap((g) => g.tools)
-  for (const name of [...changes, 'start_edit_session', 'open_project', 'close_project']) {
+  for (const name of [...changes, 'open_project', 'close_project']) {
     const denied = assert.rejects(f.invoke(name))
     const { approval: next } = await f.request('state')
     assert.equal(next?.title, name)
@@ -750,6 +750,73 @@ test('the chat guard allows reads and requires explicit, matching approval for e
     await denied
   }
   assert.equal(f.operations.length, 7)
+})
+
+test('a chat can negotiate MCP without a second prompt and shows the guest comparison code', async (t) => {
+  const f = fixture(t)
+  let calls = 0
+  const reply = 'Код сверки 00123456. Сравни его с Ubuntu.'
+  const peer = f.chat.guard({
+    async call(name, args) {
+      assert.equal(name, 'start_edit_session')
+      assert.deepEqual(args, {})
+      calls++
+      return reply
+    },
+    close() {},
+  })
+  await f.request('start')
+  await assert.rejects(f.invoke('start_edit_session'), /Выберите/)
+  await f.request('send', { text: 'Подключись к МЦП' })
+  for (const invalid of [{ path: '/unexpected' }, [], null])
+    await assert.rejects(f.invoke('start_edit_session', invalid))
+  await assert.rejects(f.invoke('start_edit_session', {}, AbortSignal.abort()))
+  assert.deepEqual(f.operations, [])
+  const result = await peer.call('start_edit_session', {}, AbortSignal.timeout(1000), () => {})
+  assert.equal(result, reply)
+  assert.equal(calls, 1)
+  assert.ok(!f.events.some((event) => event.state?.approval))
+  assert.equal(f.events.at(-1).state.pairingCode, '00123456')
+  assert.equal((await f.request('state')).vmUse, undefined)
+  const denied = assert.rejects(f.invoke('apply_patch', { path: 'example.c' }))
+  const { approval } = await f.request('state')
+  assert.equal(approval.title, 'apply_patch')
+  await f.request('approval', { id: approval.id, allow: false })
+  await denied
+  f.chat.targetChanged(false)
+  assert.equal((await f.request('state')).pairingCode, undefined)
+})
+
+test('MCP pairing cannot continue after cancellation or publish a stale code in a later turn', async (t) => {
+  for (const reason of ['abort', 'stop', 'target', 'complete', 'close']) {
+    const f = fixture(t)
+    await f.ask()
+    const caller = new AbortController()
+    const reply = Promise.withResolvers()
+    let pending
+    const peer = f.chat.guard({
+      call(_name, _args, signal) {
+        pending = signal
+        return reply.promise
+      },
+      close() {},
+    })
+    const result = peer.call('start_edit_session', {}, caller.signal, () => {})
+    assert.equal(pending.aborted, false)
+    await assert.rejects(f.invoke('start_edit_session'))
+    if (reason === 'abort') caller.abort()
+    if (reason === 'stop') await f.request('stop')
+    if (reason === 'target') f.setVm(undefined)
+    if (reason === 'complete') {
+      f.turn('turn/completed', { turn: { id: 'turn', status: 'completed' } })
+      await f.request('send', { text: 'Next message' })
+    }
+    if (reason === 'close') f.chat.close()
+    assert.equal(pending.aborted, true, reason)
+    reply.resolve('Код сверки 11111111. Stale')
+    await assert.rejects(result, /изменилось/, reason)
+    assert.ok(!f.events.some((event) => event.state?.pairingCode), reason)
+  }
 })
 
 test('pairing is scoped to the current invitation and never opens a model turn or authorizes another tool', async (t) => {

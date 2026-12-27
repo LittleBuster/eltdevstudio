@@ -306,7 +306,7 @@ const shutdown = listen(
         }
         assert.equal(name, 'start_edit_session')
         calls++
-        if (calls === 1) return 'guest-smoke'
+        if (calls === 1) return 'Код сверки 00005120. guest-smoke'
         pairingPeer = peer
         return 'Код сверки 01234567. Test'
       },
@@ -336,10 +336,7 @@ async function send(text, attachments = {}) {
   const until = Date.now() + 25000
   while (Date.now() < until) {
     const state = await chat.request({ action: 'state' })
-    if (state.approval) {
-      assert.equal(calls, 0)
-      await chat.request({ action: 'approval', id: state.approval.id, allow: true })
-    }
+    assert.equal(state.approval, undefined, 'Unexpected approval prompt in the embedded chat')
     if (!state.running) break
     await wait(40)
   }
@@ -381,11 +378,12 @@ try {
   assert.ok(ultra, 'Expected a model with image and ultra support in the packaged model catalog')
   await chat.request({ action: 'model', id: ultra.id })
   assert.equal((await chat.request({ action: 'effort', id: 'ultra' })).effort, 'ultra')
-  const state = await send('Проверка', { image: { url: imageUrl, sessionId: target.id } })
+  const state = await send('Подключись к MCP', { image: { url: imageUrl, sessionId: target.id } })
   assert.equal(state.items.filter((i) => i.role === 'user').length, 1)
   assert.ok(sawImage, 'Responses did not receive the PNG attachment')
   assert.equal(state.items.find((i) => i.role === 'user')?.image, true)
   assert.equal(calls, 1)
+  assert.equal(state.pairingCode, '00005120')
   assert.ok(JSON.stringify(results.get(1))?.includes('guest-smoke'))
   // Ultra is a CLI preset. Codex uses a model-specific wire effort plus
   // delegated work. Check its tools here and its own saved preset on resume.
@@ -405,7 +403,7 @@ try {
   assert.equal(resumed.effort, 'ultra')
   const user = resumed.items.find((i) => i.role === 'user')
   assert.equal(user?.image, true)
-  assert.equal(user?.text, 'Проверка')
+  assert.equal(user?.text, 'Подключись к MCP')
   assert.ok(!JSON.stringify(resumed).includes('data:image/'))
   assert.equal(resumed.items.at(-1)?.text, 'Привет, SpiceBridge512!')
   assert.equal(screens, 0)
@@ -483,7 +481,7 @@ try {
     console.log('Code-mode test skipped: selected model does not advertise functions.exec')
   }
   console.log(
-    'Packaged Codex + MCP, VM Use, capture, log search, PDF, approval, stream and project resume OK',
+    'Packaged Codex + MCP pairing, VM Use, capture, log search, PDF, stream and project resume OK',
   )
 } finally {
   chat.close()
