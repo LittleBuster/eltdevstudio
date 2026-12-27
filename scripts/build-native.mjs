@@ -24,6 +24,11 @@ buildPdfReader()
 execFileSync('bash', ['scripts/build-spice.sh'], { stdio: 'inherit' })
 const spice = 'build/libspice-client-glib-2.0.8.dylib'
 mkdirSync('build', { recursive: true })
+execFileSync(process.env.CXX || 'clang++', [
+  '-std=c++17', '-arch', 'arm64', '-O3', '-DNAPI_VERSION=8', '-Wall', '-Wextra',
+  '-fvisibility=hidden', '-bundle', '-undefined', 'dynamic_lookup', '-I' + nodeHeaders,
+  ...uvHeaders, 'native/tftp-listener.cc', '-o', 'build/tftp-listener.node',
+], { stdio: 'inherit' })
 execFileSync(
   process.env.CXX || 'clang++',
   [

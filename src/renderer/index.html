@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="./projects.css">
   <link rel="stylesheet" href="./activity.css">
   <link rel="stylesheet" href="./ovirt.css">
+  <link rel="stylesheet" href="./tftp.css">
   <script defer src="./ui.js"></script>
 </head>
 <body>
@@ -20,6 +21,9 @@
     </button>
     <button id="codex" title="Чат Codex (⇧⌘J)" aria-controls="codex-panel">
       <i data-lucide="square-terminal"></i>Codex<span id="codex-indicator" hidden></span>
+    </button>
+    <button id="tftp" title="Сервер TFTP (⇧⌘T)" aria-pressed="false" aria-controls="tftp-page">
+      <i data-lucide="hard-drive-upload"></i>TFTP<span id="tftp-indicator" hidden></span>
     </button>
     <div id="tabs" role="group" aria-label="Вкладки виртуальных машин"></div>
     <div class="space"></div>
@@ -621,6 +625,72 @@
     </aside>
   </main>
 
+  <section id="tftp-page" aria-label="Сервер TFTP" hidden>
+    <div class="tf-head">
+      <h2>Сервер TFTP</h2>
+      <span id="tftp-status" role="status">Остановлен</span>
+      <div class="space"></div>
+      <div class="tf-endpoint">
+        <span id="tftp-ip-label">IP Mac</span>
+        <div class="dropdown">
+          <button id="tftp-address" role="combobox" aria-labelledby="tftp-ip-label" aria-expanded="false" aria-controls="tftp-address-menu">
+            <span>Выберите адрес</span><i data-lucide="chevron-down"></i>
+          </button>
+          <div class="menu" id="tftp-address-menu" role="listbox" aria-label="Сетевой интерфейс Mac" hidden></div>
+        </div>
+        <div id="tftp-copy"></div>
+      </div>
+      <label class="tf-port">UDP-порт<input id="tftp-port" type="number" value="69" min="1" max="65535" required></label>
+      <button id="tftp-toggle" class="primary" disabled><i data-lucide="play"></i><span>Запустить</span></button>
+      <button id="tftp-back" title="Вернуться к рабочему месту"><i data-lucide="x"></i></button>
+    </div>
+    <div class="tf-share">
+      <i data-lucide="folder-open"></i>
+      <button id="tftp-path" title="Показать в Finder" disabled>Папка не выбрана</button>
+      <button id="tftp-choose" class="secondary">Выбрать папку</button>
+      <label class="tf-write"><input id="tftp-write" type="checkbox" role="switch">Принимать файлы на Mac</label>
+    </div>
+    <div class="tf-info"><i data-lucide="lock-open"></i><span id="tftp-access"></span></div>
+    <div id="tftp-error" role="alert" hidden></div>
+    <div class="tf-panels">
+      <section class="tf-files">
+        <div class="tf-heading">
+          <h3>Файлы в папке</h3><span id="tftp-count"></span>
+          <div class="space"></div>
+          <label class="tf-search"><i data-lucide="search"></i><input id="tftp-filter" type="search" placeholder="Поиск файлов" aria-label="Поиск файлов"></label>
+          <button id="tftp-refresh" title="Обновить список файлов и адресов"><i data-lucide="refresh-cw"></i></button>
+        </div>
+        <div class="tf-scroll" id="tftp-list" hidden>
+          <table aria-label="Доступные файлы TFTP"><thead><tr><th>Название</th><th>Размер</th><th>Изменён</th><th></th></tr></thead>
+            <tbody id="tftp-files"></tbody>
+          </table>
+        </div>
+        <div class="tf-empty" id="tftp-files-empty">
+          <i data-lucide="folder-open"></i><strong></strong><p></p>
+        </div>
+      </section>
+      <section class="tf-operations">
+        <div class="tf-heading">
+          <h3>Текущие передачи</h3><span id="tftp-active-count"></span><div class="space"></div>
+          <span id="tftp-speed"></span>
+        </div>
+        <div class="tf-scroll" id="tftp-active"></div>
+        <div class="tf-empty" id="tftp-idle">
+          <i data-lucide="arrow-right-left"></i><strong>Нет активных передач</strong><p></p>
+        </div>
+        <div class="tf-heading tf-history-head">
+          <h3>Журнал операций</h3><span id="tftp-history-count"></span><div class="space"></div>
+          <button id="tftp-clear" title="Очистить журнал завершённых операций"><i data-lucide="trash-2"></i></button>
+        </div>
+        <div class="tf-scroll" id="tftp-log" hidden>
+          <table aria-label="Недавние передачи TFTP"><thead><tr><th>Время</th><th>Файл</th><th>IP клиента</th><th>Объём</th><th>Статус</th></tr></thead>
+            <tbody id="tftp-history"></tbody>
+          </table>
+        </div>
+        <div class="tf-empty" id="tftp-log-empty"><i data-lucide="list-checks"></i><p>Здесь появятся последние 100 операций</p></div>
+      </section>
+    </div>
+  </section>
   <footer>
     <span class="dot" id="spice-led"></span>SPICE
     <span class="divider"></span>

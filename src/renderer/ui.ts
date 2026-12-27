@@ -11,6 +11,7 @@ import {
   FileUp,
   FolderOpen,
   Grid2x2,
+  HardDriveUpload,
   Keyboard,
   Laptop,
   LogIn,
@@ -25,6 +26,7 @@ import {
   MoveHorizontal,
   PanelBottom,
   PanelsRightBottom,
+  Play,
   ArrowUp,
   ArrowDown,
   ListChecks,
@@ -51,6 +53,7 @@ import { createActivityPanel } from './activity'
 import { createBufferPanel, bufferIcons } from './buffer'
 import { createCodexPanel, codexIcons } from './codex'
 import { createConnections } from './ovirt'
+import { createTftpPage } from './tftp'
 import type { FileTransfer } from '../shared'
 
 const el = (id: string) => document.getElementById(id)!
@@ -76,6 +79,7 @@ const tabs: Tab[] = []
 let active: Tab | undefined
 let panel: Panel | undefined
 let codexMain = false
+let tftpOpen = false
 let vmOnly = false
 let previousPanel: Exclude<Panel, 'codex'> = 'mcp'
 let previousDefaults = false
@@ -128,6 +132,7 @@ createIcons({
     FileUp,
     FolderOpen,
     Grid2x2,
+    HardDriveUpload,
     Keyboard,
     Laptop,
     LogIn,
@@ -140,6 +145,7 @@ createIcons({
     MoveHorizontal,
     PanelBottom,
     PanelsRightBottom,
+    Play,
     ArrowUp,
     ArrowDown,
     ListChecks,
@@ -217,6 +223,27 @@ const buffer = createBufferPanel({
   },
 })
 
+const tftp = createTftpPage(bytes, closeMenus)
+function showTftp(on: boolean) {
+  if (tftpOpen === on) return
+  closeMenus()
+  tftpOpen = on
+  if (on && document.pointerLockElement) document.exitPointerLock()
+  document.body.classList.toggle('tftp-open', on)
+  document.querySelector<HTMLElement>('body > nav')!.inert = on
+  document.querySelector('main')!.inert = on
+  pressed('tftp', on)
+  pressed('codex', !on && (codexMain || panel === 'codex'))
+  tftp.show(on)
+  codex.show(!on && (codexMain || panel === 'codex'))
+  active?.viewer.setVisible(!on && !codexMain)
+  if (on) button('tftp').focus()
+  else if (codexMain || panel === 'codex') codex.focus()
+  else if (active) active.viewer.focus()
+  else button('choose').focus()
+}
+button('tftp').onclick = () => showTftp(!tftpOpen)
+button('tftp-back').onclick = () => showTftp(false)
 function showPanel(next?: Panel, newConnections = false, remember = true) {
   closeMenus()
   if (next || codexMain) vmOnly = false
@@ -246,7 +273,7 @@ function showPanel(next?: Panel, newConnections = false, remember = true) {
     }
   }
   el('codex-tools').hidden = !codexMain && panel !== 'codex'
-  codex.show(codexMain || panel === 'codex')
+  codex.show(!tftpOpen && (codexMain || panel === 'codex'))
   render()
 }
 // Keep one live conversation, including the draft, history filter and pending approvals.
@@ -290,6 +317,7 @@ function returnToViewer() {
 }
 button('codex-back-to-vm').onclick = returnToViewer
 function workspacePreset(layout: 'work' | 'vm' | 'codex') {
+  showTftp(false)
   pendingClipboardPanel = false
   vmOnly = layout === 'vm'
   const mainChat = layout === 'codex'
@@ -315,6 +343,10 @@ button('work-layout').onclick = () => workspacePreset('work')
 button('vm-layout').onclick = () => workspacePreset('vm')
 button('codex-layout').onclick = () => workspacePreset('codex')
 function togglePanel(next: Panel) {
+  if (tftpOpen) {
+    showTftp(false)
+    if (next === panel || (next === 'codex' && codexMain)) return
+  }
   if (next === 'codex' && codexMain) return returnToViewer()
   if (next === 'clipboard' || next === 'mcp' || next === 'codex') pendingClipboardPanel = false
   showPanel(next === panel ? undefined : next)
@@ -340,6 +372,7 @@ field('initial-panel').onchange = () => {
 }
 
 function closeMenus() {
+  tftp.closeMenu()
   codex.closeMenu()
   presetList.close()
   filterList.close()
@@ -383,6 +416,7 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('blur', closeMenus)
 
 function activate(tab?: Tab, keepChat = false) {
+  if (!keepChat) showTftp(false)
   if (active && active !== tab) {
     active.viewer.activate(false)
     active.surface.hidden = true
@@ -401,8 +435,8 @@ function activate(tab?: Tab, keepChat = false) {
     tab.surface.hidden = false
     tab.tab.classList.add('active')
     tab.tab.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-    tab.viewer.activate(true, !codexMain)
-    if (!codexMain && !document.activeElement?.closest('#codex-panel')) tab.viewer.focus()
+    tab.viewer.activate(true, !codexMain && !tftpOpen)
+    if (!tftpOpen && !codexMain && !document.activeElement?.closest('#codex-panel')) tab.viewer.focus()
     render()
   } else if (codexMain) {
     if (panel === 'stats') showPanel('mcp')
@@ -928,7 +962,7 @@ bridge.onFullscreen((on, restored) => {
   if (on) {
     restorePanel = panel
     restoreDefaults = editDefaults
-    if (!restored && !codexMain && panel !== 'codex') showPanel(undefined, false, false)
+    if (!restored && !tftpOpen && !codexMain && panel !== 'codex') showPanel(undefined, false, false)
     title('fullscreen', 'Выйти из полноэкранного режима (⌃⌘F)')
     button('fullscreen').replaceChildren(icon(Minimize), 'Выйти')
     notify('Выход из полноэкранного режима — Esc или ⌃⌘F. Панель управления у верхнего края.', 4200)
@@ -939,7 +973,7 @@ bridge.onFullscreen((on, restored) => {
     if (!codexMain && panel !== 'codex' && restorePanel !== 'codex')
       showPanel(active || restorePanel !== 'stats' ? restorePanel : undefined, restoreDefaults)
   }
-  if (!codexMain && panel !== 'codex') active?.viewer.focus()
+  if (!tftpOpen && !codexMain && panel !== 'codex') active?.viewer.focus()
 })
 button('fullscreen').onclick = () => bridge.fullscreen()
 window.addEventListener('dragover', (e) => {
@@ -973,7 +1007,12 @@ bridge.onAction((action) => {
     if (action === 'close') modal.close()
     return
   }
+  if (tftpOpen && ['close', 'next', 'prev'].includes(action)) return showTftp(false)
+  if (tftpOpen && (action.startsWith('zoom-') || action === 'screenshot')) return
   switch (action) {
+    case 'tftp':
+      showTftp(!tftpOpen)
+      break
     case 'connections':
       showConnections()
       break

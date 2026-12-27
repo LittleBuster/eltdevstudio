@@ -76,6 +76,9 @@ try {
   copyFileSync('node_modules/marked/LICENSE', join(notices, 'marked.txt'))
   const codex = await bundleCodex(resources, notices)
   const minimum = bundleSpice(join(payload, 'build'), notices)
+  const tftpListener = join(payload, 'build', 'tftp-listener.node')
+  copyFileSync('build/tftp-listener.node', tftpListener)
+  run('codesign', '--force', '--sign', '-', tftpListener)
   const pdfReader = join(payload, 'build', 'pdf-reader')
   copyFileSync('build/pdf-reader', pdfReader)
   run('codesign', '--force', '--sign', '-', pdfReader)
@@ -102,6 +105,7 @@ try {
   run('codesign', '--force', '--sign', '-', installer)
   brand(app, 'Electron', name, id, {
     LSMinimumSystemVersion: minimum,
+    NSLocalNetworkUsageDescription: 'Обмен файлами прошивок с устройствами локальной сети через TFTP и подключение к виртуальным машинам.',
     NSPasteboardUsageDescription: 'Обмен текстом с виртуальной машиной при включённой синхронизации.',
     CFBundleDocumentTypes: [
       {

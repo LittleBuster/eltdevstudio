@@ -54,6 +54,7 @@ jobs:
       - run: npm run test:panel
       - run: npm run test:ovirt
       - run: npm run test:projects
+      - run: npm run test:tftp
       - name: Verify the packaged client on Apple Silicon
         timeout-minutes: 3
         run: |

@@ -1,6 +1,10 @@
 import { contextBridge, ipcRenderer as ipc, webUtils } from 'electron'
 import type { Client } from './shared'
 const api: Client = {
+  tftp: (command) => ipc.invoke('tftp', command),
+  onTftp: (cb) => {
+    ipc.on('tftp-state', (_, state) => cb(state))
+  },
   ovirt: (request) => ipc.invoke('ovirt', request),
   onSessionPolicy: (cb) => {
     ipc.on('session-policy', (_, id, allowed) => cb(id, allowed))

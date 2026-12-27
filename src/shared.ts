@@ -3,6 +3,7 @@ import type { Session } from './vv'
 import type { ChatRequest, ChatState, ChatEvent, ChatFile, AppUpdate } from './codex-api'
 import type { VmInput } from './vm-input'
 import type { OvirtRequest, OvirtState } from './ovirt-api'
+import type { TftpCommand, TftpState, TftpUpdate } from './tftp-api'
 export type ScreenRequest = { id: string; sessionId: string; cancel?: boolean; automatic?: boolean }
 export type FileProgress = {
   id: string
@@ -21,6 +22,7 @@ export type VmInputRequest = { id: string; sessionId: string } & (
 )
 export type Action =
   | 'connections'
+  | 'tftp'
   | 'codex'
   | 'mcp'
   | 'clipboard'
@@ -33,6 +35,8 @@ export type Action =
   | 'zoom-out'
   | 'zoom-fit'
 export interface Client {
+  tftp(command: TftpCommand): Promise<TftpState>
+  onTftp(cb: (state: TftpUpdate) => void): void
   ovirt(request: OvirtRequest): Promise<OvirtState>
   onSessionPolicy(cb: (id: string, allowed: boolean) => void): void
   codex(request: ChatRequest): Promise<ChatState>

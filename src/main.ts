@@ -16,6 +16,8 @@ import {
 import type { UtilityProcess, MenuItemConstructorOptions } from 'electron'
 import { createHost } from './buffer/host.ts'
 import { createFileTransfers } from './file-transfer.ts'
+import { createTftp } from './tftp/service.ts'
+import type { TftpState } from './tftp-api.ts'
 import { createChat } from './codex/chat.ts'
 import { createScreenRequests, createVmInputRequests } from './codex/screen.ts'
 import { preferences } from './codex/preferences.ts'
@@ -85,6 +87,7 @@ const fileTransfers = createFileTransfers({
   problem: (message) => emit('problem', message),
 })
 let ovirt: OvirtManager | undefined
+let tftp: ReturnType<typeof createTftp> | undefined
 let bufferHost: ReturnType<typeof createHost> | undefined
 let chat: ReturnType<typeof createChat> | undefined
 let appUpdater: ReturnType<typeof createAppUpdater> | undefined
@@ -256,6 +259,8 @@ function stop(tab: Entry) {
   }, 1200).unref()
 }
 function clear() {
+  tftp?.close()
+  tftp = undefined
   ovirt?.close()
   ovirt = undefined
   for (const entry of tabs.values()) stop(entry)
@@ -560,6 +565,7 @@ function menu() {
           { type: 'separator' },
           item('Buffer512 и MCP', 'Cmd+Shift+M', 'mcp'),
           item('Чат Codex', 'Cmd+Shift+J', 'codex'),
+          item('Сервер TFTP', 'Cmd+Shift+T', 'tftp'),
           item('Буфер обмена', 'Cmd+Shift+C', 'clipboard'),
           { label: 'Полноэкранный режим', accelerator: 'Ctrl+Cmd+F', click: toggle },
         ],
@@ -645,6 +651,12 @@ on('ready', () => {
   // A restored macOS Space may have entered full screen before the
   // renderer subscribed, or the renderer may have been reloaded.
   if (fullscreen) emit('fullscreen', true, true)
+  if (!smoke) {
+    const service = (tftp ??= tftpService())
+    void service.request({ action: 'state' }).then((state) => {
+      if (tftp === service) emit('tftp-state', state)
+    })
+  }
   void enqueue([]).then(() => {
     if (!smoke && first && ready) void restoreConnections()
   })
@@ -685,6 +697,42 @@ on('clipboard', (id: string, value: boolean) => {
   }
 })
 on('fullscreen', toggle)
+function tftpService() {
+  let lastFiles: TftpState['files'] | undefined
+  return createTftp({
+    settings: join(app.getPath('userData'), 'tftp.json'),
+    listen69: (...args) => require(join(__dirname, '../build/tftp-listener.node')).listen(...args),
+    async choose() {
+      if (!win || picking) return
+      picking = true
+      try {
+        const result = await dialog.showOpenDialog(win, {
+          title: 'Папка сервера TFTP',
+          message: 'Выберите отдельную папку для прошивок. Её файлы будут доступны без пароля.',
+          buttonLabel: 'Выбрать папку',
+          properties: ['openDirectory', 'createDirectory', 'noResolveAliases'],
+        })
+        if (!result.canceled) return result.filePaths[0]
+      } finally {
+        picking = false
+      }
+    },
+    async reveal(folder) {
+      if (extname(folder).toLowerCase() === '.app') return shell.showItemInFolder(folder)
+      if (await shell.openPath(folder)) throw Error('Не удалось открыть Finder.')
+    },
+    emit({ files, ...update }) {
+      emit('tftp-state', lastFiles === files ? update : { ...update, files })
+      lastFiles = files
+    },
+  })
+}
+ipcMain.handle('tftp', (event, cmd) => {
+  if (!win || event.sender !== win.webContents || event.senderFrame !== event.sender.mainFrame ||
+    !cmd || typeof cmd.action !== 'string')
+    throw Error('Недоступный запрос TFTP.')
+  return (tftp ??= tftpService()).request(cmd)
+})
 ipcMain.handle('ovirt', async (event, request) => {
   if (!win || !ready || event.sender !== win.webContents || event.senderFrame !== event.sender.mainFrame)
     throw Error('Недоступный запрос oVirt.')

@@ -1,0 +1,149 @@
+header #tftp {
+  flex: none; margin-left: 8px; padding: 0 13px; font-weight: 560; gap: 8px;
+  background: #192630; border-color: #3a505a;
+}
+header #tftp svg { width: 18px; height: 18px; color: var(--mint) }
+header #tftp[aria-pressed=true] { border-color: var(--selected); background: var(--soft); color: var(--mint) }
+#tftp-indicator {
+  display: grid; place-items: center; border-radius: 12px; min-width: 18px; height: 18px;
+  padding-inline: 5px; background: var(--mint); font-weight: 650; color: #0a2722; font-size: 11px;
+}
+#tftp-indicator:empty { min-width: 7px; height: 7px; padding: 0 }
+#tftp-indicator.tf-alert { background: var(--alert) }
+.tftp-open .tab.active, .tftp-open header #codex {
+  color: #bac9d0; background: transparent; border-color: var(--line);
+}
+.tftp-open > nav, .tftp-open > main { visibility: hidden }
+.tftp-open.fullscreen header { visibility: visible; transform: none }
+.tftp-open.fullscreen > nav { display: none }
+#tftp-page {
+  position: fixed; inset: 49px 0 36px; display: flex; flex-direction: column;
+  background: #0e161d; color: var(--text); font-size: 13px;
+  --pad: clamp(16px, 1.8vw, 32px); --cyan: #66d9ff; font-variant-numeric: tabular-nums;
+}
+.fullscreen #tftp-page { bottom: 0 }
+#tftp-page svg { width: 17px; height: 17px; flex: none }
+.tf-head, .tf-endpoint, .tf-port, .tf-share, .tf-write, .tf-info, .tf-heading, .tf-file, .tf-search,
+.tf-transfer-top, .tf-transfer-bottom, #tftp-status { display: flex; align-items: center; gap: 9px }
+.tf-head {
+  flex: none; padding: 0 var(--pad); height: 66px; gap: 20px; background: var(--bar);
+  border-bottom: 1px solid var(--line); white-space: nowrap;
+}
+.tf-head h2 { font-size: 19px; letter-spacing: -.02em }
+#tftp-status { color: var(--hint); font-size: 12px; gap: 7px }
+#tftp-status::before { content:''; width: 7px; height: 7px; border-radius: 50%; background: #60737f }
+.tf-running #tftp-status { color: var(--mint) }
+.tf-running #tftp-status::before { background: currentColor; box-shadow: 0 0 0 4px #58efbd14 }
+.tf-port, .tf-endpoint, .tf-heading > span { color: #adbfcb; font-size: 12px }
+#tftp-address { anchor-name: --tf-ip; width: 218px; height: 35px; color: var(--text); font-weight: 550; gap: 6px }
+#tftp-address-menu { position-anchor: --tf-ip }
+#tftp-address span, #tftp-path, .tf-file span, .tf-transfer-top strong, .tf-transfer-bottom span {
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis; min-width: 0;
+}
+#tftp-page input:not([type=checkbox]) {
+  border-radius: 7px; background: #0b1218; border: 1px solid #364852; color: var(--text);
+  height: 35px; padding: 0 9px; font-size: 13px; min-width: 0;
+}
+#tftp-page input:focus { outline: none; border-color: var(--selected); box-shadow: 0 0 0 2px #58efbd16 }
+#tftp-port { width: 71px; font-variant-numeric: tabular-nums }
+#tftp-port::-webkit-inner-spin-button { appearance: none }
+#tftp-page :is(#tftp-address,#tftp-port):disabled { opacity: 1; background: transparent; color: var(--mint); border-color: #315049 }
+#tftp-toggle { min-width: 130px; height: 35px; font-size: 13px }
+#tftp-toggle svg { fill: currentColor; width: 14px; height: 14px }
+.tf-running #tftp-toggle { color: #ffbeb4; background: #44252b; border-color: #bb5c55 }
+.tf-running #tftp-toggle:enabled:hover { background: #70332f; color: #fff }
+.tf-head #tftp-back { margin-inline: -11px -7px; color: #c8d6dd }
+.tf-head #tftp-back svg { width: 19px; height: 19px }
+.tf-share, .tf-info { padding-inline: var(--pad); background: #131e27 }
+.tf-share { padding-top: 15px; gap: 12px }
+#tftp-page .tf-share > svg { width: 21px; height: 21px; color: var(--mint) }
+#tftp-path { display: block; padding: 0; font-size: 14px; font-weight: 510; user-select: text }
+#tftp-path:enabled:hover { color: var(--mint); text-decoration: underline; background: none }
+#tftp-path:disabled { opacity: 1; color: var(--hint) }
+#tftp-choose { flex: none; height: 30px; padding: 0 12px; font-size: 12px }
+.tf-write { flex: none; margin-left: auto; font-weight: 500; gap: 10px }
+#tftp-page .tf-port, #tftp-page .tf-write { opacity: 1 }
+.tf-write:has(:disabled) { cursor: default; color: #bccdd6 }
+.tf-info { gap: 8px; font-size: 12px; padding-block: 8px 16px; color: #afc0cc; border-bottom: 1px solid var(--line) }
+#tftp-page .tf-info svg { width: 15px; height: 15px; color: #ffca85 }
+#tftp-error { background: #381f24; color: #ffc0b7; padding: 9px var(--pad); border-bottom: 1px solid #694042 }
+.tf-panels { display: grid; grid-template-columns: minmax(0, 46fr) minmax(0, 54fr); flex: 1; min-height: 0 }
+.tf-files, .tf-operations { display: flex; flex-direction: column; min-height: 0; min-width: 0 }
+.tf-files { border-right: 1px solid #34424b; background: #101920 }
+.tf-heading {
+  height: 57px; flex: none; padding-inline: var(--pad) calc(var(--pad) - 6px);
+  border-bottom: 1px solid #293842;
+}
+.tf-heading h3 { font-weight: 600; font-size: 15px; white-space: nowrap }
+.tf-heading button, #tftp-page .cx-copy { color: #a7bcc9; padding: 0; min-width: 28px; width: 28px; height: 28px }
+#tftp-page .cx-copy:hover, .tf-heading button:enabled:hover { color: var(--mint) }
+#tftp-copy { margin-left: -5px }
+.tf-search { width: clamp(140px, 14vw, 240px); position: relative; color: #95aab7 }
+.tf-search svg { position: absolute; left: 9px; pointer-events: none }
+#tftp-page #tftp-filter { padding-left: 33px; width: 100%; height: 30px; font-size: 12px }
+.tf-scroll { min-height: 0; overflow: auto; scrollbar-color: #40545f transparent; scrollbar-width: thin }
+#tftp-page table { border-collapse: separate; border-spacing: 0; table-layout: fixed; width: 100%; font-size: 12px }
+#tftp-page th, #tftp-page td {
+  height: 43px; padding: 0 6px; border-bottom: 1px solid #223039;
+  text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+#tftp-page th { position: sticky; top: 0; z-index: 1; background: #142029; height: 32px; font-size: 11px; font-weight: 520; color: var(--hint) }
+#tftp-page tr > :first-child { padding-left: var(--pad) }
+#tftp-page tr > :last-child { padding-right: var(--pad); text-align: right }
+#tftp-page tbody tr:hover { background: #17252f }
+#tftp-list th:nth-child(2) { width: 86px }
+#tftp-list th:nth-child(3) { width: 110px }
+#tftp-list th:last-child { width: calc(31px + var(--pad)) }
+#tftp-list td:last-child { padding-inline: 0 calc(var(--pad) - 6px) }
+#tftp-list .cx-copy svg { width: 15px; height: 15px }
+.tf-file { min-width: 0; color: var(--text); font-size: 13px }
+.tf-file span, #tftp-log td, .tf-transfer-top strong { user-select: text }
+.tf-file svg, .tf-transfer-top > svg, #tftp-speed { color: var(--mint) }
+#tftp-page [data-direction=write] .tf-file svg, [data-direction=write] .tf-transfer-top > svg { color: var(--cyan) }
+#tftp-log th:first-child { width: calc(68px + var(--pad)) }
+#tftp-log th:nth-child(3) { width: 111px }
+#tftp-log th:nth-child(4) { width: 84px }
+#tftp-log th:last-child { width: calc(77px + var(--pad)) }
+#tftp-log td { color: #bdcdd7 }
+#tftp-log tr[data-status=done] td:last-child { color: var(--mint) }
+#tftp-log tr[data-status=error] td:last-child { color: var(--alert); cursor: help }
+#tftp-active { max-height: 48%; flex: none }
+.tf-transfer { padding: 12px var(--pad) 14px; border-bottom: 1px solid #24333e }
+.tf-transfer-top strong { font-weight: 550; font-size: 13px }
+.tf-transfer-top b { margin-left: auto; white-space: nowrap; color: var(--mint); font-weight: 600 }
+[data-direction=write] .tf-transfer-top b { color: var(--cyan) }
+.tf-transfer-top button { min-width: 24px; width: 24px; height: 24px; color: #b7c8d4; margin-right: -4px }
+.tf-transfer-top button:hover { color: var(--alert) }
+.tf-transfer progress { display: block; width: 100%; height: 6px; margin: 8px 0; appearance: none; border: none }
+.tf-transfer progress::-webkit-progress-bar { background: #2a3b46; border-radius: 4px; overflow: hidden }
+.tf-transfer progress::-webkit-progress-value { background: var(--mint); border-radius: 4px }
+[data-direction=write] progress::-webkit-progress-value { background: var(--cyan) }
+.tf-transfer progress:indeterminate { border-radius: 4px; overflow: hidden; background: linear-gradient(90deg, #293e49 28%, #53d2f9 48%, #293e49 68%) 0 0 / 220% 100%; animation: tf-pending 1.6s linear infinite }
+.tf-transfer progress:indeterminate::-webkit-progress-bar { background: transparent }
+@keyframes tf-pending { to { background-position: -220% 0 } }
+@media (prefers-reduced-motion: reduce) { .tf-transfer progress:indeterminate { animation: none } }
+.tf-transfer-bottom { font-size: 12px; color: #9fb3bf; justify-content: space-between }
+.tf-history-head { border-top: 1px solid #30404b; height: 48px; background: #101a22 }
+.tf-empty { display:flex; flex: 1; min-height: 0; align-items:center; justify-content:center; flex-direction:column; gap: 9px; padding: 10px var(--pad); color: var(--hint); text-align: center }
+.tf-empty strong { font-size: 14px; font-weight: 530; color: #d7e5ed }
+.tf-empty p { max-width: 360px; margin: 0; line-height: 1.6 }
+#tftp-page .tf-empty svg { width: 34px; height: 34px; margin-bottom: 6px; color: #6ea299; stroke-width: 1.4 }
+#tftp-idle { max-height: 39% }
+#tftp-page #tftp-log-empty svg { width: 24px; height: 24px }
+@media (max-width: 1120px) {
+  .tf-head { gap: 12px }
+  .tf-head #tftp-back { margin-inline: -6px }
+  .tf-head h2 { font-size: 16px }
+  #tftp-address { width: 196px }
+  #tftp-list tr > :nth-child(3), #tftp-log tr > :nth-child(4) { display:none }
+  #tftp-page .tf-operations .tf-file { font-size: 12px; gap: 4px }
+  .tf-search { width: 130px }
+}
+@media (max-height: 680px) {
+  .tf-head { height: 54px }
+  .tf-share { padding-top: 8px }
+  .tf-info { padding-block: 4px 10px }
+  .tf-heading { height: 43px }
+  #tftp-page .tf-operations .tf-empty svg { display: none }
+  #tftp-idle { gap: 4px }
+}
