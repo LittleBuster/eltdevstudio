@@ -1,6 +1,7 @@
 import type { AppUpdate, RuntimeState } from '../codex-api'
 import { bridge } from './viewer'
 import { markdown } from './codex-content'
+import { isMac } from './platform.ts'
 
 const el = (id: string) => document.getElementById(id)!
 const button = (id: string) => el(id) as HTMLButtonElement
@@ -104,6 +105,11 @@ export function updates(notify: (s: string) => void, checkCodex: () => Promise<u
     button('codex-check').disabled = true
     await checkCodex()
     button('codex-check').disabled = runtime?.phase === 'checking'
+  }
+
+  if (!isMac) {
+    button('app-updates').hidden = true
+    return renderRuntime
   }
 
   function renderApp(state: AppUpdate) {

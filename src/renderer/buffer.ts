@@ -24,6 +24,7 @@ import type { BufferRequest, BufferState } from '../buffer-api'
 import { groups, makeConfig } from '../buffer-config'
 import { bridge, type Session } from './viewer'
 import { button, dialog, el, number, renderIndex, renderLog, renderProfile, text } from './buffer-view'
+import { hostName } from './platform.ts'
 
 export const bufferIcons = {
   ArrowDownLeft,
@@ -208,8 +209,8 @@ export function createBufferPanel({ open, notify, onTarget, onState }: Controls)
           : state?.session
             ? 'Ключ сессии получен. Права на папку подтверждаются в Buffer512 на ВМ. Завершить сессию можно там же.'
             : target
-              ? 'Для доступа к проекту выберите папку в Buffer512 на ВМ и нажмите «Сессия MCP». Затем откройте Codex на Mac.'
-              : 'Обмен с Buffer512 идёт через гостевой буфер, без системного буфера Mac.',
+              ? `Для доступа к проекту выберите папку в Buffer512 на ВМ и нажмите «Сессия MCP». Затем откройте Codex на ${hostName}.`
+              : `Обмен с Buffer512 идёт через гостевой буфер, без системного буфера ${hostName}.`,
     )
     if (!state) return
     const { clients, session, busy, probing, transfer } = state
@@ -286,7 +287,7 @@ export function createBufferPanel({ open, notify, onTarget, onState }: Controls)
       await request({ action: 'clearMcpLog' })
   }
   button('forget').onclick = async () => {
-    if (await confirm('Удалить снимок с Mac?', 'Исходники на Ubuntu останутся без изменений.', 'Удалить'))
+    if (await confirm(`Удалить снимок с ${hostName}?`, 'Исходники на Ubuntu останутся без изменений.', 'Удалить'))
       await request({ action: 'forgetProject' })
   }
   for (const close of document.querySelectorAll<HTMLButtonElement>('.mcp-dialog [data-dismiss]'))
@@ -459,8 +460,8 @@ export function createBufferPanel({ open, notify, onTarget, onState }: Controls)
   }
   button('copy').onclick = async () => {
     if (await request({ action: 'copy', text: raw })) {
-      if (editorDialog.open) text('editor-hint', 'Код скопирован в буфер Mac.')
-      else notify('Код скопирован в буфер Mac.')
+      if (editorDialog.open) text('editor-hint', `Код скопирован в буфер ${hostName}.`)
+      else notify(`Код скопирован в буфер ${hostName}.`)
     }
   }
   button('cancel').onclick = () => void request({ action: 'cancel' })
@@ -529,7 +530,7 @@ export function createBufferPanel({ open, notify, onTarget, onState }: Controls)
       try {
         localStorage.setItem('spicebridge512.approvals', JSON.stringify(selected))
       } catch {
-        text('config-info', 'Не удалось сохранить выбор на этом Mac.')
+        text('config-info', `Не удалось сохранить выбор на этом ${hostName}.`)
       }
     }
   }
@@ -541,7 +542,7 @@ export function createBufferPanel({ open, notify, onTarget, onState }: Controls)
   button('copy-config').onclick = async () => {
     const toml = el('config').textContent || ''
     if (toml && (await request({ action: 'copy', text: toml })))
-      text('config-info', 'Настройки скопированы в буфер Mac.')
+      text('config-info', `Настройки скопированы в буфер ${hostName}.`)
   }
 
   const auth = el('auth') as HTMLDetailsElement

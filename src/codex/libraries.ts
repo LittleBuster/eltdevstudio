@@ -17,6 +17,7 @@ import type { ChatLibrary } from '../codex-api.ts'
 import { preferences } from './preferences.ts'
 
 const container = 'SpiceBridge512 Chats'
+const windows = process.platform === 'win32'
 const info = (file: string) => lstatSync(file, { throwIfNoEntry: false })
 const invalid = () =>
   Error('Папка чатов недоступна. Проверьте подключение диска и права или выберите другую папку.')
@@ -48,7 +49,7 @@ export function chatLibraries(root: string, choose: () => Promise<string | undef
   function verify(location: ChatLibrary, create = false) {
     if (!location.custom) return
     const path = location.path
-    if (!isAbsolute(path) || /\.asar(\/|$)/i.test(path) || realpathSync(path) !== path) throw invalid()
+    if (!isAbsolute(path) || /\.asar([/\\]|$)/i.test(path) || realpathSync(path) !== path) throw invalid()
     checkDirectory(path)
     const profile = realpathSync(root)
     if (path === profile || path.startsWith(profile + sep))
@@ -97,12 +98,19 @@ export function chatLibraries(root: string, choose: () => Promise<string | undef
     const target = join(next.path, container, 'sessions')
     if (active?.isSymbolicLink() && readlinkSync(sessions) === target) return
     const temp = join(config, '.select-' + randomUUID())
-    symlinkSync(target, temp, 'dir')
+    // Directory junctions work without Developer Mode on Windows. Windows
+    // cannot atomically rename a directory junction over an existing one.
+    const previousLink = windows && active?.isSymbolicLink() ? readlinkSync(sessions) : undefined
+    symlinkSync(target, temp, windows ? 'junction' : 'dir')
     try {
       if (active?.isDirectory()) renameSync(sessions, original)
+      if (previousLink) unlinkSync(sessions)
       renameSync(temp, sessions)
     } catch (error) {
-      if (!info(sessions) && info(original)) renameSync(original, sessions)
+      if (!info(sessions)) {
+        if (previousLink) symlinkSync(previousLink, sessions, 'junction')
+        else if (info(original)) renameSync(original, sessions)
+      }
       throw error
     } finally {
       if (info(temp)) unlinkSync(temp)

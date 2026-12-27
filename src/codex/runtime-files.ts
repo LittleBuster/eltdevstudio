@@ -5,14 +5,18 @@ import { chmod, lstat, open, unlink } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { promisify } from 'node:util'
+import { matchesDigest, runtimePackage } from './runtime-package.ts'
 
 const run = promisify(execFile)
-const systemEnv = { PATH: '/usr/bin:/bin', LANG: 'C' }
+const windows = process.platform === 'win32'
+const winDir = process.env.SystemRoot || 'C:\\Windows'
+const systemEnv = windows
+  ? { SystemRoot: winDir, PATH: join(winDir, 'System32'), TEMP: process.env.TEMP, TMP: process.env.TMP }
+  : { PATH: '/usr/bin:/bin', LANG: 'C' }
 const api = 'https://api.github.com/repos/openai/codex/releases/latest'
 // The standalone CLI archive omits the sibling used for Code Mode calls.
-// Always take both signed executables from the same release package.
-export const binaries = ['codex', 'codex-code-mode-host'] as const
-const assetName = 'codex-package-aarch64-apple-darwin.tar.gz'
+// Always take both executables from the same release package.
+export const { binaries, assetName } = runtimePackage
 const archiveLimit = 256 * 1024 * 1024
 const binaryLimit = 512 * 1024 * 1024
 // From the official executable's designated requirement (codesign -d -r-).
@@ -157,8 +161,10 @@ export async function extractRelease(dir: string, signal: AbortSignal) {
 }
 
 async function extractMember(archive: string, name: string, binary: string, signal: AbortSignal) {
-  const child = spawn('/usr/bin/tar', ['-xOf', archive, '--', 'bin/' + name], {
+  const tar = windows ? join(winDir, 'System32', 'tar.exe') : '/usr/bin/tar'
+  const child = spawn(tar, ['-xOf', archive, '--', 'bin/' + name], {
     env: systemEnv,
+    windowsHide: true,
     stdio: ['ignore', 'pipe', 'ignore'],
     signal,
     timeout: 60000,
@@ -184,20 +190,28 @@ async function extractMember(archive: string, name: string, binary: string, sign
     child.kill()
     throw error
   }
-  await chmod(binary, 0o755)
+  if (!windows) await chmod(binary, 0o755)
 }
 
 async function verifyExecutable(binary: string, name: (typeof binaries)[number], signal?: AbortSignal) {
   const stat = await lstat(binary)
-  if (!stat.isFile() || stat.size > binaryLimit || stat.mode & 0o6022 || !(stat.mode & 0o100))
+  if (!stat.isFile() || stat.size > binaryLimit || (!windows && (stat.mode & 0o6022 || !(stat.mode & 0o100))))
     throw Error('Недопустимый файл Codex.')
+  if (process.platform !== 'darwin') {
+    // Without Apple's signing requirement, only trust the exact pinned
+    // executables bundled by this build, even if a newer archive is available.
+    if (!(await matchesDigest(binary, runtimePackage.digests[name])))
+      throw Error('Контрольная сумма исполняемого файла Codex не совпадает.')
+    return
+  }
   // Read the Mach-O header directly. lipo on a clean Mac requires developer tools.
   const file = await open(binary, 'r')
   try {
     const header = Buffer.alloc(8)
     await file.read(header, 0, 8, 0)
-    if (header.readUInt32LE(0) !== 0xfeedfacf || header.readUInt32LE(4) !== 0x0100000c)
-      throw Error('Требуется Codex для Apple Silicon.')
+    const cpu = process.arch === 'arm64' ? 0x0100000c : 0x01000007
+    if (header.readUInt32LE(0) !== 0xfeedfacf || header.readUInt32LE(4) !== cpu)
+      throw Error('Архитектура Codex не совпадает с архитектурой приложения.')
   } finally {
     await file.close()
   }
@@ -214,10 +228,11 @@ async function verifyExecutable(binary: string, name: (typeof binaries)[number],
 // single-file installation must never displace a complete bundled runtime.
 export async function verifyBinary(binary: string, signal?: AbortSignal): Promise<string> {
   for (const name of binaries) {
-    await verifyExecutable(name === 'codex' ? binary : join(dirname(binary), name), name, signal)
+    await verifyExecutable(name === binaries[0] ? binary : join(dirname(binary), name), name, signal)
   }
   const result = await run(binary, ['--version'], {
     env: systemEnv,
+    windowsHide: true,
     signal,
     timeout: 15000,
     maxBuffer: 16384,

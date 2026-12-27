@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdtempSync, realpathSync, rmdirSync } from 'node:fs'
+import { mkdtempSync, readFileSync, realpathSync, rmdirSync } from 'node:fs'
 import { createConnection } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -24,6 +24,7 @@ const vmInput = 'vm_input'
 const click = { action: 'click', x: 30, y: 80 }
 const file = randomUUID()
 const modes = { embedded: true, snapshotOnly: false, sessionEditsOnly: false }
+const windows = process.platform === 'win32'
 
 async function stdio(t, call, tools = [...core.allTools, screenTool, attachmentTool, vmInputTool]) {
   const input = new PassThrough()
@@ -72,9 +73,15 @@ function host(t, call, flags = modes) {
   t.after(() => {
     client.close()
     stop()
-    rmdirSync(dir)
+    if (!windows) rmdirSync(dir)
     rmdirSync(root)
   })
+  if (windows) {
+    const { name, token } = JSON.parse(readFileSync(join(root, 'mcp.pipe'), 'utf8'))
+    assert.match(name, /^spicebridge512-[a-f0-9-]{36}$/)
+    assert.notEqual(name, token)
+    return { client, session, path: '\\\\.\\pipe\\' + name, token }
+  }
   return { client, session, path: join(dir, 'host.sock') }
 }
 
@@ -311,19 +318,23 @@ test('a 6 MiB PNG crosses the local socket, preserving the 2 MiB limit for norma
 
 test(
   'the socket rejects forged embedded clients, restricted modes and extra arguments',
-  { timeout: 5000 },
+  { timeout: windows ? 30000 : 5000 },
   async (t) => {
     let calls = 0
-    const { path, session } = host(t, async () => {
+    const { path, session, token } = host(t, async () => {
       calls++
       return url
     })
     async function rejected(overrides, call) {
-      const hello = { type: 'hello', ...modes, screenToken: session.token, ...overrides }
+      const hello = { type: 'hello', ...modes, token, screenToken: session.token, ...overrides }
       const socket = createConnection(path)
       socket.on('data', () => assert.fail('Unexpected data from a private tool'))
       socket.write(JSON.stringify(hello) + '\n' + JSON.stringify({ type: 'call', ...call }) + '\n')
       await once(socket, 'close')
+    }
+    if (windows) {
+      await rejected({ token: undefined }, { name, args: {} })
+      await rejected({ token: randomUUID() }, { name, args: {} })
     }
     for (const [overrides, args] of [
       [{ embedded: false }],

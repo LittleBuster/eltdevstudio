@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { openFolder } from '../src/tftp/files.ts'
+const windows = process.platform === 'win32'
 
 async function fixture(t) {
   const tmp = await mkdtemp(join(tmpdir(), 'sb512-tftp-files-'))
@@ -23,10 +24,12 @@ test('TFTP listing and direct reads share name and file type restrictions', asyn
   const outside = join(tmp, 'outside.txt')
   await writeFile(outside, 'private')
   await link(outside, join(path, 'hardlink'))
-  await symlink(outside, join(path, 'symlink'))
+  await symlink(windows ? tmp : outside, join(path, 'symlink'), windows ? 'junction' : 'file')
   await mkdir(join(path, 'directory'))
   const hidden = ['.secret', 'app.ASAR', 'line\nbreak', '\u200b.hidden', 'a\\b']
-  for (const name of [...hidden, 'file10', 'file2']) await writeFile(join(path, name), 'hello')
+  for (const name of [...hidden, 'file10', 'file2']) {
+    if (!windows || !/[\n\\]/.test(name)) await writeFile(join(path, name), 'hello')
+  }
   const { files, truncated } = await folder.list()
   assert.equal(truncated, false)
   assert.deepEqual(
@@ -40,9 +43,25 @@ test('TFTP listing and direct reads share name and file type restrictions', asyn
   await assert.rejects(download('missing'), (e) => e.code === 1 && !e.message.includes(path))
 })
 
+test('TFTP rejects Win32 devices, streams, alternate paths and disguised archives in both directions', async (t) => {
+  const { upload, download, path } = await fixture(t)
+  for (const name of [
+    'NUL.bin', 'con', 'CoNIN$', 'LPT¹.txt', 'aux .cfg', 'COM1', 'prn.', 'Lpt9', 'CONOUT$.bin',
+    'app.asar ', 'app.ASAR.', 'a:b.bin', 'C:\\private', '\\\\host\\share', 'a*', 'f?', 'a|b',
+  ]) {
+    await assert.rejects(upload(name), { code: 2 })
+    await assert.rejects(download(name), { code: 2 })
+  }
+  assert.deepEqual(await readdir(path), [])
+  if (windows) {
+    for (const dir of ['C:\\', '\\\\host\\share', '\\\\?\\C:\\', 'C:\\tmp\\..\\Windows', 'C:\\app.asar.\\files'])
+      await assert.rejects(openFolder(dir), { code: 2 })
+  }
+})
+
 test('TFTP pins the real directory and rejects a replacement or virtual archive', async (t) => {
   const { tmp, path, folder, upload, download } = await fixture(t)
-  await symlink(path, join(tmp, 'alias'))
+  await symlink(path, join(tmp, 'alias'), windows ? 'junction' : 'dir')
   await assert.rejects(openFolder(join(tmp, 'alias') + '/'), { code: 2 })
   await mkdir(join(tmp, 'app.asar', 'data'), { recursive: true })
   await assert.rejects(openFolder(join(tmp, 'app.asar', 'data')), { code: 2 })

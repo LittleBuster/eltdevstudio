@@ -64,7 +64,8 @@ header, body > nav, footer, .brand, #tabs, .tab, .panel-heading, .row, .tools, .
 header, body > nav, footer { background: var(--bar); padding: 0 16px; border-bottom: 1px solid var(--line); min-width: 0 }
 header { padding-left: 96px; -webkit-app-region: drag }
 header button, .tab { -webkit-app-region: no-drag }
-body.fullscreen header { padding-left: 14px }
+body.fullscreen header, body.framed header { padding-left: 14px }
+body.framed header { -webkit-app-region: no-drag }
 .brand { flex: none; font-weight: 630; font-size: 18px; letter-spacing: -.025em }
 .brand span, #welcome b { color: var(--mint) }
 .brand img { margin-right: 10px; -webkit-user-drag: none }

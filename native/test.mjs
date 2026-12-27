@@ -19,12 +19,14 @@ const temporary = (t) => {
 }
 
 test('BGRX damage, clipping, pitch, and RGB555/565 frames', (t) => {
-  const exe = join(temporary(t), 'surface')
-  const flags = execFileSync('pkg-config', ['--cflags', 'spice-protocol', 'gio-2.0'], { encoding: 'utf8' })
-  execFileSync(process.env.CXX || 'clang++', [
-    '-std=c++17',
-    '-Ibuild/spice-cache/spice-gtk-0.43/src',
-    '-Ibuild/spice-cache/out/src',
+  const mac = process.platform === 'darwin'
+  const exe = join(temporary(t), process.platform === 'win32' ? 'surface.exe' : 'surface')
+  const packages = ['spice-protocol', 'gio-2.0']
+  if (!mac) packages.push('spice-client-glib-2.0')
+  const flags = execFileSync('pkg-config', ['--cflags', ...packages], { encoding: 'utf8' })
+  execFileSync(process.env.CXX || (mac ? 'clang++' : 'g++'), [
+    '-std=c++17', '-DNOMINMAX',
+    ...(mac ? ['-Ibuild/spice-cache/spice-gtk-0.43/src', '-Ibuild/spice-cache/out/src'] : []),
     ...flags.trim().split(/\s+/),
     join(import.meta.dirname, 'surface_test.cc'),
     '-o',

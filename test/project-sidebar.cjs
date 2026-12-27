@@ -25,7 +25,9 @@ const profile = process.argv.at(-1)
 assert.ok(profile.startsWith(join(tmpdir(), 'spicebridge-projects-')), 'Run with npm run test:projects')
 app.setPath('userData', profile)
 app.setPath('sessionData', profile)
-app.setActivationPolicy('prohibited')
+if (process.platform === 'darwin') app.setActivationPolicy('prohibited')
+// Electron defaults to "0.0" on Linux when started with a standalone test script.
+if (process.platform !== 'darwin') app.whenReady().then(() => app.setVersion(require('../package.json').version))
 // Block startup version checks as well as the actual app-server.
 function offline() {
   throw Error('Offline UI test')
@@ -499,7 +501,8 @@ async function exercise(phase) {
     await until(() => visible('#file-transfer progress'), 'Show sending progress')
     check(get('#send-file').disabled && visible('#cancel-file:enabled'), 'One cancellable transfer per VM')
     check(get('#file-name').textContent === 'Прошивка.zip', 'Local basename')
-    check(get('#file-target').textContent === 'Mac → Ubuntu · dev', 'Show destination and direction')
+    const host = navigator.platform.startsWith('Mac') ? 'Mac' : 'ПК'
+    check(get('#file-target').textContent === host + ' → Ubuntu · dev', 'Show destination and direction')
     check(Math.abs(get('#file-transfer progress').position - 0.375) < 0.01, 'Progress by bytes')
     for (const selector of ['body > nav', '#send-file', '#file-transfer', '#cancel-file']) {
       const element = get(selector)

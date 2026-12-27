@@ -1,4 +1,5 @@
 import type { Entry, IndexStatus, TransferState } from '../buffer-api'
+import { hostName } from './platform.ts'
 
 export const el = (name: string) => document.getElementById('mcp-' + name)!
 export const button = (name: string) => el(name) as HTMLButtonElement
@@ -84,7 +85,7 @@ const phases = {
 }
 
 export function renderIndex(status: IndexStatus | null, saved: boolean) {
-  text('snapshot', saved ? 'Зашифрованный снимок сохранён на Mac.' : 'Сохранённых на диске снимков нет.')
+  text('snapshot', saved ? `Зашифрованный снимок сохранён на ${hostName}.` : 'Сохранённых на диске снимков нет.')
   button('forget').hidden = !saved
   el('index-info').hidden = !status
   el('index-hint').hidden = !!status && status.phase !== 'error'
@@ -153,7 +154,7 @@ export function renderProfile({ profile: p, persisted }: TransferState) {
             ? 'Настройки сохранены и применены.'
             : 'Сохранить настройки не удалось. Они действуют до выхода из приложения.')
       : persisted
-        ? 'Тест проверит блоки до 65 536 Б. Результаты сохранятся на Mac. Для MCP действует предел 512 Б на пакет.'
-        : 'Не удалось прочитать профиль на Mac. Сбросьте параметры или повторите тест.',
+        ? `Тест проверит блоки до 65 536 Б. Результаты сохранятся на ${hostName}. Для MCP действует предел 512 Б на пакет.`
+        : `Не удалось прочитать профиль на ${hostName}. Сбросьте параметры или повторите тест.`,
   )
 }

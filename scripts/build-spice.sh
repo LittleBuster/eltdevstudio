@@ -4,14 +4,20 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD
+arch=$(uname -m)
+if [[ $(uname -s) != Darwin || ( $arch != arm64 && $arch != x86_64 ) ]]; then
+    echo "Expected a native arm64 or x86_64 macOS build" >&2
+    exit 1
+fi
 mkdir -p build/spice-cache build/spice-notices
 cd build/spice-cache
 build="$root/build"
 notices="$build/spice-notices"
 lib=libspice-client-glib-2.0.8.dylib
 patchfile="$root/native/spicebridge.patch"
-stamp=$(cat "$root/scripts/build-spice.sh" "$patchfile" | shasum -a 256)
+stamp="$arch:$(cat "$root/scripts/build-spice.sh" "$patchfile" | shasum -a 256)"
 if [[ -f ready && $(cat ready) == "$stamp" && -f "$build/$lib" && -f "$notices/source.tar.gz" && -f out/src/spice-version.h ]] &&
+    lipo -verify_arch "$arch" "$build/$lib" &&
     otool -L "$build/$lib" | awk '/^\t\//{print $1}' | while read -r dep; do
         [[ "$dep" == /usr/lib/* || "$dep" == /System/* || -f "$dep" ]] || exit 1
     done; then
@@ -41,9 +47,13 @@ cp spice-gtk-0.43/{AUTHORS,COPYING} drm.diff "$patchfile" "$root/scripts/build-s
 tar czf "$notices/source.tar.gz" spice-gtk-0.43
 export PYTHONPATH="$PWD/pyparsing-3.3.3"
 export PYTHONDONTWRITEBYTECODE=1
+export CFLAGS="${CFLAGS:-} -arch $arch"
+export CXXFLAGS="${CXXFLAGS:-} -arch $arch"
+export LDFLAGS="${LDFLAGS:-} -arch $arch"
 meson setup --prefix="$PWD/prefix" --libdir=lib --buildtype=release --wrap-mode=nodownload \
     -Dauto_features=disabled -Dbuiltin-mjpeg=true -Dopus=enabled -Dlz4=enabled -Dspice-common:tests=false out spice-gtk-0.43
 ninja -C out "src/$lib"
+lipo -verify_arch "$arch" "out/src/$lib"
 cp "out/src/$lib" "$build/$lib"
 install_name_tool -id "@loader_path/$lib" "$build/$lib"
 codesign --force --sign - "$build/$lib"

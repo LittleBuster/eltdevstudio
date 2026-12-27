@@ -28,7 +28,7 @@ import { listen, proxy, screenTool, vmInputTool, attachmentTool } from './buffer
 import core from './buffer/core/index.cjs'
 import { mkdtempSync, rmSync, mkdirSync } from 'node:fs'
 import { open, writeFile } from 'node:fs/promises'
-import { join, extname, resolve } from 'node:path'
+import { join, extname, isAbsolute, resolve } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { MAX_VV, parseVV, type Options, type Session } from './vv'
 import { OvirtManager, type OvirtTarget } from './ovirt/manager.ts'
@@ -36,8 +36,25 @@ import { OvirtProfiles } from './ovirt/profiles.ts'
 import { minimumWindow, windowState } from './window-state.ts'
 import type { Action } from './shared'
 
+const macOS = process.platform === 'darwin'
 const rpc = process.argv.includes('--mcp')
 const smoke = process.argv.includes('--smoke-test')
+// Linux without a keyring may fall back to Chromium's built-in plaintext key.
+// In that case keep credentials in memory and leave encrypted saves disabled.
+const storage = process.platform !== 'linux' ? safeStorage : {
+  async isAsyncEncryptionAvailable() {
+    return await safeStorage.isAsyncEncryptionAvailable() && safeStorage.getSelectedStorageBackend() !== 'basic_text'
+  },
+  encryptStringAsync: safeStorage.encryptStringAsync.bind(safeStorage),
+  decryptStringAsync: safeStorage.decryptStringAsync.bind(safeStorage),
+}
+
+function externalMcpBinary() {
+  // AppImage mounts and portable EXE staging folders go away on exit.
+  const portable = process.platform === 'linux' ? process.env.APPIMAGE :
+    process.platform === 'win32' ? process.env.PORTABLE_EXECUTABLE_FILE : undefined
+  return app.isPackaged && portable && isAbsolute(portable) ? portable : process.execPath
+}
 const fromArgs = (args: string[]) =>
   args.filter((s) => !s.startsWith('-') && /\.vv$/i.test(s)).map((s) => resolve(s))
 const queue = fromArgs(process.argv.slice(1))
@@ -159,7 +176,7 @@ function setupChat() {
   }))
   const updater = (appUpdater = createAppUpdater({
     version,
-    appPath: app.isPackaged ? resolve(process.execPath, '../../..') : '',
+    appPath: macOS && app.isPackaged ? resolve(process.execPath, '../../..') : '',
     notify: (state) => emit('app-update-state', state),
     canInstall: () =>
       !appChat.busy &&
@@ -171,7 +188,7 @@ function setupChat() {
   if (!smoke)
     checkAtStartup = () => {
       void init.then(() => runtime.check()).catch(() => {})
-      void updater.request('check').catch(() => {})
+      if (macOS) void updater.request('check').catch(() => {})
     }
   app.once('before-quit', () => {
     appChat.close()
@@ -184,9 +201,9 @@ function setupBuffer() {
   mkdirSync(root, { recursive: true, mode: 0o700 })
   const host = (bufferHost = createHost({
     root,
-    storage: safeStorage,
+    storage,
     version: app.getVersion(),
-    path: process.execPath,
+    path: externalMcpBinary(),
     args: app.isPackaged ? ['--mcp'] : [app.getAppPath(), '--mcp'],
     bind(id) {
       const t = tabs.get(id)
@@ -216,7 +233,7 @@ function setupBuffer() {
       try {
         await clipboard.writeText(text)
       } catch {
-        throw Error('macOS не разрешила запись в буфер обмена.')
+        throw Error('Система не разрешила запись в буфер обмена.')
       }
     },
     releases: () => shell.openExternal('https://github.com/LittleBuster/spicebridge512/releases'),
@@ -383,7 +400,7 @@ function launchViewer(id: string, t: Entry, options: Options) {
         void clipboard
           .writeText(m.text)
           .then(() => emit('transfer', id, length, 0))
-          .catch(() => emit('problem', 'macOS не разрешила запись в буфер обмена.'))
+          .catch(() => emit('problem', 'Система не разрешила запись в буфер обмена.'))
       }
     }
     if (m.type === 'done') {
@@ -440,7 +457,7 @@ function openOvirt(target: OvirtTarget, automatic: boolean) {
 }
 function connections() {
   return (ovirt ??= new OvirtManager(
-    new OvirtProfiles(join(app.getPath('userData'), 'ovirt.json'), safeStorage),
+    new OvirtProfiles(join(app.getPath('userData'), 'ovirt.json'), storage),
     (url, init) => net.fetch(url instanceof URL ? url.href : url, init),
     openOvirt,
   ))
@@ -532,7 +549,7 @@ function toggle() {
 function menu() {
   const item = (label: string, accelerator: string, key: Action): MenuItemConstructorOptions => ({
     label,
-    accelerator,
+    accelerator: accelerator.replace('Cmd+', 'CmdOrCtrl+'),
     click: () => emit('action', key),
   })
   Menu.setApplicationMenu(
@@ -551,11 +568,11 @@ function menu() {
         label: 'Файл',
         submenu: [
           item('Подключения…', 'Cmd+Shift+O', 'connections'),
-          { label: 'Открыть .vv…', accelerator: 'Cmd+O', click: choose },
+          { label: 'Открыть .vv…', accelerator: 'CmdOrCtrl+O', click: choose },
           item('Снимок экрана…', 'Cmd+Shift+S', 'screenshot'),
           {
             label: 'Закрыть вкладку',
-            accelerator: 'Cmd+W',
+            accelerator: 'CmdOrCtrl+W',
             click: () => (tabs.size ? emit('action', 'close') : win?.close()),
           },
         ],
@@ -583,7 +600,7 @@ function menu() {
           item('Чат Codex', 'Cmd+Shift+J', 'codex'),
           item('Сервер TFTP', 'Cmd+Shift+T', 'tftp'),
           item('Буфер обмена', 'Cmd+Shift+C', 'clipboard'),
-          { label: 'Полноэкранный режим', accelerator: 'Ctrl+Cmd+F', click: toggle },
+          { label: 'Полноэкранный режим', accelerator: macOS ? 'Ctrl+Cmd+F' : 'F11', click: toggle },
         ],
       },
       {
@@ -606,8 +623,9 @@ function create() {
     ...(saved?.bounds ?? { width: 1320, height: 840 }),
     ...minimumWindow,
     show: false,
-    titleBarStyle: 'hidden',
-    trafficLightPosition: { x: 18, y: 18 },
+    ...(macOS
+      ? { titleBarStyle: 'hidden' as const, trafficLightPosition: { x: 18, y: 18 } }
+      : { autoHideMenuBar: true, icon: join(__dirname, '../assets/icon.png') }),
     backgroundColor: '#0d131b',
     title: 'SpiceBridge512',
     webPreferences: {
@@ -717,7 +735,7 @@ function tftpService() {
   let lastFiles: TftpState['files'] | undefined
   return createTftp({
     settings: join(app.getPath('userData'), 'tftp.json'),
-    listen69: (...args) => require(join(__dirname, '../build/tftp-listener.node')).listen(...args),
+    listen69: macOS ? (...args) => require(join(__dirname, '../build/tftp-listener.node')).listen(...args) : undefined,
     async choose() {
       if (!win || picking) return
       picking = true
@@ -735,7 +753,7 @@ function tftpService() {
     },
     async reveal(folder) {
       if (extname(folder).toLowerCase() === '.app') return shell.showItemInFolder(folder)
-      if (await shell.openPath(folder)) throw Error('Не удалось открыть Finder.')
+      if (await shell.openPath(folder)) throw Error('Не удалось открыть папку.')
     },
     emit({ files, ...update }) {
       emit('tftp-state', lastFiles === files ? update : { ...update, files })

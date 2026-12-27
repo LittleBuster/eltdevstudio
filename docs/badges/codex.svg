@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="136" height="22" viewBox="0 0 136 22" role="img" aria-label="Codex · VM Use">
+<title>Codex · VM Use</title>
+<rect x="0" y="0" width="136" height="22" rx="5" fill="#243446"/>
+<path d="M72 0h59q5 0 5 5v12q0 5-5 5H72z" stroke="none" stroke-width="0" fill="#bdadff"/>
+<g font-family="Arial, Helvetica, sans-serif" stroke-linecap="round" stroke-linejoin="round">
+<g transform="translate(6 4) scale(0.5833)"><path d="M5 3h14q3 0 3 3v12q0 3-3 3H5q-3 0-3-3V6q0-3 3-3zM6 8l4 4-4 4m7 0h5" stroke="#bdadff" stroke-width="2" fill="none"/></g>
+<text x="47.5" y="15" font-size="12" fill="#eff7ff" font-weight="600" text-anchor="middle">Codex</text>
+<text x="104" y="15" font-size="12" fill="#092131" font-weight="700" text-anchor="middle">VM Use</text>
+</g></svg>

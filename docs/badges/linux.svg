@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="143" height="22" viewBox="0 0 143 22" role="img" aria-label="Linux · AppImage">
+<title>Linux · AppImage</title>
+<rect x="0" y="0" width="143" height="22" rx="5" fill="#243446"/>
+<path d="M64 0h74q5 0 5 5v12q0 5-5 5H64z" stroke="none" stroke-width="0" fill="#78cfff"/>
+<g font-family="Arial, Helvetica, sans-serif" stroke-linecap="round" stroke-linejoin="round">
+<g transform="translate(6 4) scale(0.5833)"><path d="M2 3h20v7H2zM2 14h20v7H2zM6 6.5h.3M6 17.5h.3M12 6.5h6M12 17.5h6" stroke="#78cfff" stroke-width="2" fill="none"/></g>
+<text x="43.5" y="15" font-size="12" fill="#eff7ff" font-weight="600" text-anchor="middle">Linux</text>
+<text x="103.5" y="15" font-size="12" fill="#092131" font-weight="700" text-anchor="middle">AppImage</text>
+</g></svg>

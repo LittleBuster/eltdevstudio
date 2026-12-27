@@ -5,28 +5,32 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readlinkSync,
   readdirSync,
   renameSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { createRequire } from 'node:module'
+import { macArch } from '../native/macos-arch.mjs'
 import { bundleSpice } from './bundle-spice.mjs'
 import { bundleCodex, verifyBundledCodex } from './prepare-codex.mjs'
 
 const run = (tool, ...args) => execFileSync(tool, args, { encoding: 'utf8' }).trim()
 
-if (process.platform !== 'darwin' || process.arch !== 'arm64') {
-  throw new Error('Run the DMG build on macOS with Apple Silicon and an arm64 Node.js')
+if (!macArch || run('uname', '-m') !== macArch) {
+  throw new Error('Build the DMG on macOS with a matching arm64 or x64 Node.js')
+}
+function verifyArch(file) {
+  if (run('lipo', '-archs', file) !== macArch) throw new Error('Expected ' + macArch + ' binary: ' + file)
 }
 process.chdir(resolve(import.meta.dirname, '..'))
 const manifest = JSON.parse(readFileSync('package.json', 'utf8'))
 const { productName: name, version } = manifest
 const id = 'io.github.littlebuster.spicebridge512'
 const executable = createRequire(import.meta.url)('electron')
-if (run('lipo', '-archs', executable) !== 'arm64') throw new Error('Expected arm64 Electron')
+verifyArch(executable)
 const electronApp = resolve(executable, '../../..')
 const release = resolve('release')
 mkdirSync(release, { recursive: true })
@@ -36,7 +40,7 @@ const app = join(volume, name + '.app')
 const resources = join(app, 'Contents/Resources')
 const payload = join(resources, 'app')
 const notices = join(resources, 'Licenses')
-const dmgName = name + '-' + version + '-arm64.dmg'
+const dmgName = name + '-' + version + '-' + process.arch + '.dmg'
 
 function brand(bundle, previousName, newName, bundleId, extra = {}) {
   const plist = join(bundle, 'Contents/Info.plist')
@@ -76,11 +80,14 @@ try {
   copyFileSync('node_modules/marked/LICENSE', join(notices, 'marked.txt'))
   const codex = await bundleCodex(resources, notices)
   const minimum = bundleSpice(join(payload, 'build'), notices)
+  verifyArch(join(payload, 'build/spice.node'))
   const tftpListener = join(payload, 'build', 'tftp-listener.node')
   copyFileSync('build/tftp-listener.node', tftpListener)
+  verifyArch(tftpListener)
   run('codesign', '--force', '--sign', '-', tftpListener)
   const pdfReader = join(payload, 'build', 'pdf-reader')
   copyFileSync('build/pdf-reader', pdfReader)
+  verifyArch(pdfReader)
   run('codesign', '--force', '--sign', '-', pdfReader)
   const frameworks = join(app, 'Contents/Frameworks')
   for (const file of readdirSync(frameworks)) {
@@ -95,13 +102,14 @@ try {
   run(
     'clang',
     '-arch',
-    'arm64',
+    macArch,
     '-Os',
     '-mmacosx-version-min=13.0',
     'scripts/install-update.c',
     '-o',
     installer,
   )
+  verifyArch(installer)
   run('codesign', '--force', '--sign', '-', installer)
   brand(app, 'Electron', name, id, {
     LSMinimumSystemVersion: minimum,
@@ -120,10 +128,30 @@ try {
   run('codesign', '--verify', '--strict', pdfReader)
   // The host's ad hoc signing must leave OpenAI's original signature intact.
   await verifyBundledCodex(codex)
-  symlinkSync('/Applications', join(volume, 'Applications'))
+  // Write Finder settings directly. CI has no interactive Finder session.
+  const tools = resolve('build/dmg-tools')
+  run('python3', '-m', 'venv', tools)
+  run(join(tools, 'bin/python'), '-m', 'pip', 'install', '--disable-pip-version-check',
+    'dmgbuild==1.6.5', 'mac-alias==2.2.2', 'ds-store==1.3.1')
+  run('xcrun', 'swift', 'native/dmg-background.swift', staging)
   const dmg = join(staging, dmgName)
-  run('hdiutil', 'create', '-volname', name, '-fs', 'HFS+', '-format', 'UDZO', '-srcfolder', volume, dmg)
+  run(join(tools, 'bin/dmgbuild'), '-s', 'scripts/dmg-settings.py',
+    '-D', 'app=' + app, '-D', 'background=' + join(staging, 'install.png'), name, dmg)
   run('hdiutil', 'verify', dmg)
+  // Verify the actual Finder image too. Metadata added during layout can
+  // invalidate an otherwise valid bundle's strict signature.
+  const mount = join(staging, 'mounted')
+  mkdirSync(mount)
+  run('hdiutil', 'attach', '-nobrowse', '-readonly', '-mountpoint', mount, dmg)
+  try {
+    run('codesign', '--verify', '--deep', '--strict', join(mount, name + '.app'))
+    if (readlinkSync(join(mount, 'Applications')) !== '/Applications')
+      throw Error('Missing Applications shortcut')
+    for (const file of ['.background.tiff', '.VolumeIcon.icns', '.DS_Store'])
+      if (!readFileSync(join(mount, file)).length) throw Error('Empty DMG file: ' + file)
+  } finally {
+    run('hdiutil', 'detach', mount)
+  }
   // Publish only verified outputs, leaving the last good build intact on failure.
   rmSync(join(release, name + '.app'), { recursive: true, force: true })
   renameSync(app, join(release, name + '.app'))

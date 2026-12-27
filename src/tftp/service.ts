@@ -15,7 +15,7 @@ type Options = {
 }
 
 function interfaces(): TftpAddress[] {
-  const local = { address: '127.0.0.1', device: 'Этот Mac' }
+  const local = { address: '127.0.0.1', device: process.platform === 'darwin' ? 'Этот Mac' : 'Этот ПК' }
   const available: TftpAddress[] = []
   try {
     for (const [device, entries] of Object.entries(networkInterfaces())) {
@@ -89,7 +89,7 @@ export function createTftp({ settings, choose, reveal, emit, listen69 }: Options
     addresses = next
     if (!addresses.some((item) => item.address === address)) {
       address = addresses[0].address
-      if (server) return stop('IP-адрес Mac изменился. Проверьте адрес и запустите сервер снова.')
+      if (server) return stop('IP-адрес компьютера изменился. Проверьте адрес и запустите сервер снова.')
     }
     publish()
   }
@@ -148,7 +148,7 @@ export function createTftp({ settings, choose, reveal, emit, listen69 }: Options
       await writeFile(temp, JSON.stringify(config), { mode: 0o600, flag: 'wx' })
       await rename(temp, settings)
     } catch {
-      error = 'Не удалось сохранить настройки TFTP на этом Mac.'
+      error = 'Не удалось сохранить настройки TFTP.'
     }
   }
   async function restore() {
@@ -166,7 +166,7 @@ export function createTftp({ settings, choose, reveal, emit, listen69 }: Options
     path = saved.folder
     await refresh()
     if (!saved.running || closed || error) return
-    if (!endpoint) error = 'Прежний IP-адрес Mac недоступен. Выберите адрес и запустите TFTP заново.'
+    if (!endpoint) error = 'Прежний IP-адрес компьютера недоступен. Выберите адрес и запустите TFTP заново.'
     else if (!folder || folder.identity !== saved.identity)
       error = 'Папка TFTP изменилась. Проверьте её перед запуском сервера.'
     else if (saved.running === true) await start()

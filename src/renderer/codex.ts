@@ -40,6 +40,7 @@ import { chatFiles, fileLabels } from './chat-files'
 import { projectSidebar, type OpenChat } from './projects'
 import { vmControl } from './vm-control'
 import { weeklyIndicator } from './weekly'
+import { compactFolder, isMac, hostName, shiftCommandKey } from './platform.ts'
 
 export const codexIcons = {
   ArrowDown,
@@ -237,7 +238,7 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
     const hint = el('library-note').textContent
     button('library-recover').title = hint || ''
     shortcut.title = ['Выбрать папку проектов и чатов', path, reason || hint].join('\n')
-    set('project-library-label', reason || path.replace(/^.*\//, '…/'))
+    set('project-library-label', reason || compactFolder(path))
     for (const id of ['library-path', 'library-location']) {
       set(id, path)
       el(id).title = path
@@ -419,7 +420,7 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
     set(
       'auth-note',
       signedOut
-        ? 'После входа Codex сможет без подтверждения читать и изменять файлы на Mac, выполнять команды и выходить в интернет.'
+        ? `После входа Codex сможет без подтверждения читать и изменять файлы на ${hostName}, выполнять команды и выходить в интернет.`
         : waiting
           ? s.loginCode
             ? 'Введите этот код в браузере на странице входа ChatGPT. Не сообщайте его другим людям.'
@@ -444,11 +445,11 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
     set(
       'hint',
       files.count
-        ? 'До отправки файлы остаются на Mac. Проверьте вложения на наличие паролей и личных данных.'
+        ? `До отправки файлы остаются на ${hostName}. Проверьте вложения на наличие паролей и личных данных.`
         : images.attachment
           ? 'Снимок прикреплён. Задайте вопрос или отправьте его без текста, чтобы получить описание.'
           : s.vmUse
-            ? 'Codex может делать снимки ВМ и управлять мышью и клавиатурой. Для остановки нажмите VM Use ещё раз или ⌘ + точка.'
+            ? `Codex может делать снимки ВМ и управлять мышью и клавиатурой. Для остановки нажмите VM Use ещё раз или ${isMac ? '⌘' : 'Ctrl'} + точка.`
             : canSee
               ? 'Нажмите на камеру, чтобы прикрепить экран ВМ. Снимок можно обрезать перед отправкой.'
               : s.target
@@ -818,7 +819,7 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
     if (a && a.id !== previous?.approval?.id) {
       history = false
       rememberView()
-      if (!visible) notify('Codex запрашивает подтверждение. Откройте чат (⇧⌘J).')
+      if (!visible) notify(`Codex запрашивает подтверждение. Откройте чат (${shiftCommandKey}J).`)
     }
     el('actions').hidden = !visible || !ready
     button('history').setAttribute('aria-pressed', String(history))

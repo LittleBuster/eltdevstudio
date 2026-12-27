@@ -40,19 +40,32 @@ function compatible(required: unknown, installed: string) {
   return (a - x || b - y || c - z) >= 0
 }
 
-// Read the Mach-O header directly. lipo on a clean Mac can prompt for CLT.
-async function arm64(binary: string) {
+export type MacArch = 'arm64' | 'x64'
+
+export function macUpdateArch(platform = process.platform, arch = process.arch): MacArch | null {
+  return platform === 'darwin' && (arch === 'arm64' || arch === 'x64') ? arch : null
+}
+
+// DMGs ship thin executables. Reading the Mach-O header directly avoids a
+// Command Line Tools prompt from lipo on a clean Mac.
+export function matchesMacExecutable(header: Buffer, arch: MacArch) {
+  const cpu = { arm64: 0x0100000c, x64: 0x01000007 }[arch]
+  return (
+    header.length >= 16 &&
+    header.readUInt32LE(0) === 0xfeedfacf &&
+    header.readUInt32LE(4) === cpu &&
+    header.readUInt32LE(12) === 2
+  )
+}
+
+async function checkArchitecture(binary: string) {
+  const arch = macUpdateArch()
+  if (!arch) throw invalid()
   const file = await open(binary, constants.O_RDONLY | constants.O_NOFOLLOW)
   const header = Buffer.alloc(16)
   try {
     const { bytesRead } = await file.read(header, 0, 16, 0)
-    if (
-      bytesRead !== 16 ||
-      header.readUInt32LE(0) !== 0xfeedfacf ||
-      header.readUInt32LE(4) !== 0x0100000c ||
-      header.readUInt32LE(12) !== 2
-    )
-      throw invalid()
+    if (bytesRead !== 16 || !matchesMacExecutable(header, arch)) throw invalid()
   } finally {
     await file.close()
   }
@@ -80,7 +93,7 @@ async function verify(path: string, version: string, signal: AbortSignal, team?:
     throw invalid()
   const os = (await run('/usr/bin/sw_vers', ['-productVersion'], command)).stdout.trim()
   if (!compatible(info.LSMinimumSystemVersion, os)) throw invalid()
-  await arm64(binary)
+  await checkArchitecture(binary)
   const args = ['--verify', '--strict', '--deep']
   if (team) args.push('-R=anchor apple generic and certificate leaf[subject.OU] = "' + team + '"')
   await run('/usr/bin/codesign', [...args, path], command)
@@ -139,8 +152,7 @@ async function retire(parent: string) {
 
 export async function prepareInstall(appPath: string, version: string, signal: AbortSignal) {
   if (
-    process.platform !== 'darwin' ||
-    process.arch !== 'arm64' ||
+    !macUpdateArch() ||
     !isAbsolute(appPath) ||
     basename(appPath) !== bundle ||
     !(await lstat(appPath)).isDirectory()

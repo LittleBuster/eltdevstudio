@@ -1,16 +1,18 @@
 import { execFileSync } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { macArch } from './macos-arch.mjs'
 
 // Also built independently by the PDF tests before the SPICE build in CI.
 export function buildPdfReader() {
+  if (!macArch) throw new Error('PDFKit requires an arm64 or x64 Mac')
   const build = join(import.meta.dirname, '../build')
   mkdirSync(build, { recursive: true })
   execFileSync(
     'clang',
     [
       '-arch',
-      'arm64',
+      macArch,
       '-Os',
       '-fobjc-arc',
       '-Wall',

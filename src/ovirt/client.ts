@@ -197,7 +197,7 @@ export class OvirtClient {
             throw Error('Имя сервера не совпадает с сертификатом. Проверьте адрес oVirt.')
           case 'net::ERR_CERT_DATE_INVALID':
             throw Error(
-              'Срок действия сертификата сервера не подходит. Проверьте дату на Mac и сертификат oVirt.',
+              'Срок действия сертификата сервера не подходит. Проверьте системную дату и сертификат oVirt.',
             )
           case 'net::ERR_NAME_NOT_RESOLVED':
             throw Error(

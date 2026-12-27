@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="112" height="22" viewBox="0 0 112 22" role="img" aria-label="TFTP · UDP">
+<title>TFTP · UDP</title>
+<rect x="0" y="0" width="112" height="22" rx="5" fill="#243446"/>
+<path d="M65 0h42q5 0 5 5v12q0 5-5 5H65z" stroke="none" stroke-width="0" fill="#78cfff"/>
+<g font-family="Arial, Helvetica, sans-serif" stroke-linecap="round" stroke-linejoin="round">
+<g transform="translate(6 4) scale(0.5833)"><path d="M12 12V2M7 7l5-5 5 5M4 15h16q2 0 2 2v3q0 2-2 2H4q-2 0-2-2v-3q0-2 2-2zM17 18.5h1" stroke="#78cfff" stroke-width="2" fill="none"/></g>
+<text x="44" y="15" font-size="12" fill="#eff7ff" font-weight="600" text-anchor="middle">TFTP</text>
+<text x="88.5" y="15" font-size="12" fill="#092131" font-weight="700" text-anchor="middle">UDP</text>
+</g></svg>

@@ -10,6 +10,7 @@ import {
 import { fileLimits, type ChatFile } from '../codex-api'
 import { node } from './codex-content'
 import { bridge } from './viewer'
+import { isMac, commandKey } from './platform.ts'
 
 const connection = (file: File) => /\.vv\s*$/i.test(file.name)
 const displayName = (name: string) => name.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '�')
@@ -120,7 +121,7 @@ export function chatFiles(
     let total = Array.from(entries).reduce((sum, entry) => sum + entry.bytes, 0)
     for (const file of files) {
       if (connection(file)) {
-        error('Файлы подключения .vv могут содержать пароли. Откройте их через ⌘O.')
+        error(`Файлы подключения .vv могут содержать пароли. Откройте их через ${commandKey}O.`)
         continue
       }
       if (entries.size >= fileLimits.count) {
@@ -158,10 +159,9 @@ export function chatFiles(
   panel.addEventListener('keydown', (event) => {
     if (
       !chat.hidden &&
-      event.metaKey &&
+      (isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey) &&
       event.shiftKey &&
       !event.altKey &&
-      !event.ctrlKey &&
       event.code === 'KeyA'
     ) {
       event.preventDefault()

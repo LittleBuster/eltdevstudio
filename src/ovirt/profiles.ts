@@ -1,14 +1,5 @@
 import { createHash, randomUUID, X509Certificate } from 'node:crypto'
-import {
-  closeSync,
-  constants,
-  fstatSync,
-  openSync,
-  readFileSync,
-  renameSync,
-  unlinkSync,
-  writeFileSync,
-} from 'node:fs'
+import { readPrivate, writePrivate } from '../private-file.ts'
 import type { OvirtDraft, OvirtProfile } from '../ovirt-api.ts'
 import { isVmId, normalizeAddress } from './client.ts'
 import type { OvirtTrust } from './tls.ts'
@@ -121,27 +112,14 @@ function checkProfiles(rows: Stored[]) {
 }
 
 function read(file: string): Stored[] {
-  let fd: number | undefined
   try {
-    fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
-    const stat = fstatSync(fd)
-    if (
-      !stat.isFile() ||
-      stat.nlink !== 1 ||
-      stat.mode & 0o077 ||
-      stat.size > maxBytes ||
-      (process.getuid && stat.uid !== process.getuid())
-    )
-      throw Error()
-    const data = JSON.parse(readFileSync(fd, 'utf8'))
+    const data = JSON.parse(readPrivate(file, maxBytes))
     if (data.version !== 1 || Object.keys(data).length !== 2) throw Error()
     checkProfiles(data.profiles)
     return data.profiles
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') return []
     throw Error('Не удалось прочитать настройки серверов oVirt. Проверьте файл и права доступа.')
-  } finally {
-    if (fd !== undefined) closeSync(fd)
   }
 }
 
@@ -173,14 +151,9 @@ export class OvirtProfiles {
     checkProfiles(rows)
     const data = JSON.stringify({ version: 1, profiles: rows })
     if (Buffer.byteLength(data) > maxBytes) throw Error('Список серверов oVirt слишком большой.')
-    const temp = this.#file + '.' + randomUUID()
     try {
-      writeFileSync(temp, data, { mode: 0o600, flag: 'wx', flush: true })
-      renameSync(temp, this.#file)
+      writePrivate(this.#file, data)
     } catch {
-      try {
-        unlinkSync(temp)
-      } catch {}
       throw Error('Не удалось сохранить настройки серверов oVirt.')
     }
     this.#rows = rows
@@ -207,7 +180,7 @@ export class OvirtProfiles {
       if (!Buffer.isBuffer(bytes) || !bytes.length || bytes.includes(plain)) throw Error()
       return bytes.toString('base64')
     } catch {
-      throw Error('Не удалось защитить пароль oVirt. Проверьте доступ к связке ключей macOS.')
+      throw Error('Не удалось защитить пароль oVirt. Проверьте доступ к связке ключей пользователя.')
     }
   }
 
@@ -242,7 +215,7 @@ export class OvirtProfiles {
       rotated = decoded.shouldReEncrypt
     } catch {
       throw Error(
-        'Не удалось прочитать пароль oVirt. Проверьте связку ключей macOS или введите пароль заново.',
+        'Не удалось прочитать пароль oVirt. Проверьте связку ключей пользователя или введите пароль заново.',
       )
     }
     this.#checkCurrent(row)

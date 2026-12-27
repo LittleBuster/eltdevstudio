@@ -18,7 +18,14 @@ type Options = {
   probe: (binary: string) => Promise<void>
 }
 
-const files = { downloadRelease, extractRelease, latestRelease, verifyBinary }
+const files = {
+  downloadRelease,
+  extractRelease,
+  latestRelease,
+  verifyBinary,
+  bundledOnly: process.platform !== 'darwin',
+}
+const [cli] = binaries
 type Installation = { version: string; file: string }
 const managed = /^([0-9.]+|\.partial)-[A-Za-z0-9]{6}$/
 
@@ -59,7 +66,7 @@ async function installations(folder: string) {
     }
     if (version === '.partial') {
       await retire(dir)
-    } else if (stable(version)) all.push({ version, file: join(dir, 'codex') })
+    } else if (stable(version)) all.push({ version, file: join(dir, cli) })
   }
   return all.sort((a, b) => (a.version === b.version ? 0 : newer(a.version, b.version) ? -1 : 1))
 }
@@ -88,13 +95,20 @@ export function createRuntime(options: Options, io = files) {
   }
 
   async function initialize() {
-    const file = join(options.bundled, 'codex')
+    const file = join(options.bundled, cli)
     try {
       active = { file, version: await io.verifyBinary(file, signal) }
     } catch {
       /* A verified local update can still be used. */
     }
     if (signal.aborted) return
+    // macOS authenticates updates by Apple team and executable identifier.
+    // On Linux and Windows only the pinned pair from the app is eligible.
+    if (io.bundledOnly) {
+      if (active) emit({ phase: 'idle' })
+      else emit({ phase: 'error', message: 'Не удалось проверить комплект Codex. Переустановите SpiceBridge512.' })
+      return
+    }
     try {
       const cached = await installations(await prepare(options.root))
       let keep = 0
@@ -126,6 +140,10 @@ export function createRuntime(options: Options, io = files) {
   async function update() {
     await init()
     if (signal.aborted) return
+    if (io.bundledOnly) {
+      if (active) emit({ phase: 'ready', message: 'Codex обновляется вместе со SpiceBridge512.' })
+      return
+    }
     emit({ phase: 'checking' })
     let latest: string | undefined, stage: string | undefined
     let failure = 'Не удалось проверить обновления Codex. Проверьте подключение к интернету.'
@@ -155,7 +173,7 @@ export function createRuntime(options: Options, io = files) {
       failure = 'Не удалось проверить архив или подпись OpenAI.'
       emit({ phase: 'verifying', latest, progress: 94 })
       await io.extractRelease(stage, signal)
-      const binary = join(stage, 'codex')
+      const binary = join(stage, cli)
       if ((await io.verifyBinary(binary, signal)) !== latest) throw Error()
       signal.throwIfAborted()
       failure = 'Новая версия Codex не прошла проверку совместимости.'
@@ -166,7 +184,7 @@ export function createRuntime(options: Options, io = files) {
       failure = 'Не удалось установить обновление Codex.'
       await rename(stage, path)
       stage = undefined
-      active = { version: latest, file: join(path, 'codex') }
+      active = { version: latest, file: join(path, cli) }
       emit({ phase: 'ready', latest, progress: 100, message: 'Codex обновлён до ' + latest + '.' })
     } catch {
       emit({

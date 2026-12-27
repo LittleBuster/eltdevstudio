@@ -1,12 +1,19 @@
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <mstcpip.h>
+#else
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <sys/socket.h>
+#endif
+
 #include "node.hpp"
 #include "playback.hpp"
 #include "surface.hpp"
 
 #include <spice/vd_agent.h>
 #include <uv.h>
-#include <netinet/in.h>
-#include <netinet/tcp.h>
-#include <sys/socket.h>
 
 #include <functional>
 #include <memory>
@@ -36,12 +43,7 @@ struct FileSend {
     gint64 deadline = g_get_monotonic_time() + 90 * G_USEC_PER_SEC;
     const char* failure = nullptr;
 
-    void cancel(const char* error = nullptr) {
-        if (!task || !deadline) return;
-        deadline = 0;
-        failure = error;
-        spice_file_transfer_task_cancel(task);
-    }
+    void cancel(const char* error = nullptr);
 
     ~FileSend() {
         if (task) g_signal_handlers_disconnect_by_data(task, this);
@@ -124,10 +126,23 @@ struct Client {
         GSocket* socket = nullptr;
         g_object_get(main, "socket", &socket, nullptr);
         if (!socket) return;
+#if defined(__APPLE__)
         tcp_connection_info info{};
         socklen_t len = sizeof(info);
         if (getsockopt(g_socket_get_fd(socket), IPPROTO_TCP, TCP_CONNECTION_INFO, &info, &len) == 0)
             post("stats", [ms = info.tcpi_srtt](js::Object& e) { e.number("rtt", ms); });
+#elif defined(__linux__)
+        tcp_info info{};
+        socklen_t len = sizeof(info);
+        if (getsockopt(g_socket_get_fd(socket), IPPROTO_TCP, TCP_INFO, &info, &len) == 0)
+            post("stats", [ms = (info.tcpi_rtt + 500) / 1000](js::Object& e) { e.number("rtt", ms); });
+#elif defined(_WIN32) && defined(SIO_TCP_INFO)
+        TCP_INFO_v0 info{};
+        DWORD version = 0, bytes = 0;
+        if (WSAIoctl(static_cast<SOCKET>(g_socket_get_fd(socket)), SIO_TCP_INFO, &version,
+                     sizeof(version), &info, sizeof(info), &bytes, nullptr, nullptr) == 0)
+            post("stats", [ms = (info.RttUs + 500) / 1000](js::Object& e) { e.number("rtt", ms); });
+#endif
         g_object_unref(socket);
     }
 
@@ -234,6 +249,25 @@ struct Client {
         napi_close_handle_scope(self->env, scope);
     }
 };
+
+void FileSend::cancel(const char* error) {
+    if (!task || !deadline) return;
+    deadline = 0;
+    failure = error;
+#ifdef SB512_SYSTEM_SPICE
+    // Stock spice-gtk may only observe cancellation on the next I/O, even
+    // when the guest has stopped replying. Retire our UI transfer now. The
+    // operation still owns this context until its async completion callback.
+    if (owner) {
+        owner->fileEvent(id, error ? "error" : "cancelled",
+                         spice_file_transfer_task_get_transferred_bytes(task),
+                         spice_file_transfer_task_get_total_bytes(task), error);
+        owner->upload = nullptr;
+        owner = nullptr;
+    }
+#endif
+    spice_file_transfer_task_cancel(task);
+}
 
 void onChannelEvent(SpiceChannel* channel, SpiceChannelEvent event, Client* c) {
     if (c->stopping) return;
@@ -345,7 +379,17 @@ void onFileDone(GObject* source, GAsyncResult* result, gpointer data) {
     if (!c) return;
     c->upload = nullptr;
     auto* task = file->task;
+    if (!task) {
+        c->fileEvent(file->id, "error", 0, 0, "Не удалось создать передачу SPICE.");
+        return;
+    }
+#ifdef SB512_SYSTEM_SPICE
+    // The distribution library reports guest acknowledgement through
+    // file_copy_finish. Only our bundled macOS patch exposes individual codes.
+    const auto status = success ? VD_AGENT_FILE_XFER_STATUS_SUCCESS : VD_AGENT_FILE_XFER_STATUS_ERROR;
+#else
     const auto status = GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(task), "spicebridge-xfer-status"));
+#endif
     const auto total = spice_file_transfer_task_get_total_bytes(task);
     const auto sent = spice_file_transfer_task_get_transferred_bytes(task);
     // 100% in the progress callback only means local bytes are flushed.
@@ -531,6 +575,9 @@ void configure(Client* c, const js::Options& options) {
     // redirection is disabled later. Construct just the session GObject.
     auto* session = c->session = SPICE_SESSION(g_object_new(
         SPICE_TYPE_SESSION, "enable-usbredir", FALSE, nullptr));
+#ifdef SB512_SYSTEM_SPICE
+    configureSystemAudio(session);
+#endif
     c->disabled = options.strings("disableChannels");
     c->sync = options.flag("clipboard");
     c->audio.mute(options.flag("muted"));
@@ -538,7 +585,10 @@ void configure(Client* c, const js::Options& options) {
         "host", options.text("host").c_str(),
         "enable-smartcard", FALSE,
         "enable-audio", !c->blocked("playback"),
-        "gl-scanout", FALSE, nullptr);
+#ifndef _WIN32
+        "gl-scanout", FALSE,
+#endif
+        nullptr);
     const int port = options.number("port"), tls = options.number("tlsPort");
     if (port > 0) g_object_set(session, "port", std::to_string(port).c_str(), nullptr);
     if (tls > 0) g_object_set(session, "tls-port", std::to_string(tls).c_str(), nullptr);

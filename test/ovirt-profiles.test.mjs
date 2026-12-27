@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID, X509Certificate } from 'node:crypto'
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, linkSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { rootCertificates } from 'node:tls'
@@ -70,7 +70,7 @@ test('oVirt profiles normalize portal URLs, persist private metadata and resolve
   assert.deepEqual(rows, [{ ...profile, autoConnect: [vm] }])
   rows[0].autoConnect.length = 0
   assert.deepEqual(restored.get(profile.id).autoConnect, [vm])
-  assert.equal(statSync(file).mode & 0o777, 0o600)
+  if (process.platform !== 'win32') assert.equal(statSync(file).mode & 0o777, 0o600)
   assert.deepEqual(readdirSync(dir), ['profiles.json'])
   assert.equal(data().includes(draft.password), false)
   assert.equal(vault.reads, 0)
@@ -241,9 +241,17 @@ test('oVirt rejects corrupt, untrusted or redirected files without decrypting cr
     writeFileSync(file, JSON.stringify({ version: 1, profiles }))
     assert.throws(load, /настройки серверов/)
   }
-  symlinkSync(file, file + '.alias')
+  if (process.platform === 'win32') linkSync(file, file + '.alias')
+  else symlinkSync(file, file + '.alias')
   assert.throws(() => new OvirtProfiles(file + '.alias', vault), /настройки серверов/)
   assert.equal(vault.reads, 0)
+})
+
+test('oVirt rejects a valid profile file with inherited Windows ACLs or public Unix permissions', (t) => {
+  const { file, load } = fixture(t)
+  writeFileSync(file, JSON.stringify({ version: 1, profiles: [] }))
+  if (process.platform !== 'win32') chmodSync(file, 0o644)
+  assert.throws(load, /настройки серверов/)
 })
 
 test('oVirt startup selection is idempotent and bounded across servers', async (t) => {

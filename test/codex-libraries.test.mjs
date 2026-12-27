@@ -13,7 +13,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import { chatLibraries } from '../src/codex/libraries.ts'
 import { chatProjects } from '../src/codex/projects.ts'
 import { profile } from '../src/codex/server.ts'
@@ -56,7 +56,7 @@ test('restart and A → B → A restore the selected library, labels, last threa
   label(first, 'alpha')
   writeFileSync(file, 'external A')
   const cacheA = first.sqliteHome
-  assert.ok(cacheA.startsWith(root + '/'))
+  assert.ok(cacheA.startsWith(root + sep))
   const next = make(b)
   next.open()
   assert.deepEqual(next.state, { path: a, custom: true })
@@ -120,7 +120,7 @@ test('picker cancellation, invalid foreign data and symlinks do not alter the se
   mkdirSync(data)
   await assert.rejects(make(b).pick(false), /недоступна/)
   writeFileSync(join(data, 'library.id'), '12345678-1234-1234-1234-123456789012')
-  symlinkSync(target, join(data, 'sessions'))
+  symlinkSync(target, join(data, 'sessions'), process.platform === 'win32' ? 'junction' : 'dir')
   await assert.rejects(make(b).pick(false), /недоступна/)
   assert.equal(realpathSync(sessions), target)
 })

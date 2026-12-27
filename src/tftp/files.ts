@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { constants, type BigIntStats } from 'node:fs'
 import { link, lstat, open, opendir, realpath, unlink, type FileHandle } from 'node:fs/promises'
-import { isAbsolute, join, resolve } from 'node:path'
+import { basename, isAbsolute, join, parse, resolve } from 'node:path'
 
 type Request = { name: string; direction: 'read' | 'write'; size?: number; signal: AbortSignal }
 type Entry = { name: string; size: number; modified: number }
@@ -23,7 +23,8 @@ const maxUpload = 4 * 1024 ** 3
 const maxEntries = 2000
 // Darwin's O_NOFOLLOW_ANY (sys/fcntl.h) also checks the parent components.
 // The two flags are mutually exclusive on macOS.
-const noFollow = process.platform === 'darwin' ? 0x20000000 : constants.O_NOFOLLOW
+const windows = process.platform === 'win32'
+const noFollow = process.platform === 'darwin' ? 0x20000000 : (constants.O_NOFOLLOW ?? 0)
 const fileOrder = new Intl.Collator('ru', { numeric: true })
 const info = (path: string) => lstat(path, { bigint: true })
 const same = (a: BigIntStats, b: BigIntStats) => a.dev === b.dev && a.ino === b.ino
@@ -51,7 +52,7 @@ function failure(error: unknown) {
       return exists()
     case 'ENOTSUP':
     case 'EOPNOTSUPP':
-      return new FileError(2, 'Файловая система не поддерживает эту операцию. Выберите папку на APFS.')
+      return new FileError(2, 'Файловая система не поддерживает эту операцию. Выберите другую папку.')
     case 'EDQUOT':
     case 'ENOSPC':
     case 'EFBIG':
@@ -61,7 +62,22 @@ function failure(error: unknown) {
   }
 }
 
-// Electron treats *.asar as a virtual filesystem. A peer can only name a direct child.
+// Win32 strips trailing dots/spaces and interprets even e.g. NUL.bin as a device.
+function unsafeComponent(name: string) {
+  return (
+    /[<>:"|?*]|[ .]$|\.asar$/i.test(name) ||
+    /^(?:con|prn|aux|nul|conin\$|conout\$|clock\$|(?:com|lpt)[0-9¹²³]) *(?:\.|$)/i.test(name)
+  )
+}
+
+// No UNC shares, device namespace, drive-relative paths or virtual archive parents.
+function unsafeFolder(path: string) {
+  if (!isAbsolute(path) || path === parse(path).root) return true
+  if (windows) return !/^[a-z]:[\\/]/i.test(path) || path.slice(3).split(/[\\/]/).some(unsafeComponent)
+  return /\.asar(\/|$)/i.test(path) || path.split('/').includes('..')
+}
+
+// Only direct children, with the same names permitted for listing, GET and PUT.
 function validName(name: string) {
   return (
     typeof name === 'string' &&
@@ -69,19 +85,19 @@ function validName(name: string) {
     Buffer.byteLength(name) <= 255 &&
     !name.startsWith('.') &&
     !/[\\/:\p{Cc}\p{Cf}\p{Cs}\p{Default_Ignorable_Code_Point}\u2028\u2029\ufffd]/u.test(name) &&
-    !/\.asar$/i.test(name)
+    !unsafeComponent(name)
   )
 }
 
 export async function openFolder(path: string): Promise<TftpFolder> {
   let root: string, directory: BigIntStats
   try {
-    if (!isAbsolute(path) || /\.asar(\/|$)/i.test(path) || path.split('/').includes('..')) throw unavailable()
+    if (unsafeFolder(path)) throw unavailable()
     path = resolve(path)
     directory = await info(path)
     if (!directory.isDirectory()) throw unavailable()
     root = await realpath(path)
-    if (root === '/' || /\.asar(\/|$)/i.test(root) || !same(directory, await info(root))) throw unavailable()
+    if (unsafeFolder(root) || !same(directory, await info(root))) throw unavailable()
   } catch {
     throw unavailable()
   }
@@ -170,7 +186,9 @@ export async function openFolder(path: string): Promise<TftpFolder> {
       } else {
         const before = await info(target)
         if (!regular(before)) throw denied()
-        file = await open(target, constants.O_RDONLY | constants.O_NONBLOCK | noFollow)
+        // An 8.3 alias must not expose a dotfile, temporary upload or *.asar.
+        if (windows && basename(await realpath(target)).toLowerCase() !== name.toLowerCase()) throw denied()
+        file = await open(target, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | noFollow)
         identity = await file.stat({ bigint: true })
         if (!regular(identity) || !same(before, identity)) throw denied()
         size = Number(identity.size)

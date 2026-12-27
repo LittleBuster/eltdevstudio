@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="141" height="22" viewBox="0 0 141 22" role="img" aria-label="Electron · Node.js">
+<title>Electron · Node.js</title>
+<rect x="0" y="0" width="141" height="22" rx="5" fill="#243446"/>
+<path d="M80 0h56q5 0 5 5v12q0 5-5 5H80z" stroke="none" stroke-width="0" fill="#ffd08b"/>
+<g font-family="Arial, Helvetica, sans-serif" stroke-linecap="round" stroke-linejoin="round">
+<g transform="translate(6 4) scale(0.5833)"><path d="m7 6-6 6 6 6m10-12 6 6-6 6M14 3l-4 18" stroke="#ffd08b" stroke-width="2" fill="none"/></g>
+<text x="51.5" y="15" font-size="12" fill="#eff7ff" font-weight="600" text-anchor="middle">Electron</text>
+<text x="110.5" y="15" font-size="12" fill="#092131" font-weight="700" text-anchor="middle">Node.js</text>
+</g></svg>

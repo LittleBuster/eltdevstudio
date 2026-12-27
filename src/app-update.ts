@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { open } from 'node:fs/promises'
 import { pipeline } from 'node:stream/promises'
 import type { AppUpdate } from './codex-api.ts'
-import { prepareInstall } from './app-update-macos.ts'
+import { macUpdateArch, prepareInstall, type MacArch } from './app-update-macos.ts'
 
 const project = 'LittleBuster/spicebridge512'
 const latest = 'https://api.github.com/repos/' + project + '/releases/latest'
@@ -29,8 +29,9 @@ function newer(a: string, b: string) {
   return (x[0] - y[0] || x[1] - y[1] || x[2] - y[2]) > 0
 }
 
-export function parseAppRelease(info: unknown, installed: string): Release | null {
+export function parseAppRelease(info: unknown, installed: string, arch = macUpdateArch()): Release | null {
   const invalid = () => new Error('Не удалось проверить сведения о выпуске SpiceBridge512.')
+  if (!arch) return null
   if (!info || typeof info !== 'object' || !versionPattern.test(installed)) throw invalid()
   const { tag_name: tag, body, draft, prerelease, assets } = info as Record<string, unknown>
   if (
@@ -43,7 +44,7 @@ export function parseAppRelease(info: unknown, installed: string): Release | nul
     throw invalid()
   const version = tag.slice(1)
   if (!newer(version, installed)) return null
-  const name = 'SpiceBridge512-' + version + '-arm64.dmg'
+  const name = 'SpiceBridge512-' + version + '-' + arch + '.dmg'
   const url = 'https://github.com/' + project + '/releases/download/' + tag + '/' + name
   const matches = Array.isArray(assets) ? assets.filter((a) => a?.name === name) : []
   const asset = matches[0]
@@ -87,7 +88,7 @@ async function* bytes(response: Response, limit: number) {
   }
 }
 
-async function check(version: string, signal: AbortSignal) {
+async function check(version: string, signal: AbortSignal, arch: MacArch) {
   const res = await fetch(latest, {
     headers: { ...headers, Accept: 'application/vnd.github+json' },
     redirect: 'error',
@@ -99,7 +100,7 @@ async function check(version: string, signal: AbortSignal) {
   }
   const chunks = []
   for await (const chunk of bytes(res, 2 * 1024 * 1024)) chunks.push(chunk)
-  return parseAppRelease(JSON.parse(Buffer.concat(chunks).toString('utf8')), version)
+  return parseAppRelease(JSON.parse(Buffer.concat(chunks).toString('utf8')), version, arch)
 }
 
 async function download(release: Release, path: string, abort: AbortSignal, progress: Progress) {
@@ -135,7 +136,7 @@ async function download(release: Release, path: string, abort: AbortSignal, prog
   progress(received)
 }
 
-export function createAppUpdater(options: Options, prepare = prepareInstall) {
+export function createAppUpdater(options: Options, prepare = prepareInstall, arch = macUpdateArch()) {
   const { version, appPath } = options
   const control = new AbortController()
   const { signal } = control
@@ -213,6 +214,9 @@ export function createAppUpdater(options: Options, prepare = prepareInstall) {
   return {
     async request(action: Action): Promise<AppUpdate> {
       if (signal.aborted || busy || state.phase === 'installing') return { ...state }
+      if (!arch) {
+        return { ...state, message: 'Для этой платформы скачайте обновление из выпусков SpiceBridge512 на GitHub.' }
+      }
       busy = true
       try {
         if (action === 'dismiss') {
@@ -222,7 +226,7 @@ export function createAppUpdater(options: Options, prepare = prepareInstall) {
           release = null
           emit({ phase: 'checking' })
           try {
-            release = await check(version, signal)
+            release = await check(version, signal, arch)
             if (release) emit({ phase: 'available', latest: release.version, notes: release.notes })
             else emit({ phase: 'current', message: 'Новых выпусков SpiceBridge512 нет.' })
           } catch {

@@ -41,7 +41,7 @@ export function createFileTransfers(options: Options) {
       jobs.set(channel, { sessionId, transfer })
       options.notify(sessionId, transfer)
     } catch {
-      options.problem('Не удалось открыть файл для отправки. Проверьте доступ к нему на Mac.')
+      options.problem('Не удалось открыть файл для отправки. Проверьте права доступа.')
     } finally {
       if (picker === channel) picker = undefined
     }

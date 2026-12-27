@@ -6,10 +6,11 @@ import { mkdtempSync, mkdirSync, rmSync, statSync, readFileSync, writeFileSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createAppUpdater, parseAppRelease } from '../src/app-update.ts'
+import { macUpdateArch, matchesMacExecutable } from '../src/app-update-macos.ts'
 
 const body = Buffer.from('QA DMG')
-function metadata() {
-  const name = 'SpiceBridge512-0.10.0-arm64.dmg'
+function metadata(arch = 'arm64') {
+  const name = 'SpiceBridge512-0.10.0-' + arch + '.dmg'
   return {
     tag_name: 'v0.10.0',
     draft: false,
@@ -32,7 +33,7 @@ function folder(t) {
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   return dir
 }
-function fixture(t, respond, override = {}) {
+function fixture(t, respond, override = {}, arch = 'arm64') {
   const dir = folder(t)
   const calls = [],
     events = [],
@@ -64,6 +65,7 @@ function fixture(t, respond, override = {}) {
         },
       }
     },
+    arch,
   )
   t.mock.method(globalThis, 'fetch', async (url, init) => {
     assert.equal(new Headers(init.headers).has('authorization'), false)
@@ -76,10 +78,53 @@ function fixture(t, respond, override = {}) {
   return { ...updater, calls, events, actions }
 }
 
+test('only macOS on x64 or arm64 can check or install DMGs', async (t) => {
+  for (const [platform, cpu] of [['linux', 'x64'], ['win32', 'x64'], ['darwin', 'ia32']]) {
+    assert.equal(macUpdateArch(platform, cpu), null)
+  }
+  const updater = fixture(t, () => Response.json(metadata()), {}, null)
+  assert.equal((await updater.request('check')).phase, 'idle')
+  assert.match((await updater.request('install')).message, /GitHub/)
+  assert.deepEqual(updater.calls, [])
+  assert.deepEqual(updater.actions, [])
+  assert.deepEqual(updater.events, [])
+})
+
+for (const [arch, cpu] of [['arm64', 0x0100000c], ['x64', 0x01000007]]) {
+  test('select only the ' + arch + ' DMG from a multi-platform release', async (t) => {
+    assert.equal(macUpdateArch('darwin', arch), arch)
+    const data = metadata(arch)
+    const wrong = metadata(arch === 'x64' ? 'arm64' : 'x64')
+    assert.throws(() => parseAppRelease(wrong, '0.9.9', arch))
+    data.assets.unshift(...wrong.assets, { name: 'SpiceBridge512-0.10.0-x64.exe' })
+    const u = fixture(t, (n) => n === 1 ? Response.json(data) : new Response(body), {}, arch)
+    assert.equal((await u.request('check')).phase, 'available')
+    await u.request('install')
+    assert.equal(u.calls[1], metadata(arch).assets[0].browser_download_url)
+    assert.deepEqual(u.actions, ['prepare', 'verify', 'start', 'quit'])
+  })
+
+  test('reject mismatched or invalid ' + arch + ' Mach-O executable headers', () => {
+    const header = Buffer.alloc(16)
+    header.writeUInt32LE(0xfeedfacf)
+    header.writeUInt32LE(cpu, 4)
+    header.writeUInt32LE(2, 12)
+    assert.ok(matchesMacExecutable(header, arch))
+    assert.ok(!matchesMacExecutable(header, arch === 'x64' ? 'arm64' : 'x64'))
+    assert.ok(!matchesMacExecutable(header.subarray(0, 15), arch))
+    header.writeUInt32LE(6, 12)
+    assert.ok(!matchesMacExecutable(header, arch))
+    header.writeUInt32LE(2, 12)
+    header.writeUInt32LE(0xcafebabe)
+    assert.ok(!matchesMacExecutable(header, arch))
+  })
+}
+
 test('release metadata requires one exact, stable arm64 artifact with a GitHub digest', () => {
   const data = metadata()
-  assert.equal(parseAppRelease(data, '0.9.9').version, '0.10.0')
-  for (const version of ['0.10.0', '0.10.1', '1.0.0']) assert.equal(parseAppRelease(data, version), null)
+  const parse = (input, version = '0.9.9') => parseAppRelease(input, version, 'arm64')
+  assert.equal(parse(data).version, '0.10.0')
+  for (const version of ['0.10.0', '0.10.1', '1.0.0']) assert.equal(parse(data, version), null)
   for (const diff of [
     { prerelease: true },
     { draft: true },
@@ -88,7 +133,7 @@ test('release metadata requires one exact, stable arm64 artifact with a GitHub d
     { assets: [] },
     { assets: [...data.assets, ...data.assets] },
   ])
-    assert.throws(() => parseAppRelease({ ...data, ...diff }, '0.9.9'))
+    assert.throws(() => parse({ ...data, ...diff }))
   for (const diff of [
     { state: 'open' },
     { size: -1 },
@@ -97,7 +142,7 @@ test('release metadata requires one exact, stable arm64 artifact with a GitHub d
     { name: 'test.dmg' },
     { browser_download_url: 'https://github.com/other/file' },
   ])
-    assert.throws(() => parseAppRelease({ ...data, assets: [{ ...data.assets[0], ...diff }] }, '0.9.9'))
+    assert.throws(() => parse({ ...data, assets: [{ ...data.assets[0], ...diff }] }))
 })
 
 test('no published releases is a normal result and dismiss invalidates the previous offer', async (t) => {

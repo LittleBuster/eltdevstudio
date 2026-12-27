@@ -16,6 +16,7 @@ import {
   type Layout,
 } from './geometry'
 import { scans, shortcuts } from './keys'
+import { isMac } from './platform.ts'
 export type { Filter, Session, Zoom }
 
 export const bridge = (window as Window & typeof globalThis & { spice: Client }).spice
@@ -641,7 +642,8 @@ export class Viewer {
       if (!this.visible) return
       this.vmAction?.abort()
       e.preventDefault()
-      if (e.metaKey || (e.ctrlKey && !this.pressed.has(29) && !this.pressed.has(0x11d))) {
+      const pinch = e.ctrlKey && !this.pressed.has(29) && !this.pressed.has(0x11d)
+      if ((isMac ? e.metaKey : e.ctrlKey) || pinch) {
         this.zoomBy(Math.exp(clamp(-e.deltaY * 0.008, -0.36, 0.36)), point(e))
         return
       }
