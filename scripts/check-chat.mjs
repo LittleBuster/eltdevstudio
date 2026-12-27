@@ -37,6 +37,8 @@ function attachmentFromInput(rows) {
 let count = 0,
   sawVmUse = false,
   sawImage = false,
+  offeredExec = false,
+  requestExec = false,
   offeredDelegation = false
 const provider = createServer(async (req, res) => {
   if (req.method !== 'POST' || req.url !== '/v1/responses') {
@@ -48,6 +50,15 @@ const provider = createServer(async (req, res) => {
   for await (const part of req) data.push(part)
   const body = JSON.parse(Buffer.concat(data))
   if (!count) {
+    // Recent models receive incremental definitions in additional_tools.
+    const tools = [
+      ...(body.tools ?? []),
+      ...body.input.flatMap((row) => (row.type === 'additional_tools' ? row.tools : [])),
+    ]
+    offeredExec = tools.some(
+      (ns) =>
+        ns.name === 'functions' && ns.tools?.some((tool) => tool.type === 'custom' && tool.name === 'exec'),
+    )
     offeredDelegation = JSON.stringify(body).includes('spawn_agent')
     sawImage = body.input?.some((row) => row.role === 'user' && hasImage(row.content))
   }
@@ -56,11 +67,29 @@ const provider = createServer(async (req, res) => {
     (row) => row.type === 'function_call_output' && row.call_id === 'test-' + (n - 1),
   )
   if (output) results.set(n - 1, output.output)
+  const exec = body.input?.find(
+    (row) => row.type === 'custom_tool_call_output' && row.call_id === 'code-mode',
+  )
+  if (exec) results.set('code-mode', exec.output)
   const id = 'smoke-' + n
   res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' })
   const event = (obj) => res.write('event: ' + obj.type + '\ndata: ' + JSON.stringify(obj) + '\n\n')
   event({ type: 'response.created', response: { id } })
-  if ([1, 3, 5, 7, 9, 10, 11].includes(n)) {
+  if (requestExec) {
+    requestExec = false
+    // A direct MCP function_call bypasses the code-mode host and can pass
+    // even when the real model's only route to Buffer512 is broken.
+    event({
+      type: 'response.output_item.done',
+      item: {
+        type: 'custom_tool_call',
+        namespace: 'functions',
+        name: 'exec',
+        input: 'text(await tools.mcp__spicebridge512__project_status({}))',
+        call_id: 'code-mode',
+      },
+    })
+  } else if ([1, 3, 5, 7, 9, 10, 11].includes(n)) {
     let args = {}
     if (n === 9)
       sawVmUse = body.input.some(
@@ -137,7 +166,10 @@ appendFileSync(
     '/v1"\nwire_api="responses"\nrequires_openai_auth=false\nrequest_max_retries=0\nstream_max_retries=0\n',
 )
 let active,
+  pairingPeer,
+  statusPeer,
   calls = 0,
+  statusCalls = 0,
   commands = 0,
   screens = 0,
   deltas = 0
@@ -147,6 +179,7 @@ const chat = createChat({
   projectRoot: root,
   cwd: paths.cwd,
   target: () => target,
+  invitation: () => 'fixture-invite',
   screenSession: () => target?.id,
   async requestInput(id, input, signal) {
     assert.equal(id, target.id)
@@ -186,11 +219,20 @@ const shutdown = listen(
   root,
   (modes) => {
     assert.ok(modes.embedded)
+    const peer = Symbol('embedded MCP connection')
     return chat.guard({
-      async call(name) {
+      async call(name, args) {
+        assert.deepEqual(args, {})
+        if (name === 'project_status') {
+          statusPeer = peer
+          statusCalls++
+          return 'offline-project-status'
+        }
         assert.equal(name, 'start_edit_session')
         calls++
-        return 'guest-smoke'
+        if (calls === 1) return 'guest-smoke'
+        pairingPeer = peer
+        return 'Код сверки 01234567. Test'
       },
       close() {},
     })
@@ -329,6 +371,22 @@ try {
   assert.equal(resumedVm.projectId, project.id)
   assert.equal(resumedVm.vmUse, undefined)
   checkState(resumedVm)
+  // The pairing button uses the active thread's MCP connection directly.
+  const beforePairing = count
+  const paired = await chat.request({ action: 'pairMcp', sessionId: target.id, invitation: 'fixture-invite' })
+  assert.equal(paired.pairingCode, '01234567', paired.error)
+  assert.equal(count, beforePairing, 'Pairing must not request a model response')
+  assert.equal(calls, 2, 'Expected one manual pairing request')
+  if (offeredExec) {
+    requestExec = true
+    await send('Проверь статус проекта через Buffer512.')
+    assert.match(JSON.stringify(results.get('code-mode') ?? null), /offline-project-status/)
+    assert.equal(statusCalls, 1)
+    assert.equal(statusPeer, pairingPeer, 'The chat must keep the MCP session opened by the pairing button')
+    console.log('Direct MCP pairing + Codex functions.exec → spicebridge512.project_status on same peer OK')
+  } else {
+    console.log('Code-mode test skipped: selected model does not advertise functions.exec')
+  }
   console.log(
     'Packaged Codex + MCP, VM Use, capture, log search, PDF, approval, stream and project resume OK',
   )

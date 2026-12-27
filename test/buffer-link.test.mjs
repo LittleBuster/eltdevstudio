@@ -198,6 +198,97 @@ test('disconnect aborts a pending probe and no STOP or retry can reach a replace
   assert.ok(frames.every((frame) => frame.id === 'alpha'))
 })
 
+test('only a fresh EDIT frame from the pinned guest publishes an opaque invitation', async (t) => {
+  const { host, request, notifications, frames } = fixture(t)
+  const id = 'a-_0123456789ABC'
+  const offer = 'B512 EDIT ' + id
+  await request('connect', { id: 'alpha' })
+  host.receive('beta', offer)
+  for (const invalid of [
+    ' ' + offer,
+    offer.slice(0, -1),
+    offer + 'x',
+    offer + ' '.repeat(512),
+    offer.replace('_', '/'),
+    offer.replace('EDIT', 'SHARE'),
+  ]) {
+    host.receive('alpha', invalid)
+    assert.equal(host.invitation, undefined)
+  }
+  host.receive('alpha', offer + '\r\n')
+  const token = host.invitation
+  assert.ok(token && token !== id)
+  await until(() => notifications.at(-1)?.invitation === token)
+  host.receive('beta', 'B512 STOP ' + id)
+  host.receive('alpha', offer)
+  const state = await request('state')
+  assert.equal(state.invitation, token)
+  assert.equal(state.session, false)
+  assert.deepEqual(frames, [])
+  host.receive('alpha', 'unrelated guest text')
+  await until(() => !notifications.at(-1)?.invitation)
+  host.receive('alpha', offer)
+  assert.equal(host.invitation, undefined)
+  host.receive('alpha', 'B512 EDIT abcdefghijklmnop')
+  assert.ok(host.invitation && host.invitation !== token)
+  host.receive('alpha', 'B512 STOP abcdefghijklmnop')
+  assert.equal(host.invitation, undefined)
+  host.receive('alpha', offer)
+  assert.ok(host.invitation && host.invitation !== token)
+  host.lost('alpha')
+  assert.equal(host.invitation, undefined)
+  await request('connect', { id: 'beta' })
+  host.receive('beta', offer)
+  assert.equal(host.invitation, undefined)
+  assert.doesNotMatch(JSON.stringify([state, notifications]), /a-_0123456789ABC|B512 EDIT|unrelated guest text/)
+})
+
+test('replays cannot extend or renew an expired invitation, and expiry notifies the UI', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 2_000_000_000_000 })
+  const { host, request, notifications } = fixture(t)
+  await request('connect', { id: 'alpha' })
+  const offer = 'B512 EDIT abcdefghijklmnop'
+  host.receive('alpha', offer)
+  const token = host.invitation
+  assert.ok(token)
+  t.mock.timers.tick(114_999)
+  host.receive('alpha', offer)
+  await new Promise(setImmediate)
+  assert.equal(notifications.at(-1).invitation, token)
+  t.mock.timers.tick(1)
+  await new Promise(setImmediate)
+  assert.equal(notifications.at(-1).invitation, undefined)
+  host.receive('alpha', offer)
+  assert.equal(host.invitation, undefined)
+  assert.equal((await request('state')).invitation, undefined)
+})
+
+test('busy channels hide the invitation and sending or starting an MCP session consumes it', async (t) => {
+  const { host, request, peer, frames } = fixture(t)
+  await request('connect', { id: 'alpha' })
+  const call = peer()
+  const firstStatus = call('project_status')
+  host.receive('alpha', 'B512 EDIT abcdefghijklmnop')
+  assert.equal(host.invitation, undefined)
+  await firstStatus
+  const token = host.invitation
+  assert.ok(token)
+  const status = call('project_status')
+  assert.equal(host.invitation, undefined)
+  await status
+  assert.equal(host.invitation, token)
+  await request('send', { text: 'synthetic data' })
+  await until(() => frames.length)
+  await request('cancel')
+  assert.equal(host.invitation, undefined)
+  host.receive('alpha', 'B512 EDIT ponmlkjihgfedcba')
+  assert.ok(host.invitation)
+  await assert.rejects(call('start_edit_session', { invalid: true }), /не принимает параметры/)
+  assert.equal(host.invitation, undefined)
+  host.receive('alpha', 'B512 EDIT ponmlkjihgfedcba')
+  assert.equal(host.invitation, undefined)
+})
+
 test('a paired MCP grant is exclusive and is revoked before switching tabs', async (t) => {
   const { host, request, peer, guest } = fixture(t)
   await request('connect', { id: 'alpha' })
@@ -206,10 +297,14 @@ test('a paired MCP grant is exclusive and is revoked before switching tabs', asy
   const board = guest('alpha')
   const id = 'abcdefghijklmnop'
   await board.write('B512 EDIT ' + id)
+  assert.ok(host.invitation)
   const context = { id, board, platform: 'linux', timing: guestTiming, signal: AbortSignal.timeout(5000) }
   const [code] = await Promise.all([first('start_edit_session'), wire.exchange(context, 'E512')])
   assert.match(code, /\d{8}/)
   assert.equal((await request('state')).session, true)
+  host.receive('alpha', 'B512 EDIT ponmlkjihgfedcba')
+  assert.equal(host.invitation, undefined)
+  assert.equal((await request('state')).invitation, undefined)
   await assert.rejects(second('project_status'), /другом клиенте/)
   assert.ok((await request('test')).error)
   host.receive('beta', 'B512 STOP ' + id)

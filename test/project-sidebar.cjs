@@ -20,7 +20,7 @@ if (!process.versions.electron) {
   return
 }
 
-const { app, ipcMain } = require('electron')
+const { app, ipcMain, MessageChannelMain } = require('electron')
 const profile = process.argv.at(-1)
 assert.ok(profile.startsWith(join(tmpdir(), 'spicebridge-projects-')), 'Run with npm run test:projects')
 app.setPath('userData', profile)
@@ -107,8 +107,19 @@ function resume(id) {
 resume('trace')
 
 let refreshes = 0
+const target = { id: 'fixture-vm', title: 'Ubuntu · dev' }
+const invitation = 'fixture-invite'
+let pairRequests = 0
 function codex(_, request) {
   switch (request.action) {
+    case 'pairMcp':
+      assert.deepEqual(request, { action: 'pairMcp', sessionId: target.id, invitation })
+      pairRequests++
+      state.pairingCode = '01234567'
+      break
+    case 'hidePairing':
+      delete state.pairingCode
+      break
     case 'usage':
       refreshes++
       if (refreshes === 2) state.weekly = { remaining: 0, resetsAt: Date.now() + 7900000 }
@@ -209,6 +220,9 @@ async function exercise(phase) {
       '#codex-panel',
       '#codex-controls',
       '#codex-options',
+      '#codex-pair',
+      '#codex-pair > div',
+      '#codex-pair-start',
       '#codex-chat',
       '#codex-log',
       '#codex-compose',
@@ -368,6 +382,31 @@ async function exercise(phase) {
     click(toggle)
     check(visible(thread('header')) && !visible(thread('trace')), 'Remember collapsed projects')
     return get(nav).offsetWidth
+  } else if (phase === 'invitation') {
+    click(dock)
+    get('#panel-resizer').dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }))
+    check(get('aside').offsetWidth === 360, 'Minimum pairing panel width')
+    await until(() => visible('aside #codex-pair-start'), 'Incoming invitation in Codex')
+    check(get('#codex-pair-start').disabled, 'Require the active guest before pairing')
+    check(!visible('#codex-pair-code'), 'Do not show a code before pairing')
+    fits()
+  } else if (phase === 'guest') {
+    await until(() => visible('#codex-pair-start:enabled'), 'Pair with the active guest')
+    check(get('#codex-pair-title').textContent === 'Приглашение Buffer512', 'Invitation title')
+    fits()
+  } else if (phase === 'pair') {
+    click('#codex-pair-start')
+    await until(() => visible('aside #codex-pair-code'), 'Pairing code in Codex')
+    check(get('#codex-pair-code').textContent === '01234567', 'Keep all eight digits')
+    check(!visible('#codex-pair-start') && visible('#codex-pair-hide'), 'Replace the pairing action')
+    check(get('#codex-pair-code').getClientRects().length === 1, 'Keep the code on one line')
+    check(visible('#codex-input') && visible('#codex-send'), 'Keep the composer visible')
+    fits()
+  } else if (phase === 'paired') {
+    click('#codex-pair-hide')
+    await until(() => !visible('#codex-pair') && get('#codex-target').classList.contains('linked'), 'MCP key')
+    check(!get('#codex-pair-code').textContent, 'Clear the hidden code')
+    fits()
   }
 }
 
@@ -389,13 +428,16 @@ app.once('browser-window-created', (_, win) => {
     wc.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' })
     wc.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' })
   }
-  const capture = async (name) => {
+  const capture = async (name, panelOnly = false) => {
     const folder = process.env.SB512_SCREENSHOTS
     if (!folder) return
     mkdirSync(folder, { recursive: true })
     await painted()
-    const frame = await wc.capturePage()
-    writeFileSync(join(folder, name + '.png'), frame.resize({ width: 1320 }).toPNG())
+    const area = panelOnly
+      ? await wc.executeJavaScript("document.querySelector('aside').getBoundingClientRect().toJSON()")
+      : undefined
+    const frame = await wc.capturePage(area)
+    writeFileSync(join(folder, name + '.png'), (panelOnly ? frame : frame.resize({ width: 1320 })).toPNG())
   }
   wc.once('did-finish-load', async () => {
     try {
@@ -427,7 +469,40 @@ app.once('browser-window-created', (_, win) => {
       wc.reload()
       await loaded
       assert.equal(await run('restore'), width, 'Saved project width after reload')
-      console.log('Codex project sidebar, chat history and responsive layout passed')
+
+      state.target = target
+      send('codex-event', { type: 'state', state })
+      const buffer = await wc.executeJavaScript("window.spice.buffer({action: 'state'})")
+      wc.send('buffer-state', { ...buffer, target, invitation })
+      await run('invitation')
+      // Only the renderer has this session. Supply its first frame without a SPICE process.
+      const { port1, port2 } = new MessageChannelMain()
+      ipcMain.once('connect', (_, id) => {
+        assert.equal(id, target.id)
+        wc.postMessage('channel', id, [port2])
+        port1.postMessage({ type: 'agent', connected: true })
+        port1.postMessage({
+          type: 'frame',
+          width: 16,
+          height: 9,
+          x: 0,
+          y: 0,
+          w: 16,
+          h: 9,
+          data: new Uint8Array(16 * 9 * 4),
+        })
+      })
+      wc.send('session', { ...target, host: 'guest.test', displayKey: target.id, clipboardAllowed: true })
+      await run('guest')
+      assert.equal(pairRequests, 0, 'No automatic pairing')
+      await capture('invitation', true)
+      await run('pair')
+      await capture('pairing', true)
+      wc.send('buffer-state', { ...buffer, target, session: true })
+      await run('paired')
+      assert.equal(pairRequests, 1)
+      port1.close()
+      console.log('Codex project sidebar, chat history, Buffer512 pairing and responsive layout passed')
       app.quit()
     } catch (error) {
       console.error(error)

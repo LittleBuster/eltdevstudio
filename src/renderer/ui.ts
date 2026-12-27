@@ -199,7 +199,10 @@ const codex = createCodexPanel({
   closeMenus,
 })
 const buffer = createBufferPanel({
-  onState: activity.buffer,
+  onState(state) {
+    activity.buffer(state)
+    codex.bufferState(state)
+  },
   open: () => showPanel('mcp'),
   notify,
   onTarget(id) {

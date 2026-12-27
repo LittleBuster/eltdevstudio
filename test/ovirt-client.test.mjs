@@ -117,11 +117,111 @@ test('oVirt obtains a new token once on expired API session, rejects repeated fa
   assert.deepEqual(await client.list(), [vm])
   assert.equal(calls.at(-1).headers.get('Authorization'), 'Bearer replacement')
   const bad = fixture(auth, unauthorized(), auth, unauthorized())
-  await assert.rejects(bad.client.list(), /войти/)
+  await assert.rejects(
+    bad.client.list(),
+    /API oVirt повторно отклонил токен SSO.*списка виртуальных машин.*401/,
+  )
   assert.equal(bad.calls.length, 4)
   const noToken = fixture(unauthorized())
-  await assert.rejects(noToken.client.list(), /войти/)
+  await assert.rejects(noToken.client.list(), /войти.*SSO.*401/)
   assert.equal(noToken.calls.length, 1)
+})
+
+test('oVirt SSO and OAuth denials use local messages only and never retry credentials', async () => {
+  const secret = [login, password, auth.access_token, href, 'untrusted-marker'].join(' ')
+  const cases = [
+    [
+      200,
+      { error_code: 'access_denied', error: 'No valid profile found in credentials.' },
+      /не нашёл профиль/,
+    ],
+    [
+      200,
+      { error_code: 'access_denied', error: 'Cannot authenticate user Authentication failed.' },
+      /учётные данные/,
+    ],
+    [200, { error_code: 'access_denied', error: 'The password has expired.' }, /Срок действия пароля/],
+    [200, { error_code: 'access_denied', error: 'User account is disabled or locked.' }, /заблокирована/],
+    [200, { error_code: 'access_denied', error: 'Servers cannot be reached.' }, /сервером авторизации/],
+    [200, { error_description: secret }, /не выдал токен/],
+    [200, { error_code: secret, error: secret }, /не выдал токен/],
+    [400, { error: 'invalid_grant', error_description: 'Invalid user credentials' }, /учётные данные/],
+    [
+      400,
+      { error: 'invalid_grant', error_description: 'Account is not fully set up' },
+      /дополнительная проверка/,
+    ],
+    [400, { error: 'invalid_request' }, /запрос токена/],
+    [400, { error: 'invalid_scope' }, /запрошенный доступ/],
+    [400, { error: 'unsupported_grant_type' }, /прямой вход/],
+    [401, { error: 'invalid_client', error_description: 'Client authentication failed' }, /прямой вход/],
+    [401, { error: 'invalid_grant' }, /вход по паролю/],
+    [403, { error: 'unauthorized_client' }, /прямой вход/],
+    [403, { error: 'access_denied' }, /отказал в доступе/],
+    [403, { error: secret }, /службе SSO запрещён/],
+  ]
+  for (const [status, details, hint] of cases) {
+    // Even an ambiguous reply with both a token and an error is a refusal.
+    const body = { ...auth, ...details, error_description: (details.error_description || '') + ' ' + secret }
+    const { client, calls } = fixture(Response.json(body, { status }))
+    await assert.rejects(client.list(), (error) => {
+      assert.match(error.message, /войти.*SSO/)
+      assert.match(error.message, hint)
+      if (status >= 400) assert.match(error.message, new RegExp('HTTP ' + status))
+      assert.doesNotMatch(
+        error.stack,
+        /untrusted-marker|user\+example|fake-|other\.invalid|access_denied|invalid_grant/,
+      )
+      return true
+    })
+    assert.deepEqual(
+      calls.map((c) => c.url),
+      [sso],
+    )
+  }
+})
+
+test('plain and malformed SSO denials remain distinguishable from authenticated API errors', async () => {
+  for (const status of [400, 401, 403]) {
+    const { client, calls } = fixture(new Response('{"fake-password":', { status }))
+    await assert.rejects(
+      client.list(),
+      (error) =>
+        error.message.includes('SSO (HTTP ' + status + ')') && !error.message.includes('fake-password'),
+    )
+    assert.equal(calls.length, 1)
+  }
+  const { client, calls } = fixture(
+    auth,
+    vm,
+    consoleList,
+    new Response('private', { status: 401 }),
+    auth,
+    new Response('private', { status: 401 }),
+  )
+  await assert.rejects(
+    client.connectionFile(vm.id),
+    /API oVirt повторно отклонил токен SSO.*консоли SPICE.*401/,
+  )
+  assert.equal(calls.length, 6)
+  const noAccess = fixture(auth, new Response('private', { status: 403 }))
+  await assert.rejects(noAccess.client.list(), /Недостаточно прав.*списка виртуальных машин.*403/)
+  assert.equal(noAccess.calls.length, 2)
+})
+
+test('an expired API session followed by a denied password grant stops at the SSO endpoint', async () => {
+  const { client, calls } = fixture(
+    auth,
+    {},
+    new Response('private', { status: 401 }),
+    Response.json({ error: 'invalid_grant' }, { status: 400 }),
+  )
+  await client.list()
+  await assert.rejects(client.list(), /войти.*SSO.*400.*вход по паролю/)
+  assert.deepEqual(
+    calls.map((c) => c.url),
+    [sso, vms, vms, sso],
+  )
 })
 
 test('no startup, ticket request or VNC fallback for unavailable machines', async () => {

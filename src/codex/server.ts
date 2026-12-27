@@ -1,8 +1,9 @@
-import { spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { mkdirSync, lstatSync, writeFileSync, mkdtempSync, renameSync, rmSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { promisify } from 'node:util'
 import { createInterface } from 'node:readline'
 
 export type Json = Record<string, any>
@@ -181,7 +182,7 @@ export function startServer(binary: string, paths: Profile, cb: Callbacks, scree
             // A usage read cannot start a turn. Its timeout must not kill one.
             if (!usage) stop()
           },
-          usage ? 12000 : method === 'initialize' ? 15000 : 45000,
+          usage ? 12000 : method === 'initialize' ? 15000 : method === 'mcpServer/tool/call' ? 85000 : 45000,
         )
         queue.set(id, {
           finish(result) {
@@ -219,6 +220,14 @@ export async function probe(binary: string, version: string) {
   let server: Server | undefined
   try {
     const paths = profile(scratch)
+    // The App Server can start even when the companion cannot run on this OS.
+    // Check both in isolation before publishing the staged update.
+    await promisify(execFile)(join(dirname(binary), 'codex-code-mode-host'), ['--help'], {
+      cwd: paths.cwd,
+      env: { HOME: paths.home, CODEX_HOME: paths.config, PATH: '/usr/bin:/bin' },
+      timeout: 10000,
+      maxBuffer: 64 * 1024,
+    })
     server = startServer(binary, paths, { message: () => {}, end: () => {} })
     await initialize(server, version)
     const account = await server.rpc('account/read', { refreshToken: false })

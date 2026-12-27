@@ -4,8 +4,8 @@ import { UntrustedPeer } from './tls.ts'
 const invalidAddress = 'Укажите HTTPS-адрес сервера oVirt без логина и пароля.'
 const invalidReply = 'Некорректный ответ oVirt. Проверьте адрес сервера и версию API.'
 const tooLarge = 'Ответ oVirt слишком большой.'
-const signIn =
-  'Не удалось войти в oVirt. Проверьте логин в формате пользователь@профиль, пароль и разрешение на вход через API.'
+const tokenPath = '/sso/oauth/token'
+const vmsPath = '/api/vms'
 const browserLogin = 'Сервер перенаправляет на страницу входа. Уточните, разрешён ли прямой вход в API oVirt.'
 const cancelled = 'Запрос к oVirt отменён.'
 
@@ -55,6 +55,58 @@ function collection(data: Data, key: string): Data[] {
 }
 
 class ReplyError extends Error {}
+
+// oVirt may return { error_code, error } with HTTP 200. OAuth providers
+// usually send { error, error_description } with 4xx. Either form may echo
+// credentials: only display our own fixed messages, never the received text.
+function signInHint(status: number, reply: Data): string {
+  const code = reply.error_code ?? reply.error
+  const description = [reply.error, reply.error_description].filter((v) => typeof v === 'string').join(' ')
+  if (/no (valid )?profile found|provide username(, password)? and profile/i.test(description))
+    return 'SSO не нашёл профиль входа. Сверьте его с полем Profile на портале oVirt.'
+  if (/password (has |is )?expired/i.test(description))
+    return 'Срок действия пароля истёк. Смените его через портал.'
+  if (/account (is |has |temporarily )?(disabled|locked|expired)/i.test(description))
+    return 'Учётная запись заблокирована или срок её действия истёк. Обратитесь к администратору.'
+  if (
+    /account is not fully set up|additional authentication required|(?:otp|mfa) (?:is )?required/i.test(
+      description,
+    )
+  )
+    return 'Требуется дополнительная проверка. Войдите через портал и откройте файл .vv.'
+  if (/servers cannot be reached/i.test(description))
+    return 'SSO не может связаться с сервером авторизации. Повторите попытку позже.'
+  switch (code) {
+    case 'invalid_client':
+    case 'unauthorized_client':
+    case 'unsupported_grant_type':
+      return 'SSO не разрешил приложению прямой вход. Уточните доступ к API или откройте файл .vv из портала.'
+    case 'invalid_scope':
+      return 'SSO не разрешил запрошенный доступ к API oVirt. Обратитесь к администратору.'
+    case 'server_error':
+    case 'temporarily_unavailable':
+      return 'Ошибка службы SSO. Повторите попытку позже.'
+    case 'invalid_request':
+      return 'SSO отклонил запрос токена. Проверьте адрес oVirt и формат логина.'
+  }
+  if (/invalid (user )?credentials|authentication failed|verify your login information/i.test(description))
+    return 'SSO отклонил учётные данные. Проверьте логин, профиль входа и пароль.'
+  if (code === 'invalid_grant') return 'SSO отклонил вход по паролю. Проверьте логин, профиль входа и пароль.'
+  if (code === 'access_denied')
+    return 'SSO отказал в доступе. Уточните, разрешён ли вашей учётной записи вход через API.'
+  if (status === 403) return 'Доступ к службе SSO запрещён. Уточните разрешения на вход через API.'
+  return 'SSO не выдал токен. Проверьте логин, профиль, пароль и доступ к API.'
+}
+
+function signInError(status: number, reply: Data) {
+  const http = status >= 400 ? ' (HTTP ' + status + ')' : ''
+  return new ReplyError('Не удалось войти в oVirt через SSO' + http + '. ' + signInHint(status, reply))
+}
+
+function apiResource(path: string) {
+  if (path === vmsPath) return 'списка виртуальных машин'
+  return path.includes('/graphicsconsoles') ? 'консоли SPICE' : 'состояния виртуальной машины'
+}
 
 // Limit decompressed bytes, including chunked replies without a Content-Length.
 async function readJson(response: Response, max: number, signal: AbortSignal): Promise<Data> {
@@ -114,14 +166,21 @@ export class OvirtClient {
         cache: 'no-store',
       })
       const status = response.status
-      if (response.ok && !response.redirected && !signal.aborted) return await readJson(response, max, signal)
+      if (!response.redirected && !signal.aborted) {
+        if (path === tokenPath && [400, 401, 403].includes(status)) {
+          // A proxy can replace the JSON with an empty body or a plain error.
+          const details = await readJson(response, max, signal).catch(() => ({}))
+          throw signInError(status, details)
+        }
+        if (response.ok) return await readJson(response, max, signal)
+      }
       void response.body?.cancel().catch(() => {})
       signal.throwIfAborted()
       if (response.redirected || (status >= 300 && status < 400)) throw new ReplyError(browserLogin)
       if (status === 401) return null
-      if (status === 403) throw new ReplyError('Недостаточно прав для этой операции в oVirt.')
+      if (status === 403)
+        throw new ReplyError('Недостаточно прав для запроса ' + apiResource(path) + ' (HTTP 403).')
       if (status === 404) throw new ReplyError('Не найден API oVirt, виртуальная машина или её консоль.')
-      if (status === 400 && path.startsWith('/sso/')) throw new ReplyError(signIn)
       if (status === 409) throw new ReplyError('Консоль сейчас недоступна. Обновите состояние машины.')
       throw new ReplyError('Ошибка oVirt (HTTP ' + status + ').')
     } catch (e) {
@@ -157,7 +216,7 @@ export class OvirtClient {
 
   async #login(signal?: AbortSignal) {
     const result = await this.#send(
-      '/sso/oauth/token',
+      tokenPath,
       {
         method: 'POST',
         headers: { Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -172,18 +231,27 @@ export class OvirtClient {
       signal,
     )
     const token = result?.access_token
-    if (typeof token !== 'string' || !/^[\x21-\x7e]+$/.test(token)) throw Error(signIn)
+    if (
+      !result ||
+      result.error ||
+      result.error_code ||
+      result.error_description ||
+      typeof token !== 'string' ||
+      !/^[\x21-\x7e]+$/.test(token)
+    )
+      throw signInError(200, result ?? {})
     this.#token = token
     return token
   }
 
-  async #api(path: string, max: number, signal?: AbortSignal, action = false) {
+  async #api(suffix: string, max: number, signal?: AbortSignal, action = false) {
+    const path = vmsPath + suffix
     // Only reissue a request after an explicit 401. Never replay a console
     // action after an ambiguous failure (timeout, lost connection, etc.).
     for (let attempt = 0; attempt < 2; attempt++) {
       const token = this.#token ?? (await this.#login(signal))
       const result = await this.#send(
-        '/api/vms' + path,
+        path,
         {
           method: action ? 'POST' : 'GET',
           headers: {
@@ -201,7 +269,7 @@ export class OvirtClient {
       if (result) return result
       if (this.#token === token) this.#token = undefined
     }
-    throw Error(signIn)
+    throw Error('API oVirt повторно отклонил токен SSO при запросе ' + apiResource(path) + ' (HTTP 401).')
   }
 
   async list(signal?: AbortSignal) {

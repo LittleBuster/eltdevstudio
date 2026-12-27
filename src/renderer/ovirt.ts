@@ -25,6 +25,8 @@ export function createConnections(closeMenus: () => void) {
   const dialog = el('window') as HTMLDialogElement
   const form = el('form') as HTMLFormElement
   const remember = field('remember')
+  const username = field('username')
+  const authProfile = field('profile')
   const password = field('password')
   const search = field('search')
   let data: OvirtState = { profiles: [], signedIn: [] }
@@ -37,6 +39,7 @@ export function createConnections(closeMenus: () => void) {
     el('message').hidden = !value
     el('message').classList.toggle('error', error)
     el('message').textContent = value
+    if (error) el('message').scrollIntoView({ block: 'nearest' })
   }
 
   function display(page: 'form' | 'list' | 'removing' | 'trust') {
@@ -65,21 +68,38 @@ export function createConnections(closeMenus: () => void) {
     button('add').setAttribute('aria-pressed', String(!selected))
   }
 
+  // The Engine and encrypted profiles still use the same single account string.
+  // Split on the final @ so an account such as user@realm@profile round-trips.
+  function setLogin(login: string) {
+    const at = login.lastIndexOf('@')
+    const split = at > 0 && at < login.length - 1
+    username.value = split ? login.slice(0, at) : login
+    authProfile.value = split ? login.slice(at + 1) : ''
+  }
+
+  function apiLogin() {
+    const user = username.value.trim()
+    const profile = authProfile.value.trim().replace(/^@/, '')
+    return user && profile ? user + '@' + profile : user
+  }
+
   function hint() {
+    const login = apiLogin()
+    el('login-preview').textContent = login
+    el('login-preview').title = login
+    el('login-line').hidden = !login
     const changed =
-      selected &&
-      (field('username').value.trim() !== selected.username ||
-        field('address').value.trim() !== selected.address)
+      selected && (login !== selected.username || field('address').value.trim() !== selected.address)
     const reuse = !!selected && !changed && (selected.saved || data.signedIn.includes(selected.id))
     password.required = !reuse
     el('saved-cert').hidden = !selected?.fingerprint || field('address').value.trim() !== selected.address
     el('saved-fingerprint').textContent = selected?.fingerprint ?? ''
-    password.placeholder = reuse ? 'Оставьте пустым, чтобы не менять' : 'Введите пароль'
+    password.placeholder = reuse ? 'Оставить текущий' : 'Введите пароль'
     el('hint').textContent =
       selected?.autoConnect.length && (changed || !remember.checked)
         ? 'Смена адреса, логина или отключение сохранения пароля сбросит выбор машин для автоподключения.'
         : remember.checked
-          ? 'Пароль будет зашифрован с помощью связки ключей macOS. Станет доступно автоподключение.'
+          ? 'Пароль защищён связкой ключей macOS. Доступно автоподключение.'
           : 'Без сохранения пароля при следующем запуске потребуется войти заново.'
   }
 
@@ -140,7 +160,7 @@ export function createConnections(closeMenus: () => void) {
         : 'Вход в oVirt'
     field('address').value = profile?.address ?? ''
     field('name').value = profile?.name ?? ''
-    field('username').value = profile?.username ?? ''
+    setLogin(profile?.username ?? '')
     remember.checked = !!profile?.saved
     button('delete').hidden = !profile
     button('back').hidden = !data.profiles.length
@@ -280,11 +300,21 @@ export function createConnections(closeMenus: () => void) {
   form.oninput = hint
   form.onsubmit = async (event) => {
     event.preventDefault()
+    if (!username.value.trim() || /(^@|@$)/.test(username.value.trim())) {
+      message('Укажите логин без лишнего знака @.', true)
+      username.focus()
+      return
+    }
+    if (authProfile.value.trim() && !/^@?[^@]+$/.test(authProfile.value.trim())) {
+      message('Укажите один профиль oVirt из поля Profile на портале.', true)
+      authProfile.focus()
+      return
+    }
     const draft = {
       id: selected?.id,
       address: field('address').value,
       name: field('name').value,
-      username: field('username').value,
+      username: apiLogin(),
       password: password.value,
       remember: remember.checked,
     }

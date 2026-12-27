@@ -2,21 +2,23 @@ import { execFile, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createWriteStream } from 'node:fs'
 import { chmod, lstat, open, unlink } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { promisify } from 'node:util'
 
 const run = promisify(execFile)
 const systemEnv = { PATH: '/usr/bin:/bin', LANG: 'C' }
 const api = 'https://api.github.com/repos/openai/codex/releases/latest'
-const member = 'codex-aarch64-apple-darwin'
-const assetName = member + '.tar.gz'
+// The standalone CLI archive omits the sibling used for Code Mode calls.
+// Always take both signed executables from the same release package.
+export const binaries = ['codex', 'codex-code-mode-host'] as const
+const assetName = 'codex-package-aarch64-apple-darwin.tar.gz'
 const archiveLimit = 256 * 1024 * 1024
 const binaryLimit = 512 * 1024 * 1024
 // From the official executable's designated requirement (codesign -d -r-).
 // In particular, a valid ad hoc signature or a different Apple team is not enough.
-const requirement =
-  'identifier "codex" and anchor apple generic and ' +
+const publisher =
+  'anchor apple generic and ' +
   'certificate 1[field.1.2.840.113635.100.6.2.6] exists and ' +
   'certificate leaf[field.1.2.840.113635.100.6.1.13] exists and ' +
   'certificate leaf[subject.OU] = "2DC432GLL2"'
@@ -143,12 +145,19 @@ export async function downloadRelease(
   progress(received, release.size)
 }
 
-// tar writes one named member to stdout. Archive paths, links, owners and
+// tar writes each fixed member to stdout. Archive paths, links, owners and
 // permissions are never materialized in the file system, even for malformed tar.
 export async function extractRelease(dir: string, signal: AbortSignal) {
   const archive = join(dir, 'codex.tar.gz')
-  const binary = join(dir, 'codex')
-  const child = spawn('/usr/bin/tar', ['-xOf', archive, '--', member], {
+  for (const name of binaries) {
+    signal.throwIfAborted()
+    await extractMember(archive, name, join(dir, name), signal)
+  }
+  await unlink(archive)
+}
+
+async function extractMember(archive: string, name: string, binary: string, signal: AbortSignal) {
+  const child = spawn('/usr/bin/tar', ['-xOf', archive, '--', 'bin/' + name], {
     env: systemEnv,
     stdio: ['ignore', 'pipe', 'ignore'],
     signal,
@@ -164,6 +173,7 @@ export async function extractRelease(dir: string, signal: AbortSignal) {
       if ((size += chunk.length) > binaryLimit) throw Error('Слишком большой исполняемый файл Codex.')
       yield chunk
     }
+    if (!size) throw Error('В архиве отсутствует исполняемый файл Codex.')
   }
   try {
     await Promise.all([
@@ -174,13 +184,13 @@ export async function extractRelease(dir: string, signal: AbortSignal) {
     child.kill()
     throw error
   }
-  await unlink(archive)
   await chmod(binary, 0o755)
 }
 
-export async function verifyBinary(binary: string, signal?: AbortSignal): Promise<string> {
+async function verifyExecutable(binary: string, name: (typeof binaries)[number], signal?: AbortSignal) {
   const stat = await lstat(binary)
-  if (!stat.isFile() || stat.size > binaryLimit || stat.mode & 0o6022) throw Error('Недопустимый файл Codex.')
+  if (!stat.isFile() || stat.size > binaryLimit || stat.mode & 0o6022 || !(stat.mode & 0o100))
+    throw Error('Недопустимый файл Codex.')
   // Read the Mach-O header directly. lipo on a clean Mac requires developer tools.
   const file = await open(binary, 'r')
   try {
@@ -191,13 +201,27 @@ export async function verifyBinary(binary: string, signal?: AbortSignal): Promis
   } finally {
     await file.close()
   }
-  const options = { env: systemEnv, signal, timeout: 15000, maxBuffer: 16384 }
-  await run(
-    '/usr/bin/codesign',
-    ['--verify', '--strict', '--test-requirement==' + requirement, binary],
-    options,
-  )
-  const result = await run(binary, ['--version'], options)
+  const requirement = 'identifier "' + name + '" and ' + publisher
+  await run('/usr/bin/codesign', ['--verify', '--strict', '--test-requirement==' + requirement, binary], {
+    env: systemEnv,
+    signal,
+    timeout: 15000,
+    maxBuffer: 16384,
+  })
+}
+
+// Check the pair on every startup, including old cached updates. A newer
+// single-file installation must never displace a complete bundled runtime.
+export async function verifyBinary(binary: string, signal?: AbortSignal): Promise<string> {
+  for (const name of binaries) {
+    await verifyExecutable(name === 'codex' ? binary : join(dirname(binary), name), name, signal)
+  }
+  const result = await run(binary, ['--version'], {
+    env: systemEnv,
+    signal,
+    timeout: 15000,
+    maxBuffer: 16384,
+  })
   const text = result.stdout.trim()
   const version = text.slice('codex-cli '.length)
   if (!text.startsWith('codex-cli ') || !stable(version)) throw Error('Не удалось проверить версию Codex.')

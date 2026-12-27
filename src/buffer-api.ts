@@ -77,6 +77,7 @@ export type UpdateState = {
 }
 export type BufferState = {
   target: { id: string; title: string } | null
+  invitation?: string
   clients: number
   session: boolean
   busy: boolean

@@ -15,13 +15,13 @@
 <body>
   <header>
     <div class="brand"><img src="../assets/icon.png" width="34" height="34" alt="">SpiceBridge<span>512</span></div>
-    <div id="tabs" aria-label="Подключения"></div>
-    <button id="codex" title="Чат Codex (⇧⌘J)" aria-controls="codex-panel">
-      <i data-lucide="square-terminal"></i>Codex<span id="codex-indicator" hidden></span>
-    </button>
     <button id="connections" title="Настройки подключений (⇧⌘O)" aria-haspopup="dialog" aria-controls="ovirt-window">
       <i data-lucide="server"></i>Подключения
     </button>
+    <button id="codex" title="Чат Codex (⇧⌘J)" aria-controls="codex-panel">
+      <i data-lucide="square-terminal"></i>Codex<span id="codex-indicator" hidden></span>
+    </button>
+    <div id="tabs" role="group" aria-label="Вкладки виртуальных машин"></div>
     <div class="space"></div>
     <button id="vm-use-stop" class="vm-use-stop" title="Остановить VM Use (⌘.)" aria-keyshortcuts="Meta+." hidden>
       <i data-lucide="square"></i>VM Use · Стоп
@@ -260,6 +260,15 @@
               <i data-lucide="mouse-pointer-2"></i><span>VM Use</span>
             </button>
           </div>
+        </div>
+        <div id="codex-pair" hidden>
+          <div role="status">
+            <strong id="codex-pair-title"></strong>
+            <code id="codex-pair-code" hidden></code>
+            <span id="codex-pair-note"></span>
+          </div>
+          <button id="codex-pair-start" class="primary" hidden>Получить код</button>
+          <button id="codex-pair-hide" aria-label="Скрыть код сверки" title="Скрыть код сверки" hidden><i data-lucide="x"></i></button>
         </div>
         <div id="codex-vm-status" role="status" hidden>
           <i data-lucide="monitor"></i><strong></strong><span>Снимки и ввод разрешены</span>
@@ -570,8 +579,8 @@
         </div>
         <div class="block" id="codex-settings">
           <h3>Встроенный Codex</h3>
-          <div class="row">Версия CLI<span id="codex-version">—</span></div>
-          <p id="codex-update-status" class="hint">Обновления устанавливаются автоматически при запуске.</p>
+          <div class="row">Codex CLI и Code Mode Host<span id="codex-version">—</span></div>
+          <p id="codex-update-status" class="hint">Оба компонента обновляются вместе при запуске.</p>
           <button id="codex-check" class="secondary"><i data-lucide="refresh-cw"></i><span id="codex-check-label">Проверить обновления</span></button>
         </div>
         <div class="block">
@@ -624,8 +633,14 @@
           <label>Название <small>необязательно</small><input id="ovirt-name" maxlength="100" placeholder="Например, Работа"></label>
           <label>Адрес сервера<input id="ovirt-address" required spellcheck="false" autocapitalize="off" maxlength="4096" placeholder="https://ovirt.example.org или ссылка на портал"></label>
           <div class="ov-credentials">
-            <label>Логин <small>пользователь@профиль</small><input id="ovirt-username" required spellcheck="false" autocapitalize="off" maxlength="256" placeholder="Например, user@domain"></label>
+            <label>Логин<input id="ovirt-username" required spellcheck="false" autocapitalize="off" maxlength="256" placeholder="Пользователь" aria-describedby="ovirt-login-hint"></label>
+            <span class="ov-at" aria-hidden="true">@</span>
+            <label>Профиль oVirt<input id="ovirt-profile" spellcheck="false" autocapitalize="off" maxlength="255" placeholder="Как на портале" aria-describedby="ovirt-login-hint"></label>
             <label>Пароль<input id="ovirt-password" type="password" maxlength="4096" autocomplete="off" placeholder="Введите пароль"></label>
+          </div>
+          <div id="ovirt-login-hint">
+            <span>Укажите профиль из поля Profile на портале oVirt. Он может отличаться от домена.</span>
+            <span id="ovirt-login-line" hidden>Вход в API · <bdi id="ovirt-login-preview"></bdi></span>
           </div>
           <label class="ov-remember"><input id="ovirt-remember" type="checkbox">Сохранить пароль на этом Mac</label>
           <p id="ovirt-hint"></p>
@@ -723,10 +738,11 @@
   </dialog>
   <dialog class="mcp-dialog" id="codex-update-window" aria-labelledby="codex-update-title">
     <div class="mcp-line mcp-dialog-head">
-      <i data-lucide="arrow-down-to-line"></i><h2 id="codex-update-title">Обновление Codex CLI</h2>
+      <i data-lucide="arrow-down-to-line"></i><h2 id="codex-update-title">Обновление Codex</h2>
     </div>
     <div id="codex-versions"></div>
-    <progress id="codex-progress" max="100" aria-label="Обновление Codex CLI"></progress>
+    <p>Codex CLI и Code Mode Host обновляются вместе. Текущий чат продолжит работу.</p>
+    <progress id="codex-progress" max="100" aria-label="Обновление Codex CLI и Code Mode Host"></progress>
     <div class="mcp-line" role="status">
       <span id="codex-stage"></span><div class="space"></div><strong id="codex-percent"></strong>
     </div>
@@ -807,7 +823,7 @@
     </ol>
     <details open>
       <summary>Сессия MCP, индекс и Git</summary>
-      <p>На Ubuntu выберите папку проекта и нажмите «Сессия MCP». В Codex вызовите <code>start_edit_session</code>. Сверьте восемь цифр, путь и права в обоих окнах. Разрешайте доступ только при совпадении.</p>
+      <p>После подключения канала откройте Codex. В Buffer512 на Ubuntu выберите папку и нажмите «Сессия MCP». В чате нажмите «Получить код». Сверьте восемь цифр, проверьте путь и права на Ubuntu. Нажмите «Разрешить» только при совпадении. Во внешнем Codex для получения кода вызовите <code>start_edit_session</code>.</p>
       <p>Для чтения выберите «Только индекс». Доступ к правкам позволяет изменять и удалять файлы. Git включается отдельно. При работе с Git выберите корень репозитория.</p>
       <p>Сессия действует и при простое. Оставьте вкладку MCP в Buffer512 на Ubuntu открытой. Отозвать доступ можно там же или командой <code>end_edit_session</code>.</p>
     </details>

@@ -29,6 +29,7 @@ import {
 } from 'lucide'
 import { bridge } from './viewer'
 import type { ChatState, ChatItem, ChatRequest } from '../codex-api'
+import type { BufferState } from '../buffer-api'
 import { copyButton, markdown, node } from './codex-content'
 import { listbox } from './listbox'
 import { updates } from './update-view'
@@ -151,6 +152,7 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
   const projects = projectSidebar(request, switchChat, focus)
   const usage = weeklyIndicator(() => request({ action: 'usage' }))
   let guestId: string | undefined
+  let channel: Pick<BufferState, 'target' | 'invitation' | 'session'> | undefined
   const rows = new Map<
     string,
     { text: string; status?: string; image?: boolean; files?: string; node: HTMLElement }
@@ -207,10 +209,62 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
       button(state.status === 'signedOut' ? 'login' : state.status === 'error' ? 'retry' : 'reopen').focus()
   }
 
+  function renderPairing() {
+    const target = state?.target
+    const linked = target && channel?.target?.id === target.id
+    const key = linked && channel?.session
+    const invitation = linked && channel?.invitation
+    const code = state?.pairingCode
+    const loading = pending.has('pairMcp')
+    const active = target && guestId === target.id
+    set(
+      'target-name',
+      target ? (key ? 'Ключ MCP · ' : 'Канал SPICE · ') + target.title : 'Подключить ВМ через MCP',
+    )
+    button('target').classList.toggle('linked', !!key)
+    button('target').title = target ? 'Канал MCP · ' + target.title : 'Открыть панель MCP'
+    el('pair').hidden = !linked || state?.status !== 'ready' || history || (!!key && !code && !loading)
+    el('pair').toggleAttribute('data-active', !!invitation || !!code || loading)
+    set(
+      'pair-title',
+      code ? 'Код сверки' : loading ? 'Получаем код…' : invitation ? 'Приглашение Buffer512' : '',
+    )
+    set('pair-code', code ?? '')
+    el('pair-code').hidden = !code
+    button('pair-hide').hidden = !code
+    button('pair-start').hidden = !invitation || !!code || loading
+    button('pair-start').disabled = !active || !!state?.running || !!state?.loading
+    set(
+      'pair-note',
+      code
+        ? 'Сверьте все 8 цифр и папку на ВМ. Если всё совпадает, выберите права и нажмите «Разрешить».'
+        : !active
+          ? 'Откройте вкладку ВМ, к которой подключён канал.'
+          : loading
+            ? 'Не копируйте текст в гостевой системе до завершения обмена.'
+            : invitation
+              ? state?.running
+                ? 'Дождитесь окончания ответа Codex.'
+                : 'Согласуйте доступ к проекту в этом чате.'
+              : 'Для доступа к проекту выберите папку на ВМ и нажмите «Сессия MCP» в Buffer512.',
+    )
+  }
+  button('pair-start').onclick = () => {
+    if (channel?.invitation && channel.target && channel.target.id === state?.target?.id)
+      void request({ action: 'pairMcp', sessionId: channel.target.id, invitation: channel.invitation })
+  }
+  button('pair-hide').onclick = () => void request({ action: 'hidePairing' })
+
   function controls() {
     if (!state) return
+    renderPairing()
     const busy = state.running || !!state.approval
-    const loading = state.loading || pending.has('resume') || pending.has('new') || pending.has('logout')
+    const loading =
+      state.loading ||
+      pending.has('resume') ||
+      pending.has('new') ||
+      pending.has('logout') ||
+      pending.has('pairMcp')
     const editing =
       pending.has('createProject') ||
       pending.has('renameProject') ||
@@ -259,7 +313,8 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
     button('reopen').disabled = pending.has('reopenLogin')
     button('cancel-login').disabled = pending.has('cancelLogin')
     button('retry').disabled = pending.has('start')
-    el('work').hidden = !!state.approval || !(loading || busy || pending.has('send'))
+    el('work').hidden =
+      !!state.approval || pending.has('pairMcp') || !(loading || busy || pending.has('send'))
     el('work').querySelector('span')!.textContent = loading
       ? 'Загружаем чат…'
       : pending.has('stop')
@@ -338,10 +393,7 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
           ]
         : s.target
           ? [
-              [
-                'Открыть сессию MCP',
-                'Вызови start_edit_session и покажи код для сверки с Buffer512 на гостевой машине.',
-              ],
+              ['Проверить сессию MCP', 'Вызови project_status и объясни, доступен ли проект Buffer512.'],
               ['Изучить проект', 'Вызови project_summary и расскажи, как устроен проект.'],
               ['Проверить изменения', 'Проверь git_status и объясни, какие файлы изменились.'],
             ]
@@ -640,7 +692,8 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
     renderRuntime(next.runtime)
     const ready = next.status === 'ready'
     usage.update(ready ? next.weekly : undefined)
-    if (!ready || (previous?.threadId !== next.threadId && !pending.has('send'))) files.clear()
+    if (!ready || (previous?.threadId !== next.threadId && !pending.has('send') && !pending.has('pairMcp')))
+      files.clear()
     if (restoringView && ready && !next.loading) {
       restoringView = false
       try {
@@ -693,9 +746,6 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
     )
     el('approval-details').hidden = !a?.details
     if (previous?.approval?.id !== a?.id) el('approval-details').parentElement!.scrollTop = 0
-    set('target-name', next.target ? 'MCP · ' + next.target.title : 'Подключить ВМ через MCP')
-    button('target').classList.toggle('linked', !!next.target)
-    button('target').title = next.target ? 'Канал MCP · ' + next.target.title : 'Открыть панель MCP'
     if (ready) {
       set('login-code', '')
       el('empty').hidden = !!next.items.length || next.loading || next.running
@@ -730,6 +780,18 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
   void request({ action: 'state' })
   return {
     closeMenu,
+    bufferState({ target, invitation, session }: BufferState) {
+      if (
+        target?.id === channel?.target?.id &&
+        channel?.invitation === invitation &&
+        channel?.session === session
+      )
+        return
+      if (invitation && !visible && invitation !== channel?.invitation)
+        notify('Buffer512 ждёт ответа. Откройте Codex и нажмите «Получить код».')
+      channel = { target, invitation, session }
+      renderPairing()
+    },
     setMain(on: boolean) {
       main = on
       projects.setMain(on, on && history)

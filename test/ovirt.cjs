@@ -150,6 +150,14 @@ async function exercise(step, { running, stopped, password, invalid, token, orig
     get(sel).value = value
     get(sel).dispatchEvent(new Event('input', { bubbles: true }))
   }
+  const checkLogin = (profile = 'profile') => {
+    check(get('#ovirt-username').value === 'demo', 'Login field contains the username only')
+    check(get('#ovirt-profile').value === profile, 'Separate authentication profile')
+    check(
+      visible('#ovirt-login-preview') && get('#ovirt-login-preview').textContent === 'demo@' + profile,
+      'Preview of the full oVirt login',
+    )
+  }
   const row = (id) => '#ovirt-vms [data-vm="' + id + '"]'
   const toggle = (id) => row(id) + ' input[type=checkbox]'
   const failed = async () => {
@@ -162,7 +170,7 @@ async function exercise(step, { running, stopped, password, invalid, token, orig
   }
   if (step === 'form' || step === 'removed') {
     const header = [...document.querySelectorAll('header #tabs, header #codex, header #connections')]
-    check(header.map((e) => e.id).join() === 'tabs,codex,connections', 'Header order')
+    check(header.map((e) => e.id).join() === 'connections,codex,tabs', 'Header order')
     click('#connections')
     await until(() => visible('#ovirt-address'), 'New server form')
     check(!(await state()).length && !get('#ovirt-password').value, 'Empty server list')
@@ -170,7 +178,12 @@ async function exercise(step, { running, stopped, password, invalid, token, orig
     if (step === 'removed') return
     fill('#ovirt-name', 'Лаборатория')
     fill('#ovirt-address', origin + '/ovirt-engine/web-ui/?locale=en_US')
-    fill('#ovirt-username', 'demo@profile')
+    fill('#ovirt-username', 'demo@realm')
+    fill('#ovirt-profile', 'profile')
+    check(get('#ovirt-login-preview').textContent === 'demo@realm@profile', 'Keep the UPN before the profile')
+    fill('#ovirt-username', 'demo')
+    fill('#ovirt-profile', 'profile')
+    checkLogin()
     fill('#ovirt-password', password)
     click('#ovirt-remember')
   } else if (step === 'reject') {
@@ -210,6 +223,25 @@ async function exercise(step, { running, stopped, password, invalid, token, orig
     click(row(running) + ' button')
     await failed()
     check(!visible('#ovirt-window'), 'Dismiss settings after connecting')
+    const tabs = get('#tabs')
+    const rect = (selector) => get(selector).getBoundingClientRect()
+    const left = rect('#connections').left
+    const copies = Array.from({ length: 12 }, () => tabs.firstElementChild.cloneNode(true))
+    tabs.append(...copies)
+    check(
+      tabs.scrollWidth > tabs.clientWidth && tabs.clientWidth > 0,
+      'Extra VM tabs scroll inside their strip',
+    )
+    tabs.scrollLeft = tabs.scrollWidth
+    check(
+      rect('#connections').left === left && rect('#connections').right < rect('#codex').left,
+      'Fixed buttons',
+    )
+    check(
+      rect('#codex').right < rect('#tabs').left && rect('#tabs').right <= innerWidth,
+      'VM tabs follow Codex',
+    )
+    for (const copy of copies) copy.remove()
   } else if (step === 'restore') {
     await failed()
     click('#retry')
@@ -220,7 +252,16 @@ async function exercise(step, { running, stopped, password, invalid, token, orig
     check(get(toggle(running)).checked && get(toggle(stopped)).checked, 'Startup choices persist')
     check(get(row(stopped) + ' button').disabled, 'Cannot connect to a powered-off VM')
     click('#ovirt-edit')
-    check(!get('#ovirt-password').value, 'Saved password is absent from the edit form')
+    checkLogin()
+    check((await state())[0].username === 'demo@profile', 'Restore the full oVirt login')
+    const secret = get('#ovirt-password')
+    check(!secret.value && !secret.required, 'Saved password is absent from the edit form')
+    fill('#ovirt-profile', 'other')
+    checkLogin('other')
+    check(secret.required && secret.validity.valueMissing, 'Changing the profile requires a new password')
+    fill('#ovirt-profile', 'profile')
+    checkLogin()
+    check(!secret.value && !secret.required && secret.validity.valid, 'Allow reuse for the original profile')
   } else if (step === 'forget') {
     fill('#ovirt-name', 'Лаборатория')
     click('#ovirt-remember')
@@ -234,7 +275,8 @@ async function exercise(step, { running, stopped, password, invalid, token, orig
   } else if (step === 'signed-out') {
     click('#connections')
     await until(() => visible('#ovirt-password'), 'Require login again after restart')
-    check(get('#ovirt-username').value === 'demo@profile', 'Remember username')
+    checkLogin()
+    check((await state())[0].username === 'demo@profile', 'Preserve the full login without a saved password')
     check(!get('#ovirt-password').value && get('#ovirt-password').required, 'Session password forgotten')
     check(!get('#ovirt-remember').checked, 'Saving remains disabled')
     click('#ovirt-delete')
@@ -260,15 +302,15 @@ app.once('browser-window-created', (_, win) => {
     await run('reject')
     assert.equal(snapshot(), before, 'Rejected password must not create or overwrite a profile')
   }
-  const capture = async (name) => {
+  const capture = async (name, area) => {
     const folder = process.env.SB512_SCREENSHOTS
     if (!folder) return
     mkdirSync(folder, { recursive: true })
     await wc.executeJavaScript(
       'new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))',
     )
-    const frame = await wc.capturePage()
-    writeFileSync(join(folder, name + '.png'), frame.resize({ width: 1320 }).toPNG())
+    const frame = await wc.capturePage(area)
+    writeFileSync(join(folder, name + '.png'), frame.resize({ width: area?.width ?? 1320 }).toPNG())
   }
   wc.once('did-finish-load', async () => {
     try {
@@ -277,9 +319,11 @@ app.once('browser-window-created', (_, win) => {
         await run('form')
         await capture('ovirt-form')
         await reject()
+        await capture('ovirt-error')
         await run('save')
         await capture('ovirt-machines')
         await run('connect')
+        await capture('header', { x: 0, y: 0, width: 1320, height: 49 })
         const contents = readFileSync(file, 'utf8')
         for (const secret of [password, token, ...tickets]) assert.ok(!contents.includes(secret))
       } else if (phase === 'restore') {

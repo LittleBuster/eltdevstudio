@@ -3,7 +3,7 @@ header #codex, header #connections {
   position: relative; flex: none; padding: 0 13px;
   font-weight: 560; background: #192630; border-color: #3a505a; gap: 8px;
 }
-#connections { margin-left: 8px }
+#codex { margin-left: 8px }
 #codex svg, #connections svg { color: var(--mint); width: 18px; height: 18px }
 header #codex[aria-pressed=true], header #connections[aria-expanded=true] { border-color: var(--selected); background: var(--soft) }
 #codex-indicator { background: var(--mint); border-radius: 50%; width: 7px; height: 7px }
@@ -88,6 +88,19 @@ aside:has(#codex-panel:not([hidden])) { min-width: 0 }
 #codex-panel #codex-vm-use:hover:enabled, #codex-panel #codex-vm-use[aria-pressed=true]:enabled {
   color: var(--mint); background: #183a32; border-color: var(--selected);
 }
+#codex-pair {
+  display: flex; flex: none; align-items: center; gap: 12px; padding: 8px 18px;
+  background: #101c24; border-bottom: 1px solid #293941; color: var(--hint); font-size: 12px;
+}
+#codex-pair[data-active] { background: #122a29; border-color: #27504b; color: #b6d2cc }
+#codex-pair > div { min-width: 0; flex: 1 }
+#codex-pair-title { color: var(--text); font-size: 13px; font-weight: 580 }
+#codex-pair-code { color: var(--mint); margin-left: 9px; font: 600 16px "SF Mono", Menlo, monospace; letter-spacing: .08em }
+#codex-pair-note { display: block }
+#codex-pair-title:not(:empty) ~ #codex-pair-note { margin-top: 3px }
+#codex-panel #codex-pair-start { flex: none; height: 30px; padding-inline: 10px; font-size: 12px }
+#codex-pair-hide { width: 26px; min-width: 26px; height: 26px; align-self: flex-start }
+#codex-pair-hide svg { width: 16px; height: 16px }
 #codex-vm-status {
   display: flex; align-items: center; gap: 7px; padding: 6px 16px; font-size: 12px;
   flex: none; background: #12312c; color: #9af4d6; border-bottom: 1px solid #295049;

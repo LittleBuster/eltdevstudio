@@ -17,7 +17,7 @@ const stages = {
   checking: 'Проверяем обновления…',
   idle: '',
   current: 'Установлена последняя версия.',
-  ready: 'Codex CLI готов к работе.',
+  ready: 'Codex CLI и Code Mode Host готовы к работе.',
   error: 'Не удалось проверить обновления.',
 }
 const mb = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 })
@@ -85,13 +85,13 @@ export function updates(notify: (s: string) => void, checkCodex: () => Promise<u
     button('codex-check').disabled = checking
     show('codex-check-label', busy(state) ? 'Показать ход обновления' : 'Проверить обновления')
     const hint = state.message || stages[state.phase]
-    show('codex-update-status', hint || 'Обновления устанавливаются автоматически при запуске.')
+    show('codex-update-status', hint || 'Оба компонента обновляются вместе при запуске.')
     if (busy(state)) {
       progress('codex', state)
     } else {
       if (cli.open) cli.close()
       background = false
-      if (wasBusy) notify(state.phase === 'error' ? hint : 'Codex CLI обновлён до ' + version)
+      if (wasBusy) notify(state.phase === 'error' ? hint : 'Codex CLI и Code Mode Host обновлены до ' + version)
     }
     schedule()
   }

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import core, { type Activity, type SessionClient } from './core/index.cjs'
 import { DirectBoard } from './direct.ts'
 import type { BufferRequest, BufferState, IndexStatus } from '../buffer-api.ts'
@@ -23,6 +24,7 @@ const busy = 'Канал уже занят. Дождитесь окончани�
 const plain: Modes = { snapshotOnly: false, sessionEditsOnly: false }
 const liveTransfer = new Set(['testing', 'sending', 'receiving'])
 const transferNames = { test: 'Проверка буфера SPICE', receive: 'Приём кода', send: 'Передача кода' }
+const invitationLifetime = 115_000
 
 export function createHost(options: Options) {
   const { root, storage, version, path, args } = options
@@ -31,6 +33,8 @@ export function createHost(options: Options) {
   const updates = core.createUpdates(version)
   const peers = new Set<Owner>()
   let target: Target | null = null
+  let lastInviteId = ''
+  let invitation: { token: string; expires: number; timer: NodeJS.Timeout } | undefined
   let board = new DirectBoard(() => {
     throw Error(noTarget)
   })
@@ -55,6 +59,38 @@ export function createHost(options: Options) {
 
   function owner() {
     return [...peers].find((peer) => peer.client?.active())
+  }
+  function channelBusy() {
+    return !!(inFlight || transferLog || probing || owner())
+  }
+  function currentInvitation() {
+    if (invitation && Date.now() < invitation.expires && !channelBusy()) return invitation.token
+  }
+  function clearInvitation() {
+    if (!invitation) return
+    clearTimeout(invitation.timer)
+    invitation = undefined
+    notify()
+  }
+  function observeInvitation(text: string) {
+    // Match the exact register prefix and 512-byte read limit used by createEditClient.
+    const id =
+      text.startsWith('B512 EDIT ') && Buffer.byteLength(text) <= 512
+        ? /^B512 EDIT ([-_A-Za-z0-9]{16})$/.exec(text.trimEnd())?.[1]
+        : undefined
+    if (!id) return clearInvitation()
+    // A replay of the register must neither renew the timeout nor reopen the prompt.
+    if (id === lastInviteId) return
+    lastInviteId = id
+    clearInvitation()
+    // Keep an offer received during a local status query until the channel is idle.
+    if (owner()) return
+    invitation = {
+      token: randomUUID(),
+      expires: Date.now() + invitationLifetime,
+      timer: setTimeout(clearInvitation, invitationLifetime).unref(),
+    }
+    notify()
   }
   async function snapshot(extra: Partial<BufferState> = {}): Promise<BufferState> {
     const current = transfer,
@@ -83,10 +119,12 @@ export function createHost(options: Options) {
     } catch {
       warning = 'Не удалось проверить сохранённый снимок.'
     }
+    const token = currentInvitation()
     return {
       path,
       args,
       target,
+      ...(token ? { invitation: token } : {}),
       session,
       clients: peers.size - (probing ? 1 : 0),
       busy: !!inFlight,
@@ -121,6 +159,7 @@ export function createHost(options: Options) {
   function disconnect() {
     if (!target) return
     target = null
+    clearInvitation()
     // Revoke the old register before cancellation. In particular a STOP from
     // the old job must never be written to a newly selected VM.
     board.close()
@@ -144,7 +183,10 @@ export function createHost(options: Options) {
     if (target?.id === id) return
     if (target) throw Error('Сначала отключите прежний канал MCP.')
     target = options.bind(id)
-    board = new DirectBoard((text) => options.send(id, text))
+    board = new DirectBoard((text) => {
+      clearInvitation()
+      options.send(id, text)
+    })
     transfer = core.createApp(board, { platform: 'darwin', store })
     log('Канал SPICE подключён')
     notify()
@@ -168,6 +210,8 @@ export function createHost(options: Options) {
     if (inFlight || transferLog) return reject('Канал занят', busy)
     signal.throwIfAborted()
     inFlight = peer
+    const sessionBoard = name === 'start_edit_session' || name === 'end_edit_session' ? board : undefined
+    if (sessionBoard) clearInvitation()
     try {
       peer.client ??= core.createSessionClient(board, {
         ...services,
@@ -182,6 +226,7 @@ export function createHost(options: Options) {
       if (peer.closed || call !== peer.client) throw Error('Сеанс завершён.')
       return result
     } finally {
+      if (sessionBoard === board) clearInvitation()
       inFlight = undefined
       notify()
     }
@@ -333,11 +378,15 @@ export function createHost(options: Options) {
       return target
     },
     get busy() {
-      return !!(inFlight || transferLog || probing || owner())
+      return channelBusy()
+    },
+    get invitation() {
+      return currentInvitation()
     },
     receive(id: string, text: string) {
       if (target?.id !== id) return
       board.accept(text)
+      observeInvitation(text)
       if (text.startsWith('B512 STOP ') && owner()?.client?.revoke(text.trim())) {
         log('Сессия MCP завершена на гостевой машине')
         notify()

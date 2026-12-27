@@ -203,11 +203,13 @@ export function createBufferPanel({ open, notify, onTarget, onState }: Controls)
       'link-note',
       target && active?.id !== target.id
         ? 'Канал закреплён за другой вкладкой. Для смены машины сначала отключите его.'
-        : state?.session
-          ? 'Сверьте восемь цифр и подтвердите доступ на Ubuntu. Для завершения вызовите end_edit_session.'
-          : target
-            ? 'Синхронизация с Mac выключена. Во время обмена не копируйте текст на гостевой машине.'
-            : 'Обмен с Buffer512 идёт через гостевой буфер, без системного буфера Mac.',
+        : state?.invitation
+          ? 'Buffer512 ждёт ответа. Откройте Codex и нажмите «Получить код». Сверьте восемь цифр перед подтверждением на ВМ.'
+          : state?.session
+            ? 'Ключ сессии получен. Права на папку подтверждаются в Buffer512 на ВМ. Завершить сессию можно там же.'
+            : target
+              ? 'Для доступа к проекту выберите папку в Buffer512 на ВМ и нажмите «Сессия MCP». Затем откройте Codex на Mac.'
+              : 'Обмен с Buffer512 идёт через гостевой буфер, без системного буфера Mac.',
     )
     if (!state) return
     const { clients, session, busy, probing, transfer } = state
@@ -231,11 +233,13 @@ export function createBufferPanel({ open, notify, onTarget, onState }: Controls)
       'session',
       session
         ? 'Сессия MCP'
-        : busy
-          ? 'Выполняется запрос'
-          : clients
-            ? 'Нет активной сессии'
-            : 'Ожидание Codex',
+        : state.invitation
+          ? 'Приглашение от Buffer512'
+          : busy
+            ? 'Выполняется запрос'
+            : clients
+              ? 'Нет активной сессии'
+              : 'Ожидание Codex',
     )
     el('updates').classList.toggle('fresh', state.update.status === 'available')
     el('code').toggleAttribute('data-active', transfer.phase === 'sending' || transfer.phase === 'receiving')

@@ -1,11 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { createRuntime } from '../src/codex/runtime.ts'
-import { downloadRelease, newer, parseRelease, stable } from '../src/codex/runtime-files.ts'
+import { downloadRelease, extractRelease, newer, parseRelease, stable } from '../src/codex/runtime-files.ts'
+
+const host = 'codex-code-mode-host'
+const companion = (cli) => join(dirname(cli), host)
 
 async function scratch(t) {
   const root = await mkdtemp(join(tmpdir(), 'spicebridge-runtime-test-'))
@@ -20,11 +24,14 @@ async function fixture(t) {
   await mkdir(bundled)
   const original = join(bundled, 'codex')
   await writeFile(original, '0.9.9')
+  await writeFile(companion(original), 'host 0.9.9')
   const history = []
   const io = {
     async verifyBinary(file) {
       const version = await readFile(file, 'utf8')
       if (!stable(version)) throw Error('invalid binary')
+      if ((await readFile(companion(file), 'utf8')) !== 'host ' + version)
+        throw Error('invalid host signature')
       return version
     },
     async latestRelease() {
@@ -38,6 +45,7 @@ async function fixture(t) {
     async extractRelease(folder) {
       const data = await readFile(join(folder, 'codex.tar.gz'))
       await writeFile(join(folder, 'codex'), data)
+      await writeFile(join(folder, host), 'host ' + data)
       await rm(join(folder, 'codex.tar.gz'))
     },
   }
@@ -53,7 +61,7 @@ async function fixture(t) {
 }
 
 test('Codex release selection is numeric and pinned to the stable macOS arm64 asset', () => {
-  const name = 'codex-aarch64-apple-darwin.tar.gz'
+  const name = 'codex-package-aarch64-apple-darwin.tar.gz'
   const asset = {
     name,
     size: 101,
@@ -70,12 +78,41 @@ test('Codex release selection is numeric and pinned to the stable macOS arm64 as
     { prerelease: true },
     { draft: true },
     { tag_name: 'rust-v0.180.0-beta.1' },
+    { assets: [{ ...asset, name: 'codex-aarch64-apple-darwin.tar.gz' }] },
     { assets: [asset, asset] },
     { assets: [{ ...asset, browser_download_url: 'https://example.org/fake' }] },
     { assets: [{ ...asset, digest: 'missing' }] },
     { assets: [{ ...asset, size: 1e10 }] },
   ])
     assert.throws(() => parseRelease({ ...metadata, ...diff }))
+})
+
+test('only the two fixed package members are unpacked and both are required', async (t) => {
+  const root = await scratch(t)
+  const source = join(root, 'source')
+  const bin = join(source, 'bin')
+  await mkdir(bin, { recursive: true })
+  await writeFile(join(bin, 'codex'), 'CLI')
+  await writeFile(join(bin, 'codex-exec-server'), 'unused')
+  for (const kind of ['missing', 'link', 'valid']) {
+    if (kind === 'link') await symlink('codex', join(bin, host))
+    if (kind === 'valid') {
+      await rm(join(bin, host))
+      await writeFile(join(bin, host), 'host')
+    }
+    const dir = await mkdtemp(join(root, 'stage-'))
+    execFileSync('/usr/bin/tar', ['-czf', join(dir, 'codex.tar.gz'), 'bin'], { cwd: source })
+    const extract = extractRelease(dir, AbortSignal.timeout(10000))
+    if (kind !== 'valid') {
+      await assert.rejects(extract)
+      continue
+    }
+    await extract
+    assert.deepEqual((await readdir(dir)).sort(), ['codex', host])
+    assert.equal(await readFile(join(dir, 'codex'), 'utf8'), 'CLI')
+    assert.equal(await readFile(join(dir, host), 'utf8'), 'host')
+    for (const name of ['codex', host]) assert.equal((await stat(join(dir, name))).mode & 0o777, 0o755)
+  }
 })
 
 test('Codex rejects redirected origins, incorrect digests and oversized downloads before unpacking', async (t) => {
@@ -122,16 +159,20 @@ test('startup works offline, simultaneous checks coalesce and activation follows
     two = runtime.check()
   await entered.promise
   assert.equal(runtime.binary(), original)
+  assert.equal(await readFile(companion(runtime.binary()), 'utf8'), 'host 0.9.9')
   assert.equal(runtime.state().phase, 'installing')
   assert.ok((await readdir(versions)).every((name) => name.startsWith('.partial-')))
   gate.resolve()
   await Promise.all([one, two])
   assert.equal(checks, 1)
   assert.equal(runtime.state().version, '0.10.0')
+  assert.equal(await readFile(runtime.binary(), 'utf8'), '0.10.0')
+  assert.equal(await readFile(companion(runtime.binary()), 'utf8'), 'host 0.10.0')
   assert.equal(runtime.state().phase, 'ready')
   assert.equal(runtime.state().progress, 100)
   assert.equal(history.find((s) => s.received === 64).total, 128)
   assert.equal(await readFile(original, 'utf8'), '0.9.9')
+  assert.equal(await readFile(companion(original), 'utf8'), 'host 0.9.9')
   assert.deepEqual(
     history.map((s) => s.phase),
     ['idle', 'checking', 'downloading', 'downloading', 'downloading', 'verifying', 'installing', 'ready'],
@@ -162,7 +203,7 @@ test('invalid signatures, unexpected binary versions and incompatible App Server
       return { version: '0.11.0', size: 128 }
     },
   }
-  for (const attempt of ['invalid', 'older', 'incompatible']) {
+  for (const attempt of ['invalid', 'missing', 'invalid-host', 'missing-host', 'older', 'incompatible']) {
     let probes = 0
     const runtime = launch(
       {
@@ -171,7 +212,11 @@ test('invalid signatures, unexpected binary versions and incompatible App Server
           ? {}
           : {
               async extractRelease(dir) {
-                await writeFile(join(dir, 'codex'), attempt === 'invalid' ? 'bad' : '0.10.0')
+                const version = attempt === 'older' ? '0.10.0' : '0.11.0'
+                if (attempt !== 'missing')
+                  await writeFile(join(dir, 'codex'), attempt === 'invalid' ? 'bad' : version)
+                if (attempt !== 'missing-host')
+                  await writeFile(join(dir, host), attempt === 'invalid-host' ? 'bad' : 'host ' + version)
               },
             }),
       },
@@ -184,11 +229,28 @@ test('invalid signatures, unexpected binary versions and incompatible App Server
     assert.equal(probes, attempt === 'incompatible' ? 1 : 0)
     assert.equal(runtime.state().phase, 'error')
     assert.equal(runtime.binary(), previous)
+    assert.equal(await readFile(previous, 'utf8'), '0.10.0')
+    assert.equal(await readFile(companion(previous), 'utf8'), 'host 0.10.0')
     assert.equal((await readdir(versions)).length, 1)
   }
   const restart = launch()
   await restart.init()
   assert.equal(restart.binary(), previous)
+})
+
+test('legacy CLI-only updates never shadow a complete offline bundle', async (t) => {
+  const { launch, versions, original } = await fixture(t)
+  const legacy = join(versions, '1.2.0-ABC123')
+  await mkdir(legacy, { recursive: true, mode: 0o700 })
+  await writeFile(join(legacy, 'codex'), '1.2.0')
+  const runtime = launch({
+    async latestRelease() {
+      throw Error('offline')
+    },
+  })
+  await runtime.check()
+  assert.equal(runtime.binary(), original)
+  assert.equal(await readFile(companion(runtime.binary()), 'utf8'), 'host 0.9.9')
 })
 
 test('startup ignores local update symlinks, cleans partial downloads and never downgrades', async (t) => {
@@ -197,9 +259,11 @@ test('startup ignores local update symlinks, cleans partial downloads and never 
   const partial = join(versions, '.partial-AB03cd')
   await mkdir(partial, { mode: 0o700 })
   await writeFile(join(partial, 'codex'), '1.1.0')
+  await writeFile(join(partial, host), 'host 1.1.0')
   const foreign = join(root, 'some-other-dir')
   await mkdir(foreign, { mode: 0o700 })
   await writeFile(join(foreign, 'codex'), '1.2.0')
+  await writeFile(join(foreign, host), 'host 1.2.0')
   await symlink(foreign, join(versions, '1.2.0-ABC123'))
   const runtime = launch({
     async latestRelease() {

@@ -707,6 +707,68 @@ test('the chat guard allows reads and requires explicit, matching approval for e
   assert.equal(f.operations.length, 7)
 })
 
+test('pairing is scoped to the current invitation and never opens a model turn or authorizes another tool', async (t) => {
+  let invitation = 'live'
+  const f = fixture(t, account, undefined, { invitation: () => invitation, screenSession: () => vm.id })
+  const pair = { invitation, sessionId: vm.id }
+  await f.request('start')
+  for (const invalid of [
+    { ...pair, invitation: 'stale' },
+    { ...pair, sessionId: 'other' },
+    { sessionId: vm.id },
+  ]) {
+    assert.match((await f.request('pairMcp', invalid)).error, /Приглашение/)
+  }
+  assert.deepEqual(f.calls('thread/start'), [])
+  const peer = f.chat.guard({
+    async call(name, args) {
+      assert.equal(name, 'start_edit_session')
+      assert.deepEqual(args, {})
+      return 'Код сверки 01234567. Сравни его с Ubuntu.'
+    },
+    close() {},
+  })
+  f.handlers['mcpServer/tool/call'] = async (params) => {
+    assert.deepEqual(params, {
+      threadId: 'current',
+      server: 'spicebridge512',
+      tool: 'start_edit_session',
+      arguments: {},
+    })
+    await assert.rejects(f.invoke('edit_file', {}), /Выберите/)
+    await assert.rejects(f.invoke('start_edit_session', { key: 1 }), /Выберите/)
+    await peer.call(params.tool, params.arguments, AbortSignal.timeout(1000), () => {})
+    await assert.rejects(f.invoke('start_edit_session'), /Выберите/)
+    invitation = undefined
+    return { isError: false }
+  }
+  const result = await f.request('pairMcp', pair)
+  assert.equal(result.error, undefined)
+  assert.equal(result.pairingCode, '01234567')
+  assert.deepEqual(result.items, [])
+  assert.deepEqual(f.calls('turn/start'), [])
+  assert.deepEqual(f.operations, [])
+  f.chat.targetChanged(false)
+  assert.equal((await f.request('state')).pairingCode, undefined)
+  assert.match((await f.request('pairMcp', pair)).error, /Приглашение/)
+  assert.equal(f.calls('mcpServer/tool/call').length, 1)
+})
+
+test('pairing rechecks the invitation when a new chat has finished starting', async (t) => {
+  let invitation = 'one'
+  const f = fixture(t, account, undefined, { invitation: () => invitation, screenSession: () => vm.id })
+  await f.request('start')
+  f.handlers['thread/start'] = () => {
+    invitation = 'two'
+    return { ...scope, thread: { id: 'current' } }
+  }
+  const state = await f.request('pairMcp', { invitation, sessionId: vm.id })
+  assert.match(state.error, /Приглашение/)
+  assert.equal(state.pairingCode, undefined)
+  assert.deepEqual(f.calls('mcpServer/tool/call'), [])
+  await assert.rejects(f.invoke('start_edit_session'), /Выберите/)
+})
+
 test('aborting, changing or losing the target invalidates pending MCP approvals', async (t) => {
   const f = fixture(t)
   await f.ask()

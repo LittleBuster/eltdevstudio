@@ -2,6 +2,7 @@ import { lstat, mkdir, mkdtemp, readdir, rename, rm, rmdir, unlink } from 'node:
 import { basename, dirname, isAbsolute, join } from 'node:path'
 import type { RuntimeState } from '../codex-api.ts'
 import {
+  binaries,
   downloadRelease,
   extractRelease,
   latestRelease,
@@ -63,10 +64,10 @@ async function installations(folder: string) {
   return all.sort((a, b) => (a.version === b.version ? 0 : newer(a.version, b.version) ? -1 : 1))
 }
 
-// Only remove the two files we create. Never recursively delete an unfamiliar
+// Only remove the files we create. Never recursively delete an unfamiliar
 // directory under userData. Prune at startup, before any chat child is started.
 async function retire(dir: string) {
-  for (const name of ['codex', 'codex.tar.gz']) await unlink(join(dir, name)).catch(() => {})
+  for (const name of [...binaries, 'codex.tar.gz']) await unlink(join(dir, name)).catch(() => {})
   await rmdir(dir).catch(() => {})
 }
 

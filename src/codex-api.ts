@@ -42,6 +42,7 @@ export type ChatState = {
   account?: { email?: string; plan?: string; workspace?: string }
   weekly?: { remaining: number; resetsAt?: number }
   loginCode?: string
+  pairingCode?: string
   models: { id: string; name: string; efforts: string[]; defaultEffort: string; vision: boolean }[]
   model: string
   effort: string
@@ -72,7 +73,9 @@ export type ChatRequest =
         | 'history'
         | 'usage'
         | 'checkUpdate'
+        | 'hidePairing'
     }
+  | { action: 'pairMcp'; sessionId: string; invitation: string }
   | { action: 'vmUse'; sessionId?: string }
   | { action: 'new'; projectId?: string }
   | { action: 'createProject'; name: string }

@@ -108,6 +108,7 @@ function setupChat() {
     open: (url) => shell.openExternal(url),
     notify: (event) => emit('codex-event', event),
     target: () => bufferHost?.target ?? undefined,
+    invitation: () => bufferHost?.invitation,
     screenSession,
     requestScreen: screens.request,
     requestInput: vmInputs.request,
@@ -176,7 +177,7 @@ function setupBuffer() {
     releases: () => shell.openExternal('https://github.com/LittleBuster/spicebridge512/releases'),
     notify: (state) => {
       emit('buffer-state', state)
-      chat?.targetChanged()
+      chat?.targetChanged(state.session)
     },
   }))
   let shutdown: (() => void) | undefined
