@@ -9,7 +9,7 @@
  
      CHANNEL_DEBUG(channel, "sending new monitors config to guest");
      j = 0;
-@@ -1177,9 +1175,15 @@
+@@ -1177,8 +1175,14 @@
          }
          mm[j].width = c->display[i].width_mm;
          mm[j].height = c->display[i].height_mm;
@@ -17,14 +17,13 @@
 +            mon->flags |= VD_AGENT_CONFIG_MONITORS_FLAG_PHYSICAL_SIZE;
          j++;
      }
- 
++
 +    /* Legacy vdagentd expects only the pixel geometry when no mm are known. */
 +    if (!(mon->flags & VD_AGENT_CONFIG_MONITORS_FLAG_PHYSICAL_SIZE))
 +        size -= sizeof(VDAgentMonitorMM) * monitors;
-+
+ 
      if (c->disable_display_align == FALSE)
          monitors_align(mon->monitors, mon->num_of_monitors);
- 
 @@ -1197,7 +1201,8 @@
  
  static SpiceAudio *spice_main_get_audio(const SpiceMainChannel *channel)
@@ -35,3 +34,83 @@
  }
  
  static void audio_playback_volume_info_cb(GObject *object, GAsyncResult *res, gpointer user_data)
+@@ -1887,7 +1892,6 @@
+     channel = spice_file_transfer_task_get_channel(xfer_task);
+     count = spice_file_transfer_task_read_finish(xfer_task, res, &buffer, &error);
+     if (count < 0) {
+-        spice_channel_wakeup(SPICE_CHANNEL(channel), FALSE);
+         spice_file_transfer_task_completed(xfer_task, error);
+         return;
+     }
+@@ -1924,7 +1928,10 @@
+     SPICE_DEBUG("xfer-task %u received response %u", msg->id, msg->result);
+ 
+     xfer_task = spice_main_channel_find_xfer_task_by_task_id(channel, msg->id);
+-    g_return_if_fail(xfer_task != NULL);
++    if (!xfer_task)
++        return; /* a reply can arrive after a local cancellation */
++    /* Preserve the agent status without parsing translated GError text. */
++    g_object_set_data(G_OBJECT(xfer_task), "spicebridge-xfer-status", GUINT_TO_POINTER(msg->result));
+     xfer_op = g_hash_table_lookup(channel->priv->file_xfer_tasks, GUINT_TO_POINTER(msg->id));
+ 
+     switch (msg->result) {
+@@ -3310,8 +3317,7 @@
+     FileTransferOperation *xfer_op;
+ 
+     xfer_op = g_hash_table_lookup(channel->priv->file_xfer_tasks, GUINT_TO_POINTER(task_id));
+-    g_return_val_if_fail(xfer_op != NULL, NULL);
+-    return g_hash_table_lookup(xfer_op->xfer_task, GUINT_TO_POINTER(task_id));
++    return xfer_op ? g_hash_table_lookup(xfer_op->xfer_task, GUINT_TO_POINTER(task_id)) : NULL;
+ }
+ 
+ static void file_transfer_operation_task_finished(SpiceFileTransferTask *xfer_task,
+@@ -3370,6 +3376,11 @@
+     /* Keep file_xfer_tasks up to date. If no more elements, operation is over */
+     g_hash_table_remove(channel->priv->file_xfer_tasks, GUINT_TO_POINTER(task_id));
+ 
++    /* Wake after queuing the failure/cancellation, once late replies
++     * can no longer reach a retiring task. */
++    if (error && channel->priv->agent_connected)
++        spice_channel_wakeup(SPICE_CHANNEL(channel), FALSE);
++
+     /* No more pending operations */
+     if (g_hash_table_size(xfer_op->xfer_task) == 0)
+         file_transfer_operation_free(xfer_op);
+--- a/src/spice-file-transfer-task.c
++++ b/src/spice-file-transfer-task.c
+@@ -226,6 +226,11 @@
+         return;
+     }
+ 
++    if (!nbytes && self->read_bytes < self->file_size) {
++        g_task_return_new_error(task, G_IO_ERROR, G_IO_ERROR_PARTIAL_INPUT, "Source file truncated");
++        g_object_unref(task);
++        return;
++    }
+     self->read_bytes += nbytes;
+ 
+     if (spice_util_get_debug()) {
+@@ -451,7 +456,7 @@
+     self->pending = TRUE;
+     g_input_stream_read_async(G_INPUT_STREAM(self->file_stream),
+                               self->buffer,
+-                              FILE_XFER_CHUNK_SIZE,
++                              MIN(FILE_XFER_CHUNK_SIZE, self->file_size - self->read_bytes),
+                               G_PRIORITY_DEFAULT,
+                               self->cancellable,
+                               spice_file_transfer_task_read_stream_cb,
+@@ -526,7 +531,14 @@
+ {
+     g_return_if_fail(SPICE_IS_FILE_TRANSFER_TASK(self));
+ 
++    if (self->completed)
++        return;
+     g_cancellable_cancel(self->cancellable);
++    /* The viewer cancels on the main context. While waiting for the
++     * agent's start or finish reply, no pending I/O can observe cancellation. */
++    if (!self->pending && !self->completed)
++        spice_file_transfer_task_completed(self, g_error_new_literal(
++            G_IO_ERROR, G_IO_ERROR_CANCELLED, "File transfer cancelled"));
+ }
+ 
+ /**

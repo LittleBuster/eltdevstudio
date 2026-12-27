@@ -50,6 +50,7 @@ import { createActivityPanel } from './activity'
 import { createBufferPanel, bufferIcons } from './buffer'
 import { createCodexPanel, codexIcons } from './codex'
 import { createConnections } from './ovirt'
+import type { FileTransfer } from '../shared'
 
 const el = (id: string) => document.getElementById(id)!
 const button = (id: string) => el(id) as HTMLButtonElement
@@ -66,6 +67,7 @@ type Tab = ReturnType<typeof sessionDisplay> & {
   surface: HTMLElement
   tab: HTMLElement
   clipboard: boolean
+  transfer?: FileTransfer
   stats?: Stats
   traffic: number[]
 }
@@ -497,6 +499,65 @@ async function capture() {
   }
 }
 el('capture').onclick = capture
+button('send-file').onclick = () => {
+  if (!active || active.transfer || !active.stats?.fileTransfer) return
+  closeMenus()
+  bridge.sendFile(active.session.id)
+}
+button('cancel-file').onclick = () => {
+  if (active?.transfer?.phase === 'sending') bridge.cancelFile(active.session.id, active.transfer.id)
+}
+bridge.onFileTransfer((sessionId, transfer) => {
+  const tab = tabs.find((t) => t.session.id === sessionId)
+  if (!tab || (tab.transfer && tab.transfer.id !== transfer.id)) return
+  const { phase, name, message } = transfer
+  if (phase === 'sending' || phase === 'cancelling') {
+    tab.transfer = transfer
+  } else {
+    tab.transfer = undefined
+    const target = '«' + tab.session.title + '»'
+    if (phase === 'sent') notify('Файл «' + name + '» отправлен на ВМ ' + target + '.')
+    else if (phase === 'cancelled') notify('Отправка файла «' + name + '» на ВМ ' + target + ' отменена.')
+    else notify(target + ' · ' + (message || 'Не удалось отправить файл «' + name + '».'))
+  }
+  if (active === tab) renderFileTransfer()
+})
+function renderFileTransfer() {
+  const s = active?.stats
+  const transfer = active?.transfer
+  const connected = s?.state === 'connected'
+  button('send-file').disabled = !!transfer || !connected || !s?.fileTransfer
+  button('send-file').classList.toggle('busy', !!transfer)
+  title(
+    'send-file',
+    !connected
+      ? 'Для отправки файла подключитесь к ВМ'
+      : !s?.agent
+        ? 'Для передачи файлов запустите spice-vdagent в гостевой системе'
+        : !s.fileTransfer
+          ? 'Передача файлов отключена для этой ВМ'
+          : 'Отправить файл с Mac на ВМ «' + active?.session.title + '»',
+  )
+  el('file-transfer').hidden = !transfer
+  if (!transfer || !active) return
+  const { name, phase, sent, total } = transfer
+  const progress = el('file-transfer').querySelector('progress')!
+  const fraction = total > 0 ? sent / total : 1
+  text('file-name', name)
+  el('file-name').title = name
+  text('file-target', 'Mac → ' + active.session.title)
+  button('cancel-file').disabled = phase === 'cancelling'
+  progress.value = fraction
+  text('file-percent', (Math.floor(fraction * 1000) / 10).toLocaleString('ru-RU') + ' %')
+  text(
+    'file-size',
+    phase === 'cancelling'
+      ? 'Отменяем отправку…'
+      : sent === total
+        ? 'Ждём подтверждения ВМ…'
+        : bytes(sent) + ' из ' + bytes(total),
+  )
+}
 for (const b of document.querySelectorAll<HTMLButtonElement>('[data-keys]')) {
   b.onclick = () => {
     closeMenus()
@@ -772,6 +833,7 @@ function render() {
     }
   }
   button('keys').disabled = codexMain || !connected
+  renderFileTransfer()
   button('stats').disabled = !active && panel !== 'stats'
   button('sound').disabled = !connected || !s?.audio
   const muted = !!s?.muted

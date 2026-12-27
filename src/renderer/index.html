@@ -32,6 +32,15 @@
   <nav aria-label="Управление сеансом">
     <button id="fullscreen" title="На весь экран (⌃⌘F)"><i data-lucide="maximize"></i></button>
     <button id="capture" title="Сохранить снимок экрана (⇧⌘S)" disabled><i data-lucide="camera"></i></button>
+    <button id="send-file" title="Отправить файл с Mac на ВМ" disabled>
+      <svg viewBox="0 0 42 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M13 8V7l-5-5H3a2 2 0 0 0-2 2v15a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-2M8 2v5h5"/>
+        <path class="file-arrow" d="M8 12.5h15m-4.5-4.5 4.5 4.5-4.5 4.5"/>
+        <rect x="26" y="5" width="15" height="12" rx="2"/>
+        <path d="M33.5 17v4M30 21h7"/>
+      </svg>
+      <span>Отправить файл</span>
+    </button>
     <span class="divider"></span>
     <div class="dropdown">
       <button id="keys" title="Отправить сочетание клавиш" aria-expanded="false" aria-controls="keys-menu" disabled>
@@ -204,6 +213,18 @@
         </div>
       </section>
       <div id="drop" class="center" hidden><i data-lucide="file-up"></i>Отпустите файл .vv для подключения</div>
+      <section id="file-transfer" aria-label="Передача файла на ВМ" hidden>
+        <div class="file-summary">
+          <div class="file-icon"><i data-lucide="file-up"></i></div>
+          <div class="file-details">
+            <bdi id="file-name"></bdi>
+            <div id="file-target"></div>
+          </div>
+          <button id="cancel-file" title="Отменить отправку файла">Отменить</button>
+        </div>
+        <progress aria-label="Отправлено на ВМ" aria-describedby="file-name file-size" max="1" value="0"></progress>
+        <div class="file-amount"><span id="file-size"></span><strong id="file-percent"></strong></div>
+      </section>
       <div id="notice" role="alert" hidden><span></span><button title="Закрыть уведомление"><i data-lucide="x"></i></button></div>
     </section>
 

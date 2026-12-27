@@ -15,6 +15,7 @@ import {
 } from 'electron'
 import type { UtilityProcess, MenuItemConstructorOptions } from 'electron'
 import { createHost } from './buffer/host.ts'
+import { createFileTransfers } from './file-transfer.ts'
 import { createChat } from './codex/chat.ts'
 import { createScreenRequests, createVmInputRequests } from './codex/screen.ts'
 import { preferences } from './codex/preferences.ts'
@@ -56,9 +57,33 @@ type Entry = {
   direct: boolean
   epoch: number
   agent: boolean
+  fileTransfer: boolean
   last: string | null
 }
 const tabs = new Map<string, Entry>()
+const fileTransfers = createFileTransfers({
+  current(id) {
+    const tab = tabs.get(id)
+    if (id === active && tab?.fileTransfer) return tab.child
+  },
+  async choose(id) {
+    if (!win || picking) return
+    picking = true
+    try {
+      const result = await dialog.showOpenDialog(win, {
+        title: 'Отправить файл на ВМ',
+        message: 'Отправить файл на ВМ «' + tabs.get(id)!.title + '»',
+        buttonLabel: 'Отправить',
+        properties: ['openFile'],
+      })
+      if (!result.canceled) return result.filePaths[0]
+    } finally {
+      picking = false
+    }
+  },
+  notify: (id, transfer) => emit('file-transfer', id, transfer),
+  problem: (message) => emit('problem', message),
+})
 let ovirt: OvirtManager | undefined
 let bufferHost: ReturnType<typeof createHost> | undefined
 let chat: ReturnType<typeof createChat> | undefined
@@ -119,6 +144,7 @@ function setupChat() {
     notify: (state) => emit('app-update-state', state),
     canInstall: () =>
       !appChat.busy &&
+      !fileTransfers.busy &&
       !bufferHost?.busy &&
       !['downloading', 'verifying', 'installing'].includes(runtime.state().phase),
     quit: () => app.quit(),
@@ -220,9 +246,10 @@ function stop(tab: Entry) {
   const child = tab.child
   tab.child = undefined
   if (tabs.get(active) === tab) chat?.targetChanged()
-  tab.agent = tab.enabled = false
+  tab.agent = tab.enabled = tab.fileTransfer = false
   tab.last = ''
   if (!child) return
+  fileTransfers.lost(child)
   child.postMessage({ kind: 'stop' })
   setTimeout(() => {
     if (child.pid) child.kill()
@@ -315,8 +342,11 @@ function launchViewer(id: string, t: Entry, options: Options) {
   const { port1, port2 } = new MessageChannelMain()
   child.on('message', (m) => {
     if (child !== t.child) return
+    if (m.type === 'file') return fileTransfers.progress(child, m)
     if (m.type === 'agent') {
       t.agent = !!m.connected
+      t.fileTransfer = t.agent && m.fileTransfer === true && !options.disableFileTransfer
+      if (!t.fileTransfer) fileTransfers.lost(child)
       if (!t.agent) bufferHost?.lost(id)
     }
     if (m.type === 'clipboard' && t.epoch === m.epoch && typeof m.text === 'string') {
@@ -336,19 +366,21 @@ function launchViewer(id: string, t: Entry, options: Options) {
       }
     }
     if (m.type === 'done') {
+      fileTransfers.lost(child)
       bufferHost?.lost(id)
       t.child = undefined
       chat?.targetChanged()
-      t.enabled = t.agent = false
+      t.enabled = t.agent = t.fileTransfer = false
       t.last = ''
     }
   })
   child.once('exit', () => {
     if (t.child !== child) return
+    fileTransfers.lost(child)
     bufferHost?.lost(id)
     t.child = undefined
     chat?.targetChanged()
-    t.enabled = t.agent = false
+    t.enabled = t.agent = t.fileTransfer = false
     t.last = ''
     emit('ended', id, 'Сеанс SPICE завершился неожиданно. Попробуйте подключиться заново.')
   })
@@ -366,6 +398,7 @@ function addSession(meta: Omit<Session, 'id'>, source: Entry['source']) {
     clipboardAllowed: meta.clipboardAllowed,
     sync: false,
     agent: false,
+    fileTransfer: false,
     enabled: false,
     direct: false,
     epoch: 0,
@@ -619,6 +652,8 @@ on('ready', () => {
   checkAtStartup = undefined
 })
 on('open', choose)
+on('send-file', fileTransfers.send)
+on('cancel-file', fileTransfers.cancel)
 on('drop', (files: string[]) => {
   if (Array.isArray(files)) void enqueue(files.filter((p) => typeof p === 'string').slice(0, 16))
 })

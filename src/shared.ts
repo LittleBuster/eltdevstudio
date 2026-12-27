@@ -4,6 +4,17 @@ import type { ChatRequest, ChatState, ChatEvent, ChatFile, AppUpdate } from './c
 import type { VmInput } from './vm-input'
 import type { OvirtRequest, OvirtState } from './ovirt-api'
 export type ScreenRequest = { id: string; sessionId: string; cancel?: boolean; automatic?: boolean }
+export type FileProgress = {
+  id: string
+  phase: 'sending' | 'sent' | 'error' | 'cancelled'
+  sent: number
+  total: number
+  message?: string
+}
+export type FileTransfer = Omit<FileProgress, 'phase'> & {
+  name: string
+  phase: FileProgress['phase'] | 'cancelling'
+}
 export type VmInputRequest = { id: string; sessionId: string } & (
   | { cancel: true }
   | { cancel?: false; input: VmInput }
@@ -38,6 +49,9 @@ export interface Client {
   onBuffer(cb: (state: BufferState) => void): void
   ready(): void
   open(): void
+  sendFile(sessionId: string): void
+  cancelFile(sessionId: string, id: string): void
+  onFileTransfer(cb: (sessionId: string, transfer: FileTransfer) => void): void
   drop(files: File[]): void
   connect(id: string): void
   abort(id: string): void
@@ -70,7 +84,7 @@ export type ServerEvent =
   | { type: 'connected' }
   | { type: 'error' | 'disconnected'; message?: string }
   | { type: 'stats'; rtt: number }
-  | { type: 'agent'; connected: boolean }
+  | { type: 'agent'; connected: boolean; fileTransfer: boolean }
   | { type: 'usage'; cpu: number; memory: number }
   | {
       type: 'cursor'

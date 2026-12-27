@@ -2,8 +2,11 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { frameStream } from './frame-stream'
 import type { Options } from './vv'
-import type { Input, ServerEvent } from './shared'
-type EngineEvent = ServerEvent | { type: 'clipboard'; text: string; epoch: number }
+import type { FileProgress, Input, ServerEvent } from './shared'
+type EngineEvent =
+  | ServerEvent
+  | { type: 'clipboard'; text: string; epoch: number }
+  | ({ type: 'file' } & FileProgress)
 interface Native {
   connect(o: Options, fn: (event: EngineEvent) => void): void
   disconnect(): void
@@ -14,6 +17,8 @@ interface Native {
   resize(w: number, h: number): void
   clipboardEnabled(on: boolean, direct: boolean, epoch: number): void
   sendClipboard(text: string): void
+  sendFile(id: string, path: string): void
+  cancelFile(id: string): void
   refresh(): void
   pauseFrames(on: boolean): void
   mute?(on: boolean): void
@@ -32,6 +37,7 @@ if (existsSync(join(build, 'gst'))) {
 const engine: Native = require(join(build, 'spice.node'))
 const parent = process.parentPort
 let running = false
+let fileTransfer = false
 parent.on('message', ({ data, ports }) => {
   if (data.kind === 'probe') {
     parent.postMessage({ type: 'loaded', ok: typeof engine.connect === 'function' })
@@ -47,6 +53,25 @@ parent.on('message', ({ data, ports }) => {
   }
   if (data.kind === 'send') {
     engine.sendClipboard(data.text)
+    return
+  }
+  // Only the main process can supply a path chosen in the macOS file picker.
+  // Never accept a path over the renderer's input port.
+  if (data.kind === 'send-file') {
+    if (fileTransfer) engine.sendFile(data.id, data.path)
+    else
+      parent.postMessage({
+        type: 'file',
+        id: data.id,
+        phase: 'error',
+        sent: 0,
+        total: 0,
+        message: 'Передача файлов на эту ВМ недоступна.',
+      })
+    return
+  }
+  if (data.kind === 'cancel-file') {
+    engine.cancelFile(data.id)
     return
   }
   if (data.kind !== 'start' || running) return
@@ -113,15 +138,19 @@ parent.on('message', ({ data, ports }) => {
   let ended = false
   engine.connect(options, (ev) => {
     if (ended) return
-    if (ev.type === 'clipboard') {
+    if (ev.type === 'clipboard' || ev.type === 'file') {
       parent.postMessage(ev)
       return
     }
-    if (ev.type === 'agent') parent.postMessage(ev)
+    if (ev.type === 'agent') {
+      fileTransfer = ev.fileTransfer = ev.connected && ev.fileTransfer && !options.disableFileTransfer
+      parent.postMessage(ev)
+    }
     if (ev.type === 'frame') frames.prepare(ev)
     port.postMessage(ev)
     if (ev.type === 'error' || ev.type === 'disconnected') {
       ended = true
+      fileTransfer = false
       clearInterval(timer)
       parent.postMessage({ type: 'done' })
       setTimeout(() => process.exit(0), 200)

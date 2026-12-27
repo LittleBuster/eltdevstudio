@@ -29,6 +29,14 @@ test('oVirt TLS port, certificate, proxy, channel policy and disabled clipboard'
   assert.equal(options.proxy, 'http://proxy.test:3128')
   assert.equal(clipboardAllowed, false)
 })
+test('file transfer policy is independent of text clipboard sharing', () => {
+  assert.equal(parseVV(base + 'disable-copy-paste=1').options.disableFileTransfer, false)
+  for (const policy of ['disable-file-transfer=1', 'disable-file-xfer=yes', 'enable-file-transfer=false']) {
+    const { options, clipboardAllowed } = parseVV(base + policy)
+    assert.equal(options.disableFileTransfer, true)
+    assert.equal(clipboardAllowed, true)
+  }
+})
 test('IPv6, missing title and optional fields', () => {
   const { title, options } = parseVV(base + 'host=[::1]\ncolor-depth=16')
   assert.equal(title, '::1')

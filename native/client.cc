@@ -26,6 +26,29 @@ struct Event {
     std::function<void(js::Object&)> fill;
 };
 
+struct Client;
+// Owned by the async completion callback, which may run after Client::dispose.
+struct FileSend {
+    Client* owner;
+    std::string id;
+    SpiceFileTransferTask* task = nullptr;
+    gint64 nextProgress = 0;
+    gint64 deadline = g_get_monotonic_time() + 90 * G_USEC_PER_SEC;
+    const char* failure = nullptr;
+
+    void cancel(const char* error = nullptr) {
+        if (!task || !deadline) return;
+        deadline = 0;
+        failure = error;
+        spice_file_transfer_task_cancel(task);
+    }
+
+    ~FileSend() {
+        if (task) g_signal_handlers_disconnect_by_data(task, this);
+        g_clear_object(&task);
+    }
+};
+
 struct Client {
     napi_env env = nullptr;
     napi_ref callback = nullptr;
@@ -43,12 +66,25 @@ struct Client {
     bool started = false, stopping = false, mainReady = false, paused = false;
     bool sync = false, offered = false, requested = false, relative = false;
     bool guestText = false, direct = false;
+    bool agentConnected = false, fileTransfer = false;
+    FileSend* upload = nullptr;
     int clipboardEpoch = 0;
     int mouseX = -1, mouseY = -1;
     gint64 nextFrame = 0, nextStats = 0;
 
     void post(const char* type, std::function<void(js::Object&)> fill = {}) {
         if (!stopping) events.push_back({type, std::move(fill)});
+    }
+
+    void fileEvent(const std::string& id, const char* phase, guint64 sent, guint64 total,
+                   const char* message = nullptr) {
+        post("file", [=](js::Object& e) {
+            e.text("id", id.c_str());
+            e.text("phase", phase);
+            e.bytes("sent", sent);
+            e.bytes("total", total);
+            if (message) e.text("message", message);
+        });
     }
 
     void end(const char* error = nullptr) {
@@ -122,6 +158,11 @@ struct Client {
     }
 
     void dispose() {
+        if (upload) {
+            auto* file = std::exchange(upload, nullptr);
+            file->owner = nullptr;
+            file->cancel();
+        }
         if (timer) {
             uv_timer_stop(timer);
             uv_close(reinterpret_cast<uv_handle_t*>(timer), [](uv_handle_t* h) {
@@ -165,6 +206,8 @@ struct Client {
             if (g_get_monotonic_time() >= until) break;
         }
         auto now = g_get_monotonic_time();
+        if (!stopping && upload && upload->deadline && now >= upload->deadline)
+            upload->cancel("ВМ не подтвердила приём файла. Проверьте spice-vdagent.");
         if (!stopping && now >= nextStats) {
             stats();
             nextStats = now + G_USEC_PER_SEC;
@@ -249,7 +292,93 @@ void onAgent(SpiceMainChannel* main, Client* c) {
     g_object_get(main, "agent-connected", &connected, nullptr);
     if (!connected) c->guestText = c->offered = c->requested = false;
     else if (!c->offered) c->offer();
-    c->post("agent", [connected](js::Object& e) { e.flag("connected", connected); });
+    // The first update signals connection, the next one carries agent capabilities.
+    // Until then even the negative FILE_XFER_DISABLED capability is unknown.
+    c->fileTransfer = connected && c->agentConnected &&
+        !spice_main_channel_agent_test_capability(main, VD_AGENT_CAP_FILE_XFER_DISABLED);
+    c->agentConnected = connected;
+    if (!c->fileTransfer && c->upload)
+        c->upload->cancel("Передача прервана. Проверьте spice-vdagent и разрешения ВМ.");
+    c->post("agent", [connected, allowed = c->fileTransfer](js::Object& e) {
+        e.flag("connected", connected);
+        e.flag("fileTransfer", allowed);
+    });
+}
+
+void fileProgress(goffset sent, goffset total, gpointer data) {
+    auto* file = static_cast<FileSend*>(data);
+    if (!file->owner || !file->deadline) return;
+    const auto now = g_get_monotonic_time();
+    file->deadline = now + 90 * G_USEC_PER_SEC;
+    if (now < file->nextProgress && sent != total) return;
+    file->nextProgress = now + 100 * G_TIME_SPAN_MILLISECOND;
+    file->owner->fileEvent(file->id, "sending", sent, total);
+}
+
+void onFileSize(SpiceFileTransferTask* task, GParamSpec*, gpointer data) {
+    fileProgress(0, spice_file_transfer_task_get_total_bytes(task), data);
+}
+
+void onNewFile(SpiceMainChannel*, SpiceFileTransferTask* task, FileSend* file) {
+    file->task = SPICE_FILE_TRANSFER_TASK(g_object_ref(task));
+    g_signal_connect(task, "notify::total-bytes", G_CALLBACK(onFileSize), file);
+}
+
+const char* fileError(guint status) {
+    switch (status) {
+        case VD_AGENT_FILE_XFER_STATUS_NOT_ENOUGH_SPACE: return "На ВМ недостаточно свободного места.";
+        case VD_AGENT_FILE_XFER_STATUS_SESSION_LOCKED: return "Разблокируйте сеанс ВМ и повторите отправку.";
+        case VD_AGENT_FILE_XFER_STATUS_VDAGENT_NOT_CONNECTED: return "На ВМ не подключён spice-vdagent.";
+        case VD_AGENT_FILE_XFER_STATUS_DISABLED: return "На ВМ запрещена передача файлов.";
+        case VD_AGENT_FILE_XFER_STATUS_ERROR: return "ВМ не смогла сохранить файл. Проверьте имя и права доступа.";
+        default: return "Не удалось отправить файл. Проверьте доступ к файлу и соединение с ВМ.";
+    }
+}
+
+void onFileDone(GObject* source, GAsyncResult* result, gpointer data) {
+    std::unique_ptr<FileSend> file(static_cast<FileSend*>(data));
+    GError* error = nullptr;
+    const bool success = spice_main_channel_file_copy_finish(SPICE_MAIN_CHANNEL(source), result, &error);
+    const bool cancelled = g_error_matches(error, G_IO_ERROR, G_IO_ERROR_CANCELLED);
+    g_clear_error(&error);
+    auto* c = file->owner;
+    if (!c) return;
+    c->upload = nullptr;
+    auto* task = file->task;
+    const auto status = GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(task), "spicebridge-xfer-status"));
+    const auto total = spice_file_transfer_task_get_total_bytes(task);
+    const auto sent = spice_file_transfer_task_get_transferred_bytes(task);
+    // 100% in the progress callback only means local bytes are flushed.
+    if (success && status == VD_AGENT_FILE_XFER_STATUS_SUCCESS && sent == total)
+        c->fileEvent(file->id, "sent", sent, total);
+    else if (!file->failure && (cancelled || status == VD_AGENT_FILE_XFER_STATUS_CANCELLED))
+        c->fileEvent(file->id, "cancelled", sent, total);
+    else
+        c->fileEvent(file->id, "error", sent, total, file->failure ? file->failure : fileError(status));
+}
+
+void sendFile(Client* c, const std::string& id, const std::string& path) {
+    if (!c->mainReady || !c->main || !c->fileTransfer) {
+        c->fileEvent(id, "error", 0, 0, "Передача файлов недоступна. Проверьте spice-vdagent и разрешения ВМ.");
+        return;
+    }
+    if (c->upload) {
+        c->fileEvent(id, "error", 0, 0, "Дождитесь окончания передачи файла.");
+        return;
+    }
+    if (id.empty() || path.find('\0') != std::string::npos || !g_path_is_absolute(path.c_str())) {
+        c->fileEvent(id, "error", 0, 0, "Выберите локальный файл.");
+        return;
+    }
+    GFile* sources[] = {g_file_new_for_path(path.c_str()), nullptr};
+    auto* file = c->upload = new FileSend{c, id};
+    // libspice emits new-file-transfer synchronously once per source. Passing
+    // NULL creates the task's own cancellable. The library streams the file.
+    const auto handler = g_signal_connect(c->main, "new-file-transfer", G_CALLBACK(onNewFile), file);
+    spice_main_channel_file_copy_async(c->main, sources, G_FILE_COPY_NONE, nullptr,
+                                       fileProgress, file, onFileDone, file);
+    g_signal_handler_disconnect(c->main, handler);
+    g_object_unref(sources[0]);
 }
 
 gboolean onOffer(SpiceMainChannel* main, guint sel, const guint32* types, guint count, Client* c) {
@@ -383,7 +512,8 @@ void onNew(SpiceSession*, SpiceChannel* ch, Client* c) {
 void onRemove(SpiceSession*, SpiceChannel* ch, Client* c) {
     if (ch == reinterpret_cast<SpiceChannel*>(c->main)) {
         c->main = nullptr;
-        c->mainReady = false;
+        c->mainReady = c->agentConnected = c->fileTransfer = false;
+        if (c->upload) c->upload->cancel("Канал SPICE отключён.");
     }
     if (ch == reinterpret_cast<SpiceChannel*>(c->inputs)) c->inputs = nullptr;
     if (ch == c->display) {
@@ -509,6 +639,10 @@ napi_value command(napi_env env, napi_callback_info info) {
         c->surface.invalidate(0, 0, c->surface.width, c->surface.height);
     } else if (action == "mute") {
         c->audio.mute(flag(0));
+    } else if (action == "sendFile") {
+        sendFile(c, js::string(env, args[0], 128), js::string(env, args[1], 16384));
+    } else if (action == "cancelFile") {
+        if (c->upload && c->upload->id == js::string(env, args[0], 128)) c->upload->cancel();
     } else if (action == "clipboardEnabled") {
         if (c->sync) c->release();
         c->sync = flag(0);
@@ -562,7 +696,7 @@ NAPI_MODULE_INIT() {
     napi_create_function(env, "connect", NAPI_AUTO_LENGTH, connectSession, nullptr, &fn);
     napi_set_named_property(env, exports, "connect", fn);
     for (auto* name : {"mouse", "motion", "key", "button", "sendClipboard", "clipboardEnabled",
-                       "pauseFrames", "refresh", "mute", "resize", "disconnect"}) {
+                       "pauseFrames", "refresh", "mute", "resize", "sendFile", "cancelFile", "disconnect"}) {
         napi_create_function(env, name, NAPI_AUTO_LENGTH, command, const_cast<char*>(name), &fn);
         napi_set_named_property(env, exports, name, fn);
     }

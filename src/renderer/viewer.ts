@@ -29,6 +29,7 @@ export type Stats = {
   cpu: number | null
   memory: number | null
   agent: boolean
+  fileTransfer: boolean
   received: number
   sent: number
   rate: number
@@ -47,6 +48,7 @@ function fresh(): Stats {
     cpu: null,
     memory: null,
     agent: false,
+    fileTransfer: false,
     received: 0,
     sent: 0,
     rate: 0,
@@ -221,7 +223,7 @@ export class Viewer {
         this.release()
         s.state = ev.type
         s.message = ev.message || ''
-        s.agent = s.audio = false
+        s.agent = s.audio = s.fileTransfer = false
         s.rtt = null
         this.port?.close()
         this.port = undefined
@@ -229,6 +231,7 @@ export class Viewer {
         break
       case 'agent':
         s.agent = ev.connected
+        s.fileTransfer = ev.connected && ev.fileTransfer
         this.resizeGuest()
         break
       case 'stats':

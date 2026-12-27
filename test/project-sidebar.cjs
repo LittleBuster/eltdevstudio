@@ -236,6 +236,7 @@ async function exercise(phase) {
   }
 
   if (phase === 'sidebar') {
+    check(get('#send-file').disabled, 'Require a connected guest for file transfer')
     click('#codex')
     await message('Разбор трассировки')
     check(!visible(nav) && !visible(toggle), 'Project navigation belongs in the main view only')
@@ -406,7 +407,35 @@ async function exercise(phase) {
     click('#codex-pair-hide')
     await until(() => !visible('#codex-pair') && get('#codex-target').classList.contains('linked'), 'MCP key')
     check(!get('#codex-pair-code').textContent, 'Clear the hidden code')
+    check(get('#send-file').disabled, 'A connected agent can still prohibit file transfer')
     fits()
+  } else if (phase === 'file-ready') {
+    await until(() => visible('#send-file:enabled'), 'Allow sending through the guest agent')
+    check(visible('#send-file svg') && get('#send-file').innerText.includes('Отправить файл'), 'File action')
+  } else if (phase === 'sending') {
+    click('#send-file')
+    await until(() => visible('#file-transfer progress'), 'Show sending progress')
+    check(get('#send-file').disabled && visible('#cancel-file:enabled'), 'One cancellable transfer per VM')
+    check(get('#file-name').textContent === 'Прошивка.zip', 'Local basename')
+    check(get('#file-target').textContent === 'Mac → Ubuntu · dev', 'Show destination and direction')
+    check(Math.abs(get('#file-transfer progress').position - 0.375) < 0.01, 'Progress by bytes')
+    for (const selector of ['body > nav', '#send-file', '#file-transfer', '#cancel-file']) {
+      const element = get(selector)
+      const bounds = element.getBoundingClientRect()
+      check(bounds.left >= 0 && bounds.right <= innerWidth, 'Outside the window: ' + selector)
+      check(element.scrollWidth <= element.clientWidth + 1, 'Clipped content: ' + selector)
+    }
+  } else if (phase === 'file-cancel') {
+    click('#cancel-file')
+    await until(() => visible('#cancel-file:disabled'), 'Wait for guest cancellation')
+  } else if (phase === 'file-cancelled') {
+    await until(() => !visible('#file-transfer') && !get('#send-file').disabled, 'Cancel and reset')
+  } else if (phase === 'file-sent' || phase === 'file-error') {
+    const expected = phase === 'file-sent' ? 'отправлен' : 'Недостаточно места'
+    await until(() => visible('#notice') && get('#notice').textContent.includes(expected), expected)
+    check(!visible('#file-transfer') && !get('#send-file').disabled, 'Release toolbar on completion')
+  } else if (phase === 'file-offline') {
+    await until(() => get('#send-file').disabled, 'Disable the action after the agent disconnects')
   }
 }
 
@@ -480,16 +509,16 @@ app.once('browser-window-created', (_, win) => {
       ipcMain.once('connect', (_, id) => {
         assert.equal(id, target.id)
         wc.postMessage('channel', id, [port2])
-        port1.postMessage({ type: 'agent', connected: true })
+        port1.postMessage({ type: 'agent', connected: true, fileTransfer: false })
         port1.postMessage({
           type: 'frame',
-          width: 16,
-          height: 9,
+          width: 1920,
+          height: 1080,
           x: 0,
           y: 0,
-          w: 16,
-          h: 9,
-          data: new Uint8Array(16 * 9 * 4),
+          w: 1920,
+          h: 1080,
+          data: new Uint8Array(1920 * 1080 * 4),
         })
       })
       wc.send('session', { ...target, host: 'guest.test', displayKey: target.id, clipboardAllowed: true })
@@ -501,8 +530,49 @@ app.once('browser-window-created', (_, win) => {
       wc.send('buffer-state', { ...buffer, target, session: true })
       await run('paired')
       assert.equal(pairRequests, 1)
+
+      // Exercise the real preload. Only main may choose a path, so the renderer sends the VM id alone.
+      const requests = []
+      const transfer = (phase, message) =>
+        send('file-transfer', target.id, {
+          id: 'file-' + requests.length,
+          name: 'Прошивка.zip',
+          phase,
+          sent: (phase === 'sent' ? 8 : 3) * 1048576,
+          total: 8 * 1048576,
+          message,
+        })
+      ipcMain.removeAllListeners('send-file')
+      ipcMain.removeAllListeners('cancel-file')
+      ipcMain.on('send-file', (_, ...args) => {
+        requests.push(args)
+        transfer('sending')
+      })
+      ipcMain.on('cancel-file', (_, ...args) => {
+        assert.deepEqual(args, [target.id, 'file-1'])
+        transfer('cancelling')
+      })
+      port1.postMessage({ type: 'agent', connected: true, fileTransfer: true })
+      await run('file-ready')
+      await capture('file-toolbar')
+      win.setContentSize(920, 600)
+      await painted()
+      await run('sending')
+      await capture('file-progress')
+      await run('file-cancel')
+      transfer('cancelled')
+      await run('file-cancelled')
+      await run('sending')
+      transfer('sent')
+      await run('file-sent')
+      await run('sending')
+      transfer('error', 'Недостаточно места на ВМ.')
+      await run('file-error')
+      assert.deepEqual(requests, [[target.id], [target.id], [target.id]])
+      port1.postMessage({ type: 'agent', connected: false, fileTransfer: false })
+      await run('file-offline')
       port1.close()
-      console.log('Codex project sidebar, chat history, Buffer512 pairing and responsive layout passed')
+      console.log('Codex sidebar, chat history, Buffer512 pairing, file transfer and layout passed')
       app.quit()
     } catch (error) {
       console.error(error)

@@ -39,6 +39,14 @@ test('the addon rejects missing endpoints and TLS without a TLS port', () => {
   assert.throws(() => client.connect({ host: '127.0.0.1', port: 1, secureChannels: ['all'] }, () => {}))
 })
 
+test('SPICE file transfer delivers binary and empty files, supports cancellation and guest refusal', async (t) => {
+  // The native client allows a single session per process, just like the app worker.
+  await run(process.execPath, [join(import.meta.dirname, 'file-transfer-test.mjs'), temporary(t)], {
+    timeout: 15000,
+    env: { ...process.env, SPICE_PROXY: '', GST_PLUGIN_SYSTEM_PATH_1_0: '', GST_PLUGIN_PATH_1_0: '' },
+  })
+})
+
 test('SPICE TLS checks a temporary test CA, host subject and IP address', async (t) => {
   const dir = temporary(t)
   writeFileSync(

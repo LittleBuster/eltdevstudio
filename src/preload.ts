@@ -29,6 +29,11 @@ const api: Client = {
   },
   ready: () => ipc.send('ready'),
   open: () => ipc.send('open'),
+  sendFile: (sessionId) => ipc.send('send-file', sessionId),
+  cancelFile: (sessionId, id) => ipc.send('cancel-file', sessionId, id),
+  onFileTransfer: (cb) => {
+    ipc.on('file-transfer', (_, sessionId, transfer) => cb(sessionId, transfer))
+  },
   drop: (files) =>
     ipc.send(
       'drop',

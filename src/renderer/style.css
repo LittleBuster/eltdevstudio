@@ -84,6 +84,12 @@ body > nav { gap: 6px; z-index: 3 }
 body > nav button { font-size: 14px; font-weight: 510; height: 34px }
 #clipboard, #display { padding: 0 13px; margin-right: 4px }
 #zoom { min-width: 81px; font-weight: 490 }
+#send-file { flex: none; margin-left: 3px; gap: 8px }
+#send-file svg { width: 36px; height: 22px }
+#send-file .file-arrow { color: var(--mint); stroke-width: 2.2 }
+#send-file:enabled, #send-file.busy { border-color: #3c525b; background: #18262f }
+#send-file:enabled:hover { background: #19352f; border-color: var(--selected) }
+#send-file.busy { opacity: 1; background: var(--soft); border-color: #306957; color: var(--mint) }
 .dropdown svg.lucide-chevron-down { width: 15px; height: 15px; transition: transform .14s }
 .dropdown [aria-expanded=true] svg.lucide-chevron-down { transform: rotate(180deg) }
 .dropdown { position: relative }
@@ -200,6 +206,30 @@ main { display: flex; min-height: 0; min-width: 0; --panel-width: clamp(314px, 2
 #state-icon.connecting svg { animation: spin 1.2s linear infinite }
 @keyframes spin { to { transform: rotate(1turn) } }
 #drop { pointer-events: none; margin: 14px; gap: 18px; background: #0e241fe6; border: 2px dashed var(--mint); border-radius: 14px; color: var(--mint); font-weight: 580; font-size: 21px; backdrop-filter: blur(16px); z-index: 3 }
+#file-transfer {
+  position: absolute; z-index: 3; left: 16px; top: 14px;
+  width: min(374px, calc(100% - 32px)); padding: 14px 16px 12px;
+  color: var(--text); background: linear-gradient(110deg, #16262dfc, #111b22fc);
+  border: 1px solid #406159; border-radius: 12px; box-shadow: 0 6px 24px #0005;
+}
+.fullscreen.reveal #file-transfer { top: 112px }
+.file-summary, .file-amount, .file-icon { display: flex; align-items: center }
+.file-summary { gap: 11px }
+.file-icon {
+  width: 36px; height: 38px; justify-content: center;
+  border-radius: 9px; color: var(--mint); border: 1px solid #326454; background: var(--soft);
+}
+.file-icon svg { width: 21px; height: 21px; stroke-width: 1.8 }
+.file-details { flex: 1; min-width: 0 }
+.file-details > * { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+#file-name { font-weight: 590 }
+#file-target { margin-top: 2px; color: #b7c8d1; font-size: 12px }
+#cancel-file { font-size: 12px; height: 28px; color: #dfebef; border-color: #42535c }
+#file-transfer progress { appearance: none; display: block; width: 100%; height: 6px; margin: 14px 0 7px }
+#file-transfer progress::-webkit-progress-bar { background: #36454f; border-radius: 6px }
+#file-transfer progress::-webkit-progress-value { background: var(--mint); border-radius: 6px }
+.file-amount { justify-content: space-between; font-size: 12px; font-variant-numeric: tabular-nums; color: #b7c8d1 }
+#file-percent { color: var(--mint); font-weight: 600 }
 #notice button { pointer-events: auto }
 #notice {
   pointer-events: none;
@@ -297,10 +327,19 @@ footer button { gap: 24px; font-size: 13px; margin-right: -9px; height: 28px }
 .dot[data-state="connected"] { background: #4bdd76 }
 .dot[data-state="connecting"] { background: #fab249 }
 .dot[data-state="error"] { background: var(--alert) }
+@media (max-width: 1180px) {
+  body > nav { gap: 4px; padding: 0 10px }
+  body > nav .divider { margin-inline: 5px }
+  #send-file { margin-left: 0 }
+}
 @media (max-width: 1050px) {
-  body > nav { padding: 0 11px; gap: 4px }
-  body > nav .divider { margin: 0 6px }
-  #display, #clipboard { padding: 0 9px; margin: 0 }
+  body > nav { gap: 3px; padding-inline: 8px }
+  body > nav button { font-size: 13px; min-width: 31px }
+  body > nav #keys, #send-file { padding-inline: 6px; gap: 5px }
+  body > nav .divider { margin-inline: 2px }
+  #zoom { min-width: 70px; padding-inline: 4px }
+  .fullscreen > nav :is(#display, #clipboard, #mcp) { padding-inline: 3px; gap: 4px }
+  .fullscreen > nav #fullscreen { padding-inline: 6px }
   .intro h1 { font-size: 25px }
   .intro p { max-width: 335px }
 }

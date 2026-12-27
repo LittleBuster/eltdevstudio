@@ -77,6 +77,11 @@ struct Object {
         napi_create_int32(env, num, &field);
         set(name, field);
     }
+    void bytes(const char* name, uint64_t count) {
+        napi_value field;
+        napi_create_double(env, static_cast<double>(count), &field);
+        set(name, field);
+    }
     void flag(const char* name, bool on) {
         napi_value field;
         napi_get_boolean(env, on, &field);

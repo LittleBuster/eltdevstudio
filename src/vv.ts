@@ -9,6 +9,7 @@ export type Options = {
   proxy?: string
   secureChannels?: string[]
   disableChannels?: string[]
+  disableFileTransfer?: boolean
   colorDepth?: number
   clipboard: boolean
   muted: boolean
@@ -88,6 +89,10 @@ export function parseVV(text: string) {
     proxy,
     secureChannels: secure,
     disableChannels: disabled,
+    disableFileTransfer:
+      flag('disable-file-transfer') ||
+      flag('disable-file-xfer') ||
+      /^(0|false|no)$/i.test(get('enable-file-transfer')),
     colorDepth: [16, 32].includes(depth) ? depth : undefined,
     clipboard: false,
     muted: false,
