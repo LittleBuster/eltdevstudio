@@ -38,7 +38,7 @@ export const threadAccess = {
 
 // Keep accounts and thread history in the app's CODEX_HOME. Interactive
 // sessions use the user's HOME, while probes and tests use a scratch home.
-export function profile(root: string, mcp?: { command: string; args: string[] }, userHome?: string): Profile {
+export function profile(root: string, mcp?: { command: string; args: string[]; runAsNode?: boolean }, userHome?: string): Profile {
   const chat = directory(join(root, 'Chat'))
   const cwd = directory(join(chat, 'workspace'))
   const config = directory(join(chat, '.codex'))
@@ -59,7 +59,7 @@ exclude = ["SPICEBRIDGE_SESSION"]
       ? `
 [mcp_servers.spicebridge512]
 command = ${JSON.stringify(mcp.command)}
-args = ${JSON.stringify(mcp.args)}
+args = ${JSON.stringify(mcp.args)}${mcp.runAsNode ? '\nenv = { ELECTRON_RUN_AS_NODE = "1" }' : ''}
 env_vars = ["SPICEBRIDGE_SESSION"]
 tool_timeout_sec = 360
 default_tools_approval_mode = "approve"

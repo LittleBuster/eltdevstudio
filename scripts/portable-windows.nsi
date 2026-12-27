@@ -37,6 +37,10 @@ Section
   ${GetOptions} $1 "--mcp" $0
   IfErrors gui
 
+  ; The normal Electron browser process prints a blank line and closes stdin
+  ; on Windows. Use its embedded Node runtime for this stdio child only.
+  System::Call 'kernel32::SetEnvironmentVariableW(w "ELECTRON_RUN_AS_NODE", w "1") i.r0'
+  StrCmp $0 1 0 failed
   ; ExecWait does not inherit the MCP client's stdin/stdout pipes. Preserve
   ; its startup handles only for --mcp. On x64 STARTUPINFOW occupies 104
   ; bytes and PROCESS_INFORMATION occupies 24 bytes.
@@ -47,7 +51,7 @@ Section
   StrCmp $3 0 failed
   StrCmp $4 0 failed
   System::Call 'kernel32::GetStartupInfoW(p r3)'
-  StrCpy $5 '"$OUTDIR\SpiceBridge512.exe" $1'
+  StrCpy $5 '"$OUTDIR\SpiceBridge512.exe" "$OUTDIR\resources\app\dist\mcp.cjs" $1'
   System::Call 'kernel32::CreateProcessW(w "$OUTDIR\SpiceBridge512.exe", w r5, p 0, p 0, i 1, i 0, p 0, p 0, p r3, p r4) i.r0'
   StrCmp $0 1 0 failed
   System::Call '*$4(p .r6, p .r7)'

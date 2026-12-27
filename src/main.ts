@@ -24,8 +24,8 @@ import { chatLibraries } from './codex/libraries.ts'
 import { startServer, profile, probe } from './codex/server.ts'
 import { createRuntime } from './codex/runtime.ts'
 import { createAppUpdater } from './app-update.ts'
-import { listen, proxy, screenTool, vmInputTool, attachmentTool } from './buffer/transport.ts'
-import core from './buffer/core/index.cjs'
+import { listen } from './buffer/transport.ts'
+import { serveStdio } from './buffer/stdio.ts'
 import { mkdtempSync, rmSync, mkdirSync } from 'node:fs'
 import { open, writeFile } from 'node:fs/promises'
 import { join, extname, isAbsolute, resolve } from 'node:path'
@@ -37,6 +37,7 @@ import { minimumWindow, windowState } from './window-state.ts'
 import type { Action } from './shared'
 
 const macOS = process.platform === 'darwin'
+const windows = process.platform === 'win32'
 const rpc = process.argv.includes('--mcp')
 const smoke = process.argv.includes('--smoke-test')
 // Linux without a keyring may fall back to Chromium's built-in plaintext key.
@@ -128,12 +129,13 @@ function setupChat() {
     notify: () => chat?.publish(),
   })
   const init = runtime.init()
-  const embeddedArgs = [
-    '--user-data-dir=' + root,
-    ...(app.isPackaged ? [] : [app.getAppPath()]),
-    '--mcp',
-    '--embedded',
-  ]
+  const embedded = {
+    command: process.execPath,
+    args: windows
+      ? [join(__dirname, 'mcp.cjs'), '--user-data-dir=' + root, '--mcp', '--embedded']
+      : ['--user-data-dir=' + root, ...(app.isPackaged ? [] : [app.getAppPath()]), '--mcp', '--embedded'],
+    runAsNode: windows,
+  }
   const libraries = chatLibraries(root, async () => {
     if (!win || picking) return
     picking = true
@@ -155,7 +157,7 @@ function setupChat() {
     version,
     async launch(cb, selection) {
       await init
-      const paths = profile(root, { command: process.execPath, args: embeddedArgs }, app.getPath('home'))
+      const paths = profile(root, embedded, app.getPath('home'))
       libraries.open(selection)
       paths.sqliteHome = libraries.sqliteHome
       screenToken = randomUUID()
@@ -895,26 +897,7 @@ if (rpc) {
   app
     .whenReady()
     .then(async () => {
-      const flags = process.argv.slice(process.argv.indexOf('--mcp') + 1)
-      if (flags.some((f) => !['--snapshot-only', '--session-edits', '--embedded'].includes(f)))
-        return app.exit(64)
-      const root = app.getPath('userData')
-      mkdirSync(root, { recursive: true, mode: 0o700 })
-      const link = proxy(root, {
-        snapshotOnly: flags.includes('--snapshot-only'),
-        sessionEditsOnly: flags.includes('--session-edits'),
-        embedded: flags.includes('--embedded'),
-      })
-      try {
-        const tools =
-          flags.length === 1 && flags[0] === '--embedded' && process.env.SPICEBRIDGE_SESSION
-            ? [...core.allTools, screenTool, vmInputTool, attachmentTool]
-            : core.allTools
-        await core.serveMcp({ tools, call: link.call, version: app.getVersion() })
-      } finally {
-        link.close()
-      }
-      app.exit(0)
+      app.exit(await serveStdio(app.getPath('userData'), app.getVersion(), process.argv))
     })
     .catch(() => app.exit(1))
 } else if (!smoke && !app.requestSingleInstanceLock()) {
