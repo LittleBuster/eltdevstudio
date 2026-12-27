@@ -1,0 +1,988 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; base-uri 'none'; form-action 'none'">
+  <title>SpiceBridge512</title>
+  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./buffer.css">
+  <link rel="stylesheet" href="./codex.css">
+  <link rel="stylesheet" href="./projects.css">
+  <link rel="stylesheet" href="./activity.css">
+  <link rel="stylesheet" href="./ovirt.css">
+  <link rel="stylesheet" href="./tftp.css">
+  <script defer src="./ui.js"></script>
+</head>
+<body>
+  <header>
+    <div class="brand"><img src="../assets/icon.png" width="34" height="34" alt="">SpiceBridge<span>512</span></div>
+    <button id="connections" title="Настройки подключений (⇧⌘O)" aria-haspopup="dialog" aria-controls="ovirt-window">
+      <i data-lucide="server"></i>Подключения
+    </button>
+    <button id="codex" title="Чат Codex (⇧⌘J)" aria-controls="codex-panel">
+      <i data-lucide="square-terminal"></i>Codex<span id="codex-indicator" hidden></span>
+    </button>
+    <button id="tftp" title="Сервер TFTP (⇧⌘T)" aria-pressed="false" aria-controls="tftp-page">
+      <i data-lucide="hard-drive-upload"></i>TFTP<span id="tftp-indicator" hidden></span>
+    </button>
+    <div id="tabs" role="group" aria-label="Вкладки виртуальных машин"></div>
+    <div class="space"></div>
+  </header>
+
+  <nav aria-label="Управление сеансом">
+    <button id="fullscreen" title="На весь экран (⌃⌘F)"><i data-lucide="maximize"></i></button>
+    <button id="capture" title="Сохранить снимок экрана (⇧⌘S)" disabled><i data-lucide="camera"></i></button>
+    <button id="send-file" title="Отправить файл с Mac на ВМ" disabled>
+      <svg viewBox="0 0 42 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M13 8V7l-5-5H3a2 2 0 0 0-2 2v15a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-2M8 2v5h5"/>
+        <path class="file-arrow" d="M8 12.5h15m-4.5-4.5 4.5 4.5-4.5 4.5"/>
+        <rect x="26" y="5" width="15" height="12" rx="2"/>
+        <path d="M33.5 17v4M30 21h7"/>
+      </svg>
+      <span>Отправить файл</span>
+    </button>
+    <span class="divider"></span>
+    <div class="dropdown">
+      <button id="keys" title="Отправить сочетание клавиш" aria-expanded="false" aria-controls="keys-menu" disabled>
+        <i data-lucide="keyboard"></i><i data-lucide="chevron-down"></i>
+      </button>
+      <div class="menu" id="keys-menu" hidden>
+        <button data-keys="ctrl-alt-del">Ctrl + Alt + Delete</button>
+        <button data-keys="alt-tab">Alt + Tab</button>
+        <button data-keys="super">Super</button>
+        <span class="divider"></span>
+        <button data-keys="ctrl-c">Копировать <kbd>Ctrl C</kbd></button>
+        <button data-keys="ctrl-v">Вставить <kbd>Ctrl V</kbd></button>
+        <button data-keys="ctrl-shift-v">Вставить в терминал <kbd>Ctrl ⇧ V</kbd></button>
+      </div>
+    </div>
+    <span class="divider"></span>
+    <button id="out" title="Уменьшить" disabled><i data-lucide="zoom-out"></i></button>
+    <div class="dropdown">
+      <button id="zoom" title="Масштаб экрана" aria-expanded="false" aria-controls="zoom-menu" disabled>
+        <span id="zoom-value">100%</span><i data-lucide="chevron-down"></i>
+      </button>
+      <div class="menu" id="zoom-menu" hidden>
+        <button data-zoom="fit">Вписать в окно</button>
+        <button data-zoom="fill">Заполнить окно</button>
+        <button data-zoom="stretch">Растянуть</button>
+        <button data-zoom="native">Пиксель в пиксель</button>
+        <span class="divider"></span>
+        <button data-zoom="25">25%</button>
+        <button data-zoom="50">50%</button>
+        <button data-zoom="75">75%</button>
+        <button data-zoom="100">100%</button>
+        <button data-zoom="125">125%</button>
+        <button data-zoom="150">150%</button>
+        <button data-zoom="200">200%</button>
+        <button data-zoom="300">300%</button>
+        <button data-zoom="400">400%</button>
+      </div>
+    </div>
+    <button id="in" title="Увеличить" disabled><i data-lucide="zoom-in"></i></button>
+    <span class="divider"></span>
+    <button id="fit" title="Вписать экран в окно" disabled><i data-lucide="scan"></i></button>
+    <button id="area-select" title="Увеличить область" disabled><i data-lucide="square-dashed-mouse-pointer"></i></button>
+    <button id="display" title="Изображение и разрешение" aria-controls="display-panel"><i data-lucide="monitor"></i>Экран</button>
+    <button id="sound" title="Звук недоступен" disabled><i data-lucide="volume-2"></i></button>
+    <div class="space"></div>
+    <button id="activity-toggle" title="Нижняя панель · журнал MCP и трафик буфера" aria-controls="activity-panel" aria-pressed="false"><i data-lucide="panel-bottom"></i></button>
+    <button id="stats" title="Статистика сеанса" aria-controls="stats-panel" disabled><i data-lucide="activity"></i></button>
+    <span class="divider"></span>
+    <button id="clipboard" title="Буфер обмена (⇧⌘C)" aria-controls="clipboard-panel"><i data-lucide="clipboard"></i>Буфер</button>
+    <button id="mcp" title="MCP и передача кода (⇧⌘M)" aria-controls="mcp-panel"><i data-lucide="cable"></i>MCP</button>
+    <button id="settings" title="Настройки (⌘,)" aria-controls="settings-panel"><i data-lucide="settings"></i></button>
+  </nav>
+
+  <main>
+    <section id="workspace" aria-label="Экран виртуальной машины">
+      <div id="surfaces"></div>
+      <section id="activity-panel" aria-label="Журнал MCP и трафик буфера" hidden>
+        <div id="activity-resizer" role="separator" aria-orientation="horizontal" aria-label="Высота нижней панели"
+          aria-controls="activity-panel" tabindex="0" title="Потяните вверх или вниз. Двойной щелчок вернёт автоматическую высоту."></div>
+        <div class="activity-traffic">
+          <div class="activity-row">
+            <h3>Буфер</h3>
+            <span class="activity-rx" title="Из ВМ"><i data-lucide="arrow-down"></i><span id="activity-rx">—</span></span>
+            <span class="activity-tx" title="В ВМ"><i data-lucide="arrow-up"></i><span id="activity-tx">—</span></span>
+          </div>
+          <svg id="activity-graph" viewBox="0 0 300 60" preserveAspectRatio="none" role="img" aria-label="Скорость обмена через буфер за последние 60 секунд">
+            <path class="activity-rx"></path><path class="activity-tx"></path>
+          </svg>
+        </div>
+        <div class="activity-metrics">
+          <div class="activity-row"><h3>Сеанс</h3></div>
+          <div class="activity-values">
+            <span>FPS <b id="activity-fps">—</b></span>
+            <span>RTT <b id="activity-rtt">—</b></span>
+            <span class="activity-extra" title="Загрузка процессора клиентом SPICE на Mac">CPU <b id="activity-cpu">—</b></span>
+            <span class="activity-extra" title="Память клиента SPICE на Mac">ОЗУ <b id="activity-memory">—</b></span>
+          </div>
+        </div>
+        <div class="activity-log">
+          <div class="activity-row">
+            <i data-lucide="list-checks"></i><h3>Журнал MCP</h3>
+            <span id="activity-count"></span><span id="activity-target"></span>
+          </div>
+          <div id="activity-list" hidden>
+            <table aria-label="Операции MCP, последние сверху"><tbody id="activity-rows"></tbody></table>
+          </div>
+          <div id="activity-empty">Операций пока нет</div>
+        </div>
+        <div class="activity-row activity-controls">
+          <button id="activity-auto" title="Подобрать высоту под свободное место в режиме «Вписать»" aria-pressed="true">Авто</button>
+          <button id="activity-close" title="Скрыть нижнюю панель"><i data-lucide="x"></i></button>
+        </div>
+      </section>
+      <div id="codex-main" hidden>
+        <div class="panel-heading">
+          <button id="codex-project-toggle" title="Показать проекты и чаты" aria-controls="codex-projects" aria-expanded="false" hidden>
+            <i data-lucide="panel-left"></i>
+          </button>
+          <button id="codex-back-to-vm" title="Вернуться к экрану виртуальной машины">
+            <i data-lucide="arrow-left"></i><span id="codex-back-label">К экрану ВМ</span>
+          </button>
+          <h2>Codex</h2>
+          <div id="codex-breadcrumb" hidden></div>
+        </div>
+        <div id="codex-body">
+          <div id="codex-project-shade" hidden></div>
+          <nav id="codex-projects" aria-label="Проекты и чаты" hidden>
+            <div class="cx-project-header">
+              <h3>Проекты</h3>
+              <button id="codex-project-refresh" title="Обновить список чатов"><i data-lucide="refresh-cw"></i></button>
+              <button id="codex-add-project" title="Создать проект"><i data-lucide="folder-plus"></i></button>
+            </div>
+            <label class="cx-project-search">
+              <i data-lucide="search"></i>
+              <input id="codex-project-search" type="search" placeholder="Поиск проектов и чатов" aria-label="Поиск проектов и чатов" autocomplete="off" spellcheck="false">
+            </label>
+            <form id="codex-project-form" hidden>
+              <label for="codex-project-name"></label>
+              <div>
+                <input id="codex-project-name" autocomplete="off" required>
+                <button type="submit" title="Сохранить"><i data-lucide="check"></i></button>
+                <button type="button" title="Отмена"><i data-lucide="x"></i></button>
+              </div>
+              <p role="alert"></p>
+            </form>
+            <div id="codex-project-list"></div>
+            <button id="codex-project-library" aria-haspopup="dialog" hidden>
+              <i data-lucide="folder-cog"></i>
+              <span>Библиотека чатов<small id="codex-project-library-label"></small></span>
+              <i data-lucide="chevron-right"></i>
+            </button>
+            <div id="codex-project-menu" popover></div>
+            <div id="codex-project-resizer" class="panel-resizer" role="separator" aria-orientation="vertical" aria-label="Ширина списка проектов" aria-controls="codex-projects" tabindex="0" title="Потяните для изменения ширины. Двойной щелчок сбросит ширину."></div>
+          </nav>
+          <div id="codex-conversation"></div>
+        </div>
+      </div>
+      <section id="welcome" class="center">
+        <svg id="cables" viewBox="0 0 1240 650" preserveAspectRatio="none" fill="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="tint">
+              <stop stop-color="#35e4b7"/><stop offset=".43" stop-color="#35e4b7" stop-opacity="0"/>
+              <stop offset=".57" stop-color="#2abfff" stop-opacity="0"/><stop offset="1" stop-color="#2abfff"/>
+            </linearGradient>
+            <path id="curve" d="M-20 240C187 250 210 478 491 509S966 406 1028 303S1163 204 1260 186"/>
+          </defs>
+          <g stroke="url(#tint)">
+            <use href="#curve" opacity=".12" transform="translate(0 64)"/>
+            <use href="#curve" opacity=".18" transform="translate(0 32)"/>
+            <use href="#curve" opacity=".6" stroke-width="1.5"/>
+            <use href="#curve" opacity=".18" transform="translate(0 -32)"/>
+            <use href="#curve" opacity=".12" transform="translate(0 -64)"/>
+          </g>
+          <circle cx="123" cy="292" r="3" fill="#58e8c1"/>
+          <circle cx="1028" cy="303" r="3" fill="#49ceff"/>
+        </svg>
+        <div class="intro">
+          <img src="../assets/icon.png" alt="" draggable="false" width="132" height="132">
+          <h1>Подключение к <b>ВМ</b></h1>
+          <p>Выберите машину в oVirt или перетащите сюда файл .vv</p>
+          <div class="welcome-actions">
+            <button id="ovirt-welcome" class="primary"><i data-lucide="server"></i>Серверы oVirt</button>
+            <button id="choose" class="secondary"><i data-lucide="folder-open"></i>Открыть .vv <kbd>⌘ O</kbd></button>
+          </div>
+        </div>
+      </section>
+      <section id="connection" class="center" role="status" hidden>
+        <div id="state-icon"></div>
+        <h1 id="state-title"></h1>
+        <p id="state-detail"></p>
+        <div id="state-buttons">
+          <button id="retry" class="primary"><i data-lucide="refresh-cw"></i>Повторить</button>
+          <button id="other" class="secondary">Другой файл .vv</button>
+          <button id="cancel" class="secondary">Отменить</button>
+        </div>
+      </section>
+      <div id="drop" class="center" hidden><i data-lucide="file-up"></i>Отпустите файл .vv для подключения</div>
+      <section id="file-transfer" aria-label="Передача файла на ВМ" hidden>
+        <div class="file-summary">
+          <div class="file-icon"><i data-lucide="file-up"></i></div>
+          <div class="file-details">
+            <bdi id="file-name"></bdi>
+            <div id="file-target"></div>
+          </div>
+          <button id="cancel-file" title="Отменить отправку файла">Отменить</button>
+        </div>
+        <progress aria-label="Отправлено на ВМ" aria-describedby="file-name file-size" max="1" value="0"></progress>
+        <div class="file-amount"><span id="file-size"></span><strong id="file-percent"></strong></div>
+      </section>
+      <div id="notice" role="alert" hidden><span></span><button title="Закрыть уведомление"><i data-lucide="x"></i></button></div>
+    </section>
+
+    <aside id="sidebar" hidden>
+      <div id="panel-resizer" class="panel-resizer" role="separator" aria-orientation="vertical" aria-label="Ширина правой панели"
+        aria-controls="sidebar" tabindex="0" title="Потяните за край или используйте стрелки. Двойной щелчок вернёт исходную ширину."></div>
+      <div class="panel-heading">
+        <h2></h2>
+        <div id="codex-tools" hidden>
+          <div id="codex-actions" hidden>
+            <button id="codex-usage" title="Остаток недельного лимита Codex" aria-haspopup="dialog" aria-controls="codex-account-window">
+              <i class="cx-quota-ring" aria-hidden="true"></i>
+              <span class="cx-quota-label">Неделя</span>
+              <strong id="codex-remaining">—</strong>
+              <span id="codex-reset" hidden></span>
+            </button>
+            <button id="codex-history" title="История чатов" aria-controls="codex-threads"><i data-lucide="history"></i></button>
+            <button id="codex-new" title="Новый чат"><i data-lucide="square-pen"></i></button>
+            <button id="codex-account" title="Аккаунт ChatGPT"><i data-lucide="circle-user-round"></i></button>
+          </div>
+          <button id="codex-dock" title="Перенести Codex в основное окно" aria-pressed="false" aria-controls="codex-panel"><i data-lucide="panel-right-open"></i></button>
+        </div>
+        <div class="space"></div>
+        <button id="mcp-help" title="Как работает Buffer512" hidden><i data-lucide="circle-question-mark"></i></button>
+        <button id="hide" title="Закрыть панель"><i data-lucide="x"></i></button>
+      </div>
+      <section id="codex-panel" aria-label="Чат Codex" hidden>
+        <div id="codex-file-drop" hidden>
+          <i data-lucide="paperclip"></i>
+          <strong>Прикрепить к сообщению</strong>
+          <span>Файлы .vv откроются во вкладках ВМ</span>
+        </div>
+        <div id="codex-controls">
+          <div id="codex-options" role="group" aria-label="Параметры ответа" hidden>
+            <div class="dropdown">
+              <button id="codex-model" role="combobox" aria-label="Модель Codex" aria-expanded="false" aria-controls="codex-model-menu">
+                <i data-lucide="box"></i><span>Авто</span><i data-lucide="chevron-down"></i>
+              </button>
+              <div class="menu" id="codex-model-menu" role="listbox" aria-label="Модель Codex" hidden></div>
+            </div>
+            <div class="dropdown">
+              <button id="codex-effort" role="combobox" aria-label="Усилие рассуждения" aria-expanded="false" aria-controls="codex-effort-menu">
+                <i data-lucide="brain-circuit"></i><span>Авто</span><i data-lucide="chevron-down"></i>
+              </button>
+              <div class="menu" id="codex-effort-menu" role="listbox" aria-label="Усилие рассуждения" hidden></div>
+            </div>
+          </div>
+          <div id="codex-machine">
+            <button id="codex-target" title="Открыть панель MCP">
+              <i data-lucide="monitor"></i><span id="codex-target-name">Подключить ВМ через MCP</span>
+              <i data-lucide="chevron-right"></i>
+            </button>
+            <button id="codex-vm-use" aria-pressed="false" title="Для VM Use подключите ВМ" disabled>
+              <i data-lucide="mouse-pointer-2"></i><i data-lucide="square"></i><span>VM Use</span>
+            </button>
+          </div>
+        </div>
+        <div id="codex-pair" hidden>
+          <div role="status">
+            <strong id="codex-pair-title"></strong>
+            <code id="codex-pair-code" hidden></code>
+            <span id="codex-pair-note"></span>
+          </div>
+          <button id="codex-pair-start" class="primary" hidden>Получить код</button>
+          <button id="codex-pair-hide" aria-label="Скрыть код сверки" title="Скрыть код сверки" hidden><i data-lucide="x"></i></button>
+        </div>
+        <div id="codex-vm-status" role="status" hidden>
+          <i data-lucide="monitor"></i><strong></strong><span>Снимки и ввод разрешены</span>
+        </div>
+        <div id="codex-auth">
+          <div class="cx-welcome">
+            <div class="cx-mark"><i data-lucide="square-terminal"></i></div>
+            <h3 id="codex-auth-title">Запуск Codex…</h3>
+            <p id="codex-auth-note"></p>
+            <code id="codex-login-code" hidden></code>
+            <button class="primary" id="codex-login" hidden>Войти через ChatGPT<i data-lucide="arrow-up-right"></i></button>
+            <button id="codex-device" hidden>Войти по коду</button>
+            <button class="primary" id="codex-reopen" hidden>Открыть браузер<i data-lucide="arrow-up-right"></i></button>
+            <button id="codex-cancel-login" hidden>Отменить вход</button>
+            <button class="secondary" id="codex-retry" hidden><i data-lucide="refresh-cw"></i>Повторить запуск</button>
+            <div id="codex-library-recovery" hidden>
+              <strong>Библиотека проектов и чатов</strong>
+              <bdi class="cx-library-path" id="codex-library-location"></bdi>
+              <div class="cx-library-actions">
+                <button class="secondary" id="codex-library-recover" aria-haspopup="dialog"><i data-lucide="folder-open"></i>Выбрать папку</button>
+                <button id="codex-library-reset">По умолчанию</button>
+              </div>
+              <p id="codex-library-recovery-reason" role="status" hidden></p>
+            </div>
+          </div>
+          <div class="cx-version" id="codex-auth-version"></div>
+        </div>
+        <div id="codex-threads" hidden>
+          <div class="cx-history-bar">
+            <button id="codex-back" title="Вернуться в чат"><i data-lucide="arrow-left"></i></button>
+            <h3>История чатов</h3>
+          </div>
+          <label class="cx-search">
+            <i data-lucide="search"></i>
+            <input id="codex-search" type="search" placeholder="Поиск по названию" aria-label="Поиск по названию" autocomplete="off">
+          </label>
+          <div id="codex-thread-list"></div>
+        </div>
+        <div id="codex-chat" hidden>
+          <div id="codex-log">
+            <div id="codex-empty">
+              <div class="cx-mark"><i data-lucide="square-terminal"></i></div>
+              <h3>Чем помочь?</h3>
+              <p id="codex-hint"></p>
+              <div id="codex-suggestions"></div>
+            </div>
+            <div id="codex-messages" role="log" aria-label="Сообщения" aria-live="polite"></div>
+          </div>
+          <div class="cx-jump">
+            <button id="codex-jump" title="К последнему сообщению" hidden><i data-lucide="arrow-down"></i></button>
+          </div>
+          <div id="codex-work" role="status" hidden><i data-lucide="loader-circle"></i><span></span></div>
+          <div id="codex-approval" hidden role="region" aria-labelledby="codex-approval-title">
+            <div class="cx-trust"><i data-lucide="shield-check"></i><strong id="codex-approval-title"></strong></div>
+            <div class="cx-parameters">
+              <p id="codex-approval-message"></p>
+              <pre id="codex-approval-details" tabindex="0"></pre>
+            </div>
+            <div class="cx-buttons">
+              <button id="codex-deny" class="secondary">Отклонить</button>
+              <button id="codex-approve" class="primary">Разрешить один раз</button>
+            </div>
+          </div>
+          <div id="codex-attachment" hidden>
+            <img alt="Прикреплённый снимок ВМ" draggable="false">
+            <div><strong></strong><small></small></div>
+            <button id="codex-crop" title="Обрезать снимок ВМ"><i data-lucide="crop"></i></button>
+            <button id="codex-remove" title="Убрать снимок"><i data-lucide="x"></i></button>
+          </div>
+          <div id="codex-files" role="list" aria-label="Файлы в черновике" aria-live="polite" hidden></div>
+          <div id="codex-compose">
+            <input id="codex-file-input" type="file" multiple hidden>
+            <button id="codex-attach" title="Прикрепить файлы (⇧⌘A)" aria-keyshortcuts="Meta+Shift+A" disabled><i data-lucide="paperclip"></i></button>
+            <button id="codex-screen" title="Прикрепить снимок ВМ" disabled><i data-lucide="camera"></i><i data-lucide="loader-circle"></i></button>
+            <textarea id="codex-input" rows="1" placeholder="Задайте вопрос Codex…" aria-label="Сообщение для Codex" spellcheck="false" aria-describedby="codex-howto"></textarea>
+            <button class="primary" id="codex-send" title="Отправить (Enter)"><i data-lucide="arrow-up"></i></button>
+            <button class="secondary" id="codex-stop" title="Остановить ответ" hidden><i data-lucide="square"></i></button>
+          </div>
+          <div id="codex-howto">
+            <span id="codex-access" title="Codex может без подтверждения читать и изменять файлы на Mac, выполнять команды в терминале, обращаться к сети и искать в интернете. Управление ВМ включается отдельно кнопкой VM Use.">
+              <i data-lucide="lock-open" aria-hidden="true"></i>Полный доступ к Mac
+            </span>
+            <span><span id="codex-enter-hint">Enter — отправить · </span>⇧ Enter — новая строка</span>
+          </div>
+        </div>
+        <div id="codex-error" role="alert" hidden>
+          <span></span><button id="codex-dismiss" title="Скрыть ошибку"><i data-lucide="x"></i></button>
+        </div>
+      </section>
+      <section id="display-panel" hidden>
+        <p id="defaults" class="hint">Эти настройки применятся к новым подключениям.</p>
+        <div class="modes">
+          <button data-zoom="fit"><i data-lucide="scan"></i>Вписать<small>Весь кадр</small></button>
+          <button data-zoom="fill"><i data-lucide="crop"></i>Заполнить<small>Обрезать края</small></button>
+          <button data-zoom="stretch"><i data-lucide="move-horizontal"></i>Растянуть<small>По двум осям</small></button>
+          <button data-zoom="native"><i data-lucide="grid-2x2"></i>Пиксель в пиксель<small>С учётом Retina</small></button>
+        </div>
+        <label id="scale-heading" for="scale">Масштаб <output id="scale-value"></output></label>
+        <div class="range">
+          <button id="less" title="Уменьшить (⌘−)"><i data-lucide="minus"></i></button>
+          <input type="range" id="scale" min="25" max="400" step="1">
+          <button id="more" title="Увеличить (⌘+)"><i data-lucide="plus"></i></button>
+        </div>
+        <div class="tools">
+          <button id="region" class="secondary"><i data-lucide="square-dashed-mouse-pointer"></i>Увеличить область</button>
+          <button id="reset" title="Вписать в окно (⌘0)"><i data-lucide="scan"></i>Сброс</button>
+        </div>
+        <div class="row" id="filter-row">
+          <label for="filter" id="filter-label">Фильтр</label>
+          <div class="dropdown">
+            <button id="filter" role="combobox" aria-labelledby="filter-label" aria-describedby="filter-note"
+                    aria-expanded="false" aria-controls="filter-menu" value="sharp">
+              <span>Чёткий</span><i data-lucide="chevron-down"></i>
+            </button>
+            <div class="menu" id="filter-menu" role="listbox" aria-labelledby="filter-label" hidden>
+              <div role="option" data-value="sharp">Чёткий</div>
+              <div role="option" data-value="smooth">Мягкий</div>
+              <div role="option" data-value="pixel">Без сглаживания</div>
+            </div>
+          </div>
+        </div>
+        <p id="filter-note" class="helper"></p>
+        <div class="block">
+          <h3 id="preset-label">Разрешение гостевой системы</h3>
+          <label class="row">По размеру окна<input id="automatic" type="checkbox" role="switch"></label>
+          <label class="row" id="retina-option">Учитывать Retina<input id="retina" type="checkbox" role="switch"></label>
+          <div id="manual-size">
+            <div class="dropdown">
+              <button id="preset" role="combobox" aria-labelledby="preset-label" aria-expanded="false"
+                      aria-controls="preset-menu" disabled>
+                <span>Выберите разрешение</span><i data-lucide="chevron-down"></i>
+              </button>
+              <div class="menu" id="preset-menu" role="listbox" aria-labelledby="preset-label" hidden>
+                <div role="option" data-value="1024x768">1024 × 768</div>
+                <div role="option" data-value="1280x720">1280 × 720</div>
+                <div role="option" data-value="1440x900">1440 × 900</div>
+                <div role="option" data-value="1920x1080">1920 × 1080</div>
+                <div role="option" data-value="2560x1440">2560 × 1440</div>
+                <div role="option" data-value="custom">Свой размер…</div>
+              </div>
+            </div>
+            <form id="custom-size" hidden>
+              <input type="number" id="width" aria-label="Ширина" min="640" max="5120" value="1920" required>
+              ×
+              <input type="number" id="height" aria-label="Высота" min="480" max="2880" value="1080" required>
+              <button class="primary" title="Применить разрешение"><i data-lucide="check"></i></button>
+            </form>
+          </div>
+          <p class="helper" id="agent-hint">Для смены разрешения нужен SPICE vdagent в гостевой системе.</p>
+        </div>
+        <p class="hint">Двигайте увеличенный кадр мышью с зажатой ⌥. Для масштаба используйте трекпад или ⌘ и колесо мыши.</p>
+      </section>
+      <section id="clipboard-panel" hidden>
+        <label class="row">Синхронизация<input type="checkbox" role="switch" id="sync"></label>
+        <p class="helper" id="sync-info"></p>
+        <div class="row"><i data-lucide="monitor"></i>Гость → Mac <span id="rx">—</span></div>
+        <div class="row"><i data-lucide="laptop"></i>Mac → Гость <span id="tx">—</span></div>
+        <div class="block" id="traffic">
+          <h3>Скорость приёма</h3>
+          <strong id="rate"></strong>
+          <svg id="graph" viewBox="0 0 300 88" preserveAspectRatio="none" aria-hidden="true">
+            <defs>
+              <linearGradient id="fill" x2="0" y2="1">
+                <stop stop-color="#5cf6c7" stop-opacity=".35"/>
+                <stop offset="1" stop-color="#5cf6c7" stop-opacity=".02"/>
+              </linearGradient>
+            </defs>
+            <path fill="url(#fill)" id="area"></path>
+            <path stroke="#5cf6c7" stroke-width="2" fill="none" id="trace"></path>
+          </svg>
+          <p class="hint">За последние 30 секунд</p>
+        </div>
+        <div id="mcp-shortcuts">
+          <button class="secondary" id="mcp-open-code"><i data-lucide="code-xml"></i>Передать код</button>
+          <button class="secondary" id="mcp-open-link"><i data-lucide="activity"></i>Связь</button>
+        </div>
+        <p class="hint">При синхронизации Mac и активная виртуальная машина получают доступ к тексту в буфере обмена друг друга.</p>
+      </section>
+
+      <section id="mcp-panel" hidden>
+        <div class="mcp-top">
+          <div class="mcp-target">
+            <i data-lucide="monitor"></i>
+            <div class="mcp-identity">
+              <strong id="mcp-vm">Нет подключения</strong>
+              <span id="mcp-link-status">Ожидание SPICE</span>
+            </div>
+            <button id="mcp-connect" class="secondary" disabled>Подключить</button>
+          </div>
+          <p id="mcp-link-note">Для прямого обмена откройте файл .vv.</p>
+        </div>
+
+        <div id="mcp-tabs" role="tablist" aria-label="Инструменты Buffer512">
+          <button role="tab" id="mcp-log" aria-controls="mcp-log-page" aria-selected="true">Журнал</button>
+          <button role="tab" id="mcp-index" aria-controls="mcp-index-page" tabindex="-1" aria-selected="false">Индекс</button>
+          <button role="tab" id="mcp-code" aria-controls="mcp-code-page" tabindex="-1" aria-selected="false">Код</button>
+          <button role="tab" id="mcp-link" aria-controls="mcp-link-page" tabindex="-1" aria-selected="false">Связь</button>
+        </div>
+        <div id="mcp-error" role="alert" hidden></div>
+
+        <div id="mcp-log-page" class="mcp-page" role="tabpanel" aria-labelledby="mcp-log">
+          <div class="mcp-line mcp-server">
+            <div class="mcp-identity">
+              <strong><i class="dot" id="mcp-server-led"></i><span id="mcp-clients">Сервер MCP</span></strong>
+              <span id="mcp-session">Ожидание Codex</span>
+            </div>
+            <button class="secondary" id="mcp-setup"><i data-lucide="settings-2"></i>Внешний Codex</button>
+          </div>
+          <div class="mcp-line">
+            <h3>Операции</h3><span id="mcp-log-count"></span><div class="space"></div>
+            <button id="mcp-refresh" title="Обновить журнал"><i data-lucide="refresh-cw"></i></button>
+            <button id="mcp-clear-log" title="Очистить журнал" disabled><i data-lucide="trash-2"></i></button>
+          </div>
+          <div class="mcp-empty" id="mcp-no-log">
+            <i data-lucide="scroll-text"></i>
+            <strong>Операций пока нет</strong>
+            <p>Здесь появятся последние 100 действий с их статусом и длительностью.</p>
+            <button class="mcp-text" id="mcp-get-started">Как начать работу<i data-lucide="chevron-right"></i></button>
+          </div>
+          <div id="mcp-log-list" tabindex="0" hidden>
+            <table aria-label="Журнал операций">
+              <thead><tr><th>Время</th><th>Действие</th><th>Статус</th><th>Длит.</th></tr></thead>
+              <tbody id="mcp-log-rows"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="mcp-index-page" class="mcp-page" role="tabpanel" aria-labelledby="mcp-index" hidden>
+          <div class="mcp-line"><h3>Индекс на Ubuntu</h3><div class="space"></div><span id="mcp-index-percent"></span></div>
+          <p id="mcp-index-phase" role="status"></p>
+          <div id="mcp-index-info" hidden>
+            <progress id="mcp-index-progress" aria-label="Индексация"></progress>
+            <div class="mcp-line"><span id="mcp-index-count"></span><span class="space"></span><span id="mcp-skipped"></span></div>
+            <dl class="mcp-metrics" id="mcp-index-stats"></dl>
+            <p class="hint" id="mcp-index-date"></p>
+          </div>
+          <p class="helper" id="mcp-index-hint">Запустите сессию MCP с доступом к индексу в Buffer512 на Ubuntu. В Codex вызовите <code>project_summary</code>.</p>
+          <div class="block">
+            <div class="mcp-line"><h3>Снимок на Mac</h3><div class="space"></div>
+              <button id="mcp-forget" class="mcp-danger" hidden><i data-lucide="trash-2"></i>Удалить</button></div>
+            <p class="helper" id="mcp-snapshot"></p>
+            <p class="hint">Для чтения локальной копии поделитесь снимком в Buffer512 на Ubuntu и вызовите <code>open_project</code> в Codex.</p>
+          </div>
+        </div>
+
+        <div id="mcp-code-page" class="mcp-page" role="tabpanel" aria-labelledby="mcp-code" hidden>
+          <div id="mcp-edit">
+            <div class="mcp-line">
+              <span id="mcp-size" aria-live="off"></span><div class="space"></div>
+              <button id="mcp-wrap" title="Переносить длинные строки" aria-pressed="true"><i data-lucide="wrap-text"></i></button>
+              <button id="mcp-copy" title="Копировать код в буфер Mac"><i data-lucide="copy"></i></button>
+              <button id="mcp-clear" title="Очистить редактор"><i data-lucide="trash-2"></i></button>
+              <button id="mcp-expand" title="Развернуть редактор"><i data-lucide="maximize-2"></i></button>
+            </div>
+            <textarea id="mcp-editor" aria-label="Код для обмена" placeholder="Вставьте код для отправки или нажмите «Принимать»" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" wrap="soft"></textarea>
+            <p class="hint" id="mcp-editor-hint">До 256 КиБ в UTF-8. Сначала нажмите «Принимать» на стороне получателя, затем «Передать» у отправителя.</p>
+            <div class="mcp-buttons">
+              <button id="mcp-receive" class="secondary"><i data-lucide="arrow-down-left"></i>Принимать</button>
+              <button id="mcp-send" class="primary"><i data-lucide="arrow-up-right"></i>Передать</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="mcp-link-page" class="mcp-page" role="tabpanel" aria-labelledby="mcp-link" hidden>
+          <div class="mcp-line">
+            <h3>Связь с Buffer512</h3><div class="space"></div>
+            <button id="mcp-probe" class="secondary"><i data-lucide="activity"></i>Проверить связь</button>
+          </div>
+          <p id="mcp-probe-hint" class="helper">На Ubuntu нажмите «MCP → Проверить связь», затем проверьте связь здесь или вызовите <code>check_connection</code> в Codex.</p>
+          <p id="mcp-probe-result" role="status" hidden></p>
+          <div class="block">
+            <div class="mcp-line"><h3>Тест буфера</h3><div class="space"></div>
+              <button id="mcp-test" class="secondary"><i data-lucide="arrow-right-left"></i>Ждать тест</button></div>
+            <p class="helper">Начните ожидание здесь, затем на Ubuntu откройте «Тест буфера» и нажмите «Начать тест».</p>
+            <table class="mcp-packets" aria-label="Измеренные пределы передачи">
+              <thead><tr><th>Направление</th><th>Максимум за тест</th><th>Пакет</th></tr></thead>
+              <tbody>
+                <tr><td>Ubuntu → Mac</td><td id="mcp-up-max">—</td><td id="mcp-up-size">—</td></tr>
+                <tr><td>Mac → Ubuntu</td><td id="mcp-down-max">—</td><td id="mcp-down-size">—</td></tr>
+              </tbody>
+            </table>
+            <dl class="mcp-metrics" id="mcp-profile"></dl>
+            <p class="hint" id="mcp-profile-note"></p>
+            <div class="mcp-line"><span id="mcp-profile-date"></span><div class="space"></div>
+              <button id="mcp-reset" hidden><i data-lucide="rotate-ccw"></i>Сбросить</button></div>
+          </div>
+        </div>
+        <div id="mcp-progress" role="status" hidden>
+          <progress aria-label="Обмен данными"></progress>
+          <div class="mcp-line"><span id="mcp-message"></span><div class="space"></div>
+            <button id="mcp-cancel" class="mcp-danger"><i data-lucide="circle-stop"></i>Остановить</button>
+          </div>
+        </div>
+      </section>
+      <section id="stats-panel" hidden>
+        <div class="block">
+          <h3>Экран</h3>
+          <div class="row">Разрешение <span id="resolution"></span></div>
+          <div class="row">Обновления <span id="fps"></span></div>
+          <div class="row">Задержка RTT <span id="rtt"></span></div>
+        </div>
+        <div class="block">
+          <h3>Процесс сеанса</h3>
+          <div class="row">Процессор <span id="cpu"></span></div>
+          <div class="row">Память <span id="memory"></span></div>
+          <div class="row">Гостевой агент <span id="agent"></span></div>
+        </div>
+      </section>
+      <section id="settings-panel" hidden>
+        <div class="block">
+          <h3>Новые подключения</h3>
+          <button id="ovirt-settings" class="mcp-settings"><i data-lucide="server"></i>Серверы и машины oVirt<i data-lucide="chevron-right"></i></button>
+          <label class="row">Открывать панель буфера<input id="initial-panel" type="checkbox" role="switch"></label>
+          <p class="helper">Синхронизацию текста нужно включать отдельно для каждого сеанса.</p>
+          <button id="open-defaults" class="secondary"><i data-lucide="monitor-cog"></i>Настройки нового экрана</button>
+        </div>
+        <div class="block">
+          <h3>Приложение</h3>
+          <button id="mcp-settings" class="mcp-settings"><i data-lucide="square-terminal"></i>MCP для внешнего Codex<i data-lucide="chevron-right"></i></button>
+          <button id="app-updates" class="mcp-settings"><i data-lucide="refresh-cw"></i>Обновления<span id="app-version"></span><i data-lucide="chevron-right"></i></button>
+          <button id="mcp-updates" class="mcp-settings"><i data-lucide="git-branch"></i>Расширенная проверка GitHub<i data-lucide="chevron-right"></i></button>
+        </div>
+        <div class="block" id="codex-settings">
+          <h3>Встроенный Codex</h3>
+          <div class="row">Codex CLI и Code Mode Host<span id="codex-version">—</span></div>
+          <p id="codex-update-status" class="hint">Оба компонента обновляются вместе при запуске.</p>
+          <button id="codex-check" class="secondary"><i data-lucide="refresh-cw"></i><span id="codex-check-label">Проверить обновления</span></button>
+        </div>
+        <div class="block">
+          <h3>Сочетания клавиш</h3>
+          <div class="row">Чат Codex <kbd>⇧ ⌘ J</kbd></div>
+          <div class="row">MCP и код <kbd>⇧ ⌘ M</kbd></div>
+          <div class="row">Открыть файл <kbd>⌘ O</kbd></div>
+          <div class="row">Снимок экрана <kbd>⇧ ⌘ S</kbd></div>
+          <div class="row">Буфер обмена <kbd>⇧ ⌘ C</kbd></div>
+          <div class="row">Увеличить / уменьшить <kbd>⌘ + / −</kbd></div>
+          <div class="row">Вписать в окно <kbd>⌘ 0</kbd></div>
+          <div class="row">На весь экран <kbd>⌃ ⌘ F</kbd></div>
+          <div class="row">Закрыть вкладку <kbd>⌘ W</kbd></div>
+        </div>
+      </section>
+    </aside>
+  </main>
+
+  <section id="tftp-page" aria-label="Сервер TFTP" hidden>
+    <div class="tf-head">
+      <h2>Сервер TFTP</h2>
+      <span id="tftp-status" role="status">Остановлен</span>
+      <div class="space"></div>
+      <div class="tf-endpoint">
+        <span id="tftp-ip-label">IP Mac</span>
+        <div class="dropdown">
+          <button id="tftp-address" role="combobox" aria-labelledby="tftp-ip-label" aria-expanded="false" aria-controls="tftp-address-menu">
+            <span>Выберите адрес</span><i data-lucide="chevron-down"></i>
+          </button>
+          <div class="menu" id="tftp-address-menu" role="listbox" aria-label="Сетевой интерфейс Mac" hidden></div>
+        </div>
+        <div id="tftp-copy"></div>
+      </div>
+      <label class="tf-port">UDP-порт<input id="tftp-port" type="number" value="69" min="1" max="65535" required></label>
+      <button id="tftp-toggle" class="primary" disabled><i data-lucide="play"></i><span>Запустить</span></button>
+      <button id="tftp-back" title="Вернуться к рабочему месту"><i data-lucide="x"></i></button>
+    </div>
+    <div class="tf-share">
+      <i data-lucide="folder-open"></i>
+      <button id="tftp-path" title="Показать в Finder" disabled>Папка не выбрана</button>
+      <button id="tftp-choose" class="secondary">Выбрать папку</button>
+      <label class="tf-write"><input id="tftp-write" type="checkbox" role="switch">Принимать файлы на Mac</label>
+    </div>
+    <div class="tf-info"><i data-lucide="lock-open"></i><span id="tftp-access"></span></div>
+    <div id="tftp-error" role="alert" hidden></div>
+    <div class="tf-panels">
+      <section class="tf-files">
+        <div class="tf-heading">
+          <h3>Файлы в папке</h3><span id="tftp-count"></span>
+          <div class="space"></div>
+          <label class="tf-search"><i data-lucide="search"></i><input id="tftp-filter" type="search" placeholder="Поиск файлов" aria-label="Поиск файлов"></label>
+          <button id="tftp-refresh" title="Обновить список файлов и адресов"><i data-lucide="refresh-cw"></i></button>
+        </div>
+        <div class="tf-scroll" id="tftp-list" hidden>
+          <table aria-label="Доступные файлы TFTP"><thead><tr><th>Название</th><th>Размер</th><th>Изменён</th><th></th></tr></thead>
+            <tbody id="tftp-files"></tbody>
+          </table>
+        </div>
+        <div class="tf-empty" id="tftp-files-empty">
+          <i data-lucide="folder-open"></i><strong></strong><p></p>
+        </div>
+      </section>
+      <section class="tf-operations">
+        <div class="tf-heading">
+          <h3>Текущие передачи</h3><span id="tftp-active-count"></span><div class="space"></div>
+          <span id="tftp-speed"></span>
+        </div>
+        <div class="tf-scroll" id="tftp-active"></div>
+        <div class="tf-empty" id="tftp-idle">
+          <i data-lucide="arrow-right-left"></i><strong>Нет активных передач</strong><p></p>
+        </div>
+        <div class="tf-heading tf-history-head">
+          <h3>Журнал операций</h3><span id="tftp-history-count"></span><div class="space"></div>
+          <button id="tftp-clear" title="Очистить журнал завершённых операций"><i data-lucide="trash-2"></i></button>
+        </div>
+        <div class="tf-scroll" id="tftp-log" hidden>
+          <table aria-label="Недавние передачи TFTP"><thead><tr><th>Время</th><th>Файл</th><th>IP клиента</th><th>Объём</th><th>Статус</th></tr></thead>
+            <tbody id="tftp-history"></tbody>
+          </table>
+        </div>
+        <div class="tf-empty" id="tftp-log-empty"><i data-lucide="list-checks"></i><p>Здесь появятся последние 100 операций</p></div>
+      </section>
+    </div>
+  </section>
+  <footer>
+    <span class="dot" id="spice-led"></span>SPICE
+    <span class="divider"></span>
+    <span class="dot" id="clipboard-led"></span>Буфер
+    <span class="divider"></span>
+    <button id="mcp-brief" title="MCP и передача кода" aria-controls="mcp-panel"><span class="dot" id="mcp-led"></span>MCP<span id="mcp-task" hidden></span></button>
+    <span class="divider"></span>
+    <div class="workspace-presets" role="group" aria-label="Рабочее место">
+      <button id="work-layout" title="ВМ + Codex · чат справа и журнал снизу"><i data-lucide="panels-right-bottom"></i>ВМ + Codex</button>
+      <button id="vm-layout" title="Окружение · оставить только экран ВМ и передать ей ввод"><i data-lucide="monitor"></i>Окружение</button>
+      <button id="codex-layout" title="Codex + MCP · проекты слева, чат в центре и журнал справа"><i data-lucide="columns-3"></i>Codex + MCP</button>
+    </div>
+    <div class="space"></div>
+    <span id="session-state" aria-live="polite">Нет подключения</span>
+    <button id="brief" title="Статистика сеанса" hidden>
+      <span id="brief-size"></span><span id="brief-fps"></span><span id="brief-rtt"></span>
+    </button>
+  </footer>
+
+  <dialog class="mcp-dialog" id="ovirt-window" aria-labelledby="ovirt-title">
+    <div class="ov-head">
+      <i data-lucide="server"></i><h2 id="ovirt-title">Подключения</h2>
+      <div class="space"></div>
+      <button id="ovirt-file" title="Открыть файл .vv (⌘O)"><i data-lucide="folder-open"></i>Открыть .vv</button>
+      <button id="ovirt-close" title="Закрыть (Esc)"><i data-lucide="x"></i></button>
+    </div>
+    <div class="ov-layout">
+      <div class="ov-side">
+        <h3>Серверы oVirt</h3>
+        <div id="ovirt-servers"></div>
+        <button id="ovirt-add"><i data-lucide="plus"></i>Добавить сервер</button>
+      </div>
+      <div class="ov-content">
+        <form id="ovirt-form" autocomplete="off" hidden>
+          <h2 id="ovirt-heading">Новый сервер</h2>
+          <label>Название <small>необязательно</small><input id="ovirt-name" maxlength="100" placeholder="Например, Работа"></label>
+          <label>Адрес сервера<input id="ovirt-address" required spellcheck="false" autocapitalize="off" maxlength="4096" placeholder="https://ovirt.example.org или ссылка на портал"></label>
+          <div class="ov-credentials">
+            <label>Логин<input id="ovirt-username" required spellcheck="false" autocapitalize="off" maxlength="256" placeholder="Пользователь" aria-describedby="ovirt-login-hint"></label>
+            <span class="ov-at" aria-hidden="true">@</span>
+            <label>Профиль oVirt<input id="ovirt-profile" spellcheck="false" autocapitalize="off" maxlength="255" placeholder="Как на портале" aria-describedby="ovirt-login-hint"></label>
+            <label>Пароль<input id="ovirt-password" type="password" maxlength="4096" autocomplete="off" placeholder="Введите пароль"></label>
+          </div>
+          <div id="ovirt-login-hint">
+            <span>Укажите профиль из поля Profile на портале oVirt. Он может отличаться от домена.</span>
+            <span id="ovirt-login-line" hidden>Вход в API · <bdi id="ovirt-login-preview"></bdi></span>
+          </div>
+          <label class="ov-remember"><input id="ovirt-remember" type="checkbox">Сохранить пароль на этом Mac</label>
+          <p id="ovirt-hint"></p>
+          <div id="ovirt-saved-cert" hidden>Сертификат сервера · SHA-256<code id="ovirt-saved-fingerprint"></code></div>
+          <div class="ov-actions">
+            <button type="button" id="ovirt-delete" title="Удалить сервер"><i data-lucide="trash-2"></i>Удалить</button>
+            <div class="space"></div>
+            <button type="button" id="ovirt-back">Отмена</button>
+            <button id="ovirt-save" class="primary" type="submit"><i data-lucide="log-in"></i>Сохранить и войти</button>
+          </div>
+        </form>
+        <section id="ovirt-trust" aria-labelledby="ovirt-trust-title" hidden>
+          <div class="ov-trust-heading">
+            <i data-lucide="shield-alert"></i>
+            <h2 id="ovirt-trust-title">Доверять сертификату сервера?</h2>
+          </div>
+          <p id="ovirt-trust-reason"></p>
+          <dl>
+            <dt>Сервер</dt><dd id="ovirt-trust-address" dir="ltr"></dd>
+            <dt>Издатель</dt><dd id="ovirt-issuer" dir="ltr"></dd>
+            <dt>Действует до</dt><dd id="ovirt-expires"></dd>
+          </dl>
+          <div class="ov-print">Отпечаток сертификата сервера · SHA-256<code id="ovirt-fingerprint" dir="ltr"></code></div>
+          <div class="ov-print" id="ovirt-previous" hidden>Предыдущий отпечаток<code id="ovirt-previous-fingerprint" dir="ltr"></code></div>
+          <p>Сверьте отпечаток с администратором перед входом. Доверие сохранится только для этого профиля в SpiceBridge512.</p>
+          <div class="ov-actions">
+            <button id="ovirt-reject" class="secondary">Отмена</button>
+            <button id="ovirt-accept" class="primary"><i data-lucide="shield-check"></i>Доверять и войти</button>
+          </div>
+        </section>
+        <div id="ovirt-list" hidden>
+          <div class="ov-tools">
+            <div><h2>Виртуальные машины</h2><div id="ovirt-account"></div></div>
+            <div class="space"></div>
+            <button class="secondary" id="ovirt-edit"><i data-lucide="settings"></i>Настроить</button>
+            <button id="ovirt-refresh" title="Обновить список"><i data-lucide="refresh-cw"></i></button>
+          </div>
+          <div class="ov-search"><i data-lucide="search"></i><input id="ovirt-search" type="search" placeholder="Найти машину" aria-label="Найти машину" spellcheck="false"></div>
+          <div class="ov-table-head"><span>Машина</span><span>Состояние</span><span>Подключаться<br>при запуске</span><span></span></div>
+          <div id="ovirt-vms" aria-label="Виртуальные машины"></div>
+          <p id="ovirt-auto-note"></p>
+        </div>
+        <div id="ovirt-removing" hidden>
+          <h2>Удалить сервер?</h2>
+          <p id="ovirt-removing-text"></p>
+          <div class="ov-actions">
+            <button id="ovirt-keep" class="secondary">Отмена</button>
+            <button id="ovirt-confirm">Удалить сервер</button>
+          </div>
+        </div>
+        <div id="ovirt-message" role="status" hidden></div>
+      </div>
+    </div>
+  </dialog>
+  <dialog class="mcp-dialog" id="guest-image-window" aria-labelledby="guest-image-title" aria-describedby="guest-image-note">
+    <div class="mcp-line mcp-dialog-head">
+      <i data-lucide="camera"></i><h2 id="guest-image-title"></h2>
+      <div class="space"></div><bdi id="guest-image-source"></bdi>
+    </div>
+    <div id="guest-image-view">
+      <div id="guest-image-frame" hidden><div id="guest-image-selection" hidden></div></div>
+      <span id="guest-image-status" role="status"></span>
+    </div>
+    <div class="mcp-line" id="guest-image-tools">
+      <button id="guest-image-reset"><i data-lucide="crop"></i>Весь кадр</button>
+      <button id="guest-image-retake"><i data-lucide="refresh-cw"></i>Переснять</button>
+      <div class="space"></div><output id="guest-image-size"></output>
+    </div>
+    <div class="mcp-line mcp-dialog-foot">
+      <p id="guest-image-note">Выделите нужную область мышью или оставьте весь кадр. Отправленный снимок может сохраниться в истории Codex.</p>
+      <button class="secondary" id="guest-image-cancel" autofocus>Отмена</button>
+      <button class="primary" id="guest-image-accept" disabled>Прикрепить</button>
+    </div>
+  </dialog>
+  <dialog class="mcp-dialog" id="codex-account-window" aria-labelledby="codex-account-title">
+    <div class="mcp-line mcp-dialog-head">
+      <i data-lucide="circle-user-round"></i><h2 id="codex-account-title">Аккаунт ChatGPT</h2>
+      <div class="space"></div><button id="codex-account-close" title="Закрыть"><i data-lucide="x"></i></button>
+    </div>
+    <div id="codex-account-info"></div>
+    <div id="codex-weekly">
+      <div class="mcp-line">
+        <h3>Недельный лимит Codex</h3>
+        <div class="space"></div>
+        <button id="codex-usage-refresh" title="Обновить лимит"><i data-lucide="refresh-cw"></i></button>
+      </div>
+      <div id="codex-weekly-detail" aria-live="polite"></div>
+      <div id="codex-weekly-track" hidden><div></div></div>
+      <div id="codex-weekly-date"></div>
+    </div>
+    <section id="codex-library" aria-labelledby="codex-library-title" hidden>
+      <h3 id="codex-library-title"><i data-lucide="folder-cog"></i>Библиотека проектов и чатов</h3>
+      <bdi class="cx-library-path" id="codex-library-path"></bdi>
+      <p id="codex-library-note">Пустая папка откроется без переноса проектов и чатов. Чтобы вернуть историю, снова выберите прежнюю папку.</p>
+      <div class="cx-library-actions">
+        <button id="codex-library-choose" class="secondary" aria-haspopup="dialog"><i data-lucide="folder-open"></i>Выбрать папку</button>
+        <button id="codex-library-default"><i data-lucide="rotate-ccw"></i>По умолчанию</button>
+      </div>
+      <p id="codex-library-reason" role="status" hidden></p>
+    </section>
+    <div class="mcp-line mcp-dialog-foot">
+      <span class="cx-version" id="codex-account-version"></span><div class="space"></div>
+      <button id="codex-logout" class="mcp-danger"><i data-lucide="log-out"></i>Выйти из аккаунта</button>
+    </div>
+  </dialog>
+  <dialog class="mcp-dialog" id="codex-update-window" aria-labelledby="codex-update-title">
+    <div class="mcp-line mcp-dialog-head">
+      <i data-lucide="arrow-down-to-line"></i><h2 id="codex-update-title">Обновление Codex</h2>
+    </div>
+    <div id="codex-versions"></div>
+    <p>Codex CLI и Code Mode Host обновляются вместе. Текущий чат продолжит работу.</p>
+    <progress id="codex-progress" max="100" aria-label="Обновление Codex CLI и Code Mode Host"></progress>
+    <div class="mcp-line" role="status">
+      <span id="codex-stage"></span><div class="space"></div><strong id="codex-percent"></strong>
+    </div>
+    <div class="mcp-line mcp-dialog-foot">
+      <span id="codex-bytes"></span><div class="space"></div>
+      <button id="codex-background" class="secondary">В фоновом режиме</button>
+    </div>
+  </dialog>
+  <dialog class="mcp-dialog" id="app-update-window" aria-labelledby="app-update-title">
+    <div class="mcp-line mcp-dialog-head">
+      <img src="../assets/icon.png" width="46" height="46" alt="">
+      <div>
+        <h2 id="app-update-title">Обновление SpiceBridge512</h2>
+        <span id="app-versions"></span>
+      </div>
+    </div>
+    <div id="app-changes">
+      <h3>Что нового</h3>
+      <div id="app-notes" tabindex="0" class="cx-markdown"></div>
+    </div>
+    <progress id="app-progress" max="100" aria-label="Обновление SpiceBridge512"></progress>
+    <div class="mcp-line" role="status">
+      <span id="app-stage"></span><div class="space"></div><strong id="app-percent"></strong>
+    </div>
+    <div id="app-byte-count"></div>
+    <p id="app-restart-warning">При перезапуске закроются соединения с ВМ и сеанс Codex. Сохраните работу перед установкой.</p>
+    <div class="mcp-line mcp-dialog-foot">
+      <div class="space"></div>
+      <button id="app-dismiss">Позже</button>
+      <button id="app-check" class="secondary"><i data-lucide="refresh-cw"></i>Проверить ещё раз</button>
+      <button id="app-install" class="primary"><i data-lucide="refresh-cw"></i>Обновить и перезапустить</button>
+    </div>
+  </dialog>
+  <dialog class="mcp-dialog" id="mcp-config-window" aria-labelledby="mcp-config-title">
+    <div class="mcp-line mcp-dialog-head">
+      <i data-lucide="square-terminal"></i>
+      <h2 id="mcp-config-title">MCP для внешнего Codex</h2>
+      <div class="space"></div><button data-dismiss title="Закрыть"><i data-lucide="x"></i></button>
+    </div>
+    <p>Встроенный чат подключается автоматически. Для внешнего Codex добавьте блок в <code>~/.codex/config.toml</code> и перезапустите Codex. Если раздел <code>spicebridge512</code> уже есть, замените его вместе с подразделами.</p>
+    <div class="mcp-setup-grid">
+      <div>
+        <h3>Без подтверждений в Codex</h3>
+        <div id="mcp-permissions"></div>
+        <p id="mcp-permission-note"></p>
+      </div>
+      <div class="mcp-preview">
+        <h3>config.toml</h3>
+        <pre id="mcp-config" tabindex="0" aria-label="Конфигурация MCP"></pre>
+      </div>
+    </div>
+    <div class="mcp-line mcp-dialog-foot">
+      <span id="mcp-config-info">После перемещения приложения обновите путь в Codex.</span>
+      <div class="space"></div>
+      <button id="mcp-copy-config" class="primary"><i data-lucide="copy"></i>Копировать настройки</button>
+    </div>
+  </dialog>
+  <dialog class="mcp-dialog" id="mcp-editor-window" aria-label="Редактор кода"></dialog>
+  <dialog class="mcp-dialog" id="mcp-confirm" aria-labelledby="mcp-question">
+    <h2 id="mcp-question"></h2>
+    <p id="mcp-detail"></p>
+    <div class="mcp-line mcp-dialog-foot">
+      <div class="space"></div>
+      <button data-dismiss autofocus>Отмена</button>
+      <button id="mcp-yes" class="primary"></button>
+    </div>
+  </dialog>
+  <dialog class="mcp-dialog" id="mcp-help-window" aria-labelledby="mcp-help-title">
+    <div class="mcp-line mcp-dialog-head">
+      <i data-lucide="book-open"></i>
+      <h2 id="mcp-help-title">Как работает Buffer512</h2>
+      <div class="space"></div><button data-dismiss title="Закрыть"><i data-lucide="x"></i></button>
+    </div>
+    <ol>
+      <li>Откройте <b>.vv</b> и запустите Buffer512 на Ubuntu. Для обмена нужен работающий <code>spice-vdagent</code> и разрешение на передачу текста.</li>
+      <li>Нажмите «Подключить» в панели MCP. Прямой канал SPICE привяжется к этой машине, даже если вы перейдёте в другую вкладку. Системный буфер Mac в обмене не участвует.</li>
+      <li>Откройте Codex в верхней строке (⇧⌘J) и войдите через ChatGPT. Встроенный чат подключается к MCP автоматически. Настройки подключения нужны только для внешнего Codex. Для ручной передачи достаточно вкладки «Код».</li>
+    </ol>
+    <details open>
+      <summary>Сессия MCP, индекс и Git</summary>
+      <p>После подключения канала откройте Codex. В Buffer512 на Ubuntu выберите папку и нажмите «Сессия MCP». В чате нажмите «Получить код». Сверьте восемь цифр, проверьте путь и права на Ubuntu. Нажмите «Разрешить» только при совпадении. Во внешнем Codex для получения кода вызовите <code>start_edit_session</code>.</p>
+      <p>Для чтения выберите «Только индекс». Доступ к правкам позволяет изменять и удалять файлы. Git включается отдельно. При работе с Git выберите корень репозитория.</p>
+      <p>Сессия действует и при простое. Оставьте вкладку MCP в Buffer512 на Ubuntu открытой. Отозвать доступ можно там же или командой <code>end_edit_session</code>.</p>
+    </details>
+    <details>
+      <summary>Снимок, память проекта и разовые запросы</summary>
+      <p>Для работы со снимком выберите «Сессия проекта» на Ubuntu. Проверьте содержимое, нажмите «Поделиться снимком» и вызовите <code>open_project</code>. Снимок обновляется только после новой передачи. При включённой опции «Запомнить проект» копия хранится на Mac в зашифрованном виде. Для удаления вызовите <code>close_project</code>.</p>
+      <p>Используйте <code>project_context</code> для чтения заметок, <code>memory_save</code> для записи и <code>checkpoint</code> перед правками. Заметки хранятся на Ubuntu открытым текстом. Статистику обмена покажет <code>transfer_stats</code>.</p>
+      <p>Для разового чтения на Ubuntu выберите «Принять запрос» и отключите в настройках Codex «Чтение и поиск только в снимке». Для разовой правки выберите «Принять правку» и отключите автоматическое подтверждение правок. Пакетное чтение <code>batch_query</code> работает без запроса при включённых разрешениях на чтение кода и просмотр Git.</p>
+    </details>
+    <details>
+      <summary>Проверка связи и безопасность</summary>
+      <p>Откройте «Связь» и проверьте обмен с Buffer512. Калибровка определяет размер пакетов и задержку. Данные попадают в буфер гостевой ОС. Во время обмена не копируйте текст на Ubuntu. Не передавайте ключи и пароли.</p>
+      <p>При разрыве соединения проверьте журнал и состояние файлов на Ubuntu. Не повторяйте правки, пока не убедитесь, что предыдущая команда не была выполнена.</p>
+    </details>
+  </dialog>
+  <dialog class="mcp-dialog" id="mcp-updates-window" aria-labelledby="mcp-update-title">
+    <div class="mcp-line mcp-dialog-head">
+      <i data-lucide="refresh-cw"></i>
+      <h2 id="mcp-update-title">Расширенная проверка GitHub</h2>
+      <div class="space"></div><button data-dismiss title="Закрыть"><i data-lucide="x"></i></button>
+    </div>
+    <p id="mcp-versions"></p>
+    <p>Эта проверка запрашивает сведения о выпусках. Для установки откройте «Настройки → Обновления».</p>
+    <p id="mcp-update-info" role="status"></p>
+    <details id="mcp-auth">
+      <summary>Войти в GitHub</summary>
+      <p>Для проверки без входа нажмите «Проверить». При необходимости укажите fine-grained token только для <code>LittleBuster/spicebridge512</code> с правом <code>Contents — Read-only</code>.</p>
+      <input id="mcp-token" type="password" maxlength="255" spellcheck="false" autocomplete="off" placeholder="Токен GitHub" aria-label="Токен GitHub">
+      <div class="mcp-line">
+        <label class="mcp-line"><input id="mcp-remember" type="checkbox" role="switch">Запомнить на Mac</label>
+        <div class="space"></div><button class="secondary" id="mcp-login">Войти</button>
+      </div>
+    </details>
+    <div class="mcp-line mcp-dialog-foot">
+      <button id="mcp-logout">Выйти</button>
+      <div class="space"></div>
+      <button class="secondary" id="mcp-release"><i data-lucide="external-link"></i>Открыть выпуск</button>
+      <button class="primary" id="mcp-update-check">Проверить</button>
+    </div>
+  </dialog>
+</body>
+</html>

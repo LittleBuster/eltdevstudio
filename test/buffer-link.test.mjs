@@ -1,0 +1,424 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { existsSync, lstatSync, mkdtempSync, realpathSync, rmdirSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { PassThrough } from 'node:stream'
+import { setTimeout as delay } from 'node:timers/promises'
+import { groups, makeConfig } from '../src/buffer-config.ts'
+import core from '../src/buffer/core/index.cjs'
+import wire from '../src/buffer/core/mcp-link.cjs'
+import { DirectBoard } from '../src/buffer/direct.ts'
+import { createHost } from '../src/buffer/host.ts'
+import { listen, proxy } from '../src/buffer/transport.ts'
+
+const modes = { snapshotOnly: false, sessionEditsOnly: false }
+const guestTiming = { poll: 5, tick: 5, handshake: 2000, wait: 3000, watchdog: 2000, retry: 200, finish: 120 }
+
+async function until(check) {
+  const end = Date.now() + 5000
+  while (Date.now() < end) {
+    const value = await check()
+    if (value) return value
+    await delay(8)
+  }
+  assert.fail('No response from the test bridge')
+}
+
+function fixture(t) {
+  const root = mkdtempSync(join(tmpdir(), 'spicebridge-link-тест-'))
+  const frames = [],
+    bindings = [],
+    copies = [],
+    notifications = [],
+    cleanup = []
+  const guests = new Map()
+  const host = createHost({
+    root,
+    version: '0.1.0',
+    path: '/test/SpiceBridge512',
+    args: ['--mcp'],
+    storage: null,
+    bind(id) {
+      bindings.push(id)
+      return { id, title: 'Ubuntu ' + id }
+    },
+    unbind() {
+      bindings.push(null)
+    },
+    send(id, text) {
+      frames.push({ id, text })
+      guests.get(id)?.accept(text)
+    },
+    copy: async (text) => {
+      copies.push(text)
+    },
+    releases: async () => assert.fail('Unexpected external link'),
+    notify: (value) => notifications.push(value),
+  })
+  t.after(async () => {
+    try {
+      for (const close of cleanup.reverse()) await close()
+      host.close()
+      assert.deepEqual(copies, [], 'Buffer512 traffic reached the system pasteboard')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+  function guest(id) {
+    const board = new DirectBoard((text) => host.receive(id, text))
+    guests.set(id, board)
+    return board
+  }
+  function peer() {
+    const client = host.createPeer(modes)
+    cleanup.push(client.close)
+    return (name, args = {}) => client.call(name, args, AbortSignal.timeout(4000), () => {})
+  }
+  const request = (action, params = {}) => host.request({ action, ...params })
+  return { root, host, request, guest, peer, frames, bindings, notifications, cleanup }
+}
+
+test('the SPICE register drops ordinary guest text, enforces byte limits and cannot be reopened', async () => {
+  const sent = []
+  const board = new DirectBoard((text) => sent.push(text))
+  for (const tag of [
+    'T51',
+    'B512',
+    'C512',
+    'E512',
+    'H512',
+    'I512',
+    'J512',
+    'K512',
+    'P512',
+    'Q512',
+    'R512',
+    'W512',
+  ]) {
+    const line = tag + ' F abcdefghijkl'
+    board.accept(line)
+    assert.equal(await board.read(), line)
+  }
+  board.accept('ordinary text from Ubuntu')
+  assert.equal(await board.read(), '')
+  const max = 'T51 ' + 'я'.repeat(32766)
+  board.accept(max)
+  assert.equal(await board.read(65535), '')
+  assert.equal(await board.read(65536), max)
+  board.accept(max + '!')
+  assert.equal(await board.read(65536), '')
+  await assert.rejects(board.write(max + '!'))
+  await assert.rejects(board.write(max, AbortSignal.abort()), { name: 'AbortError' })
+  const frame = 'B512 CHECK abcdefghijklmnop'
+  await board.write(frame)
+  assert.equal(await board.read(), frame)
+  assert.equal(await board.read(), frame)
+  board.close()
+  board.accept(frame)
+  await assert.rejects(board.read())
+  await assert.rejects(board.write(frame))
+  assert.deepEqual(sent, [frame])
+})
+
+test('only the pinned tab participates in C512 and a new binding starts without the old result', async (t) => {
+  const { host, request, bindings, frames, guest, notifications, cleanup } = fixture(t)
+  assert.ok((await request('receive')).error)
+  await request('connect', { id: 'alpha' })
+  await request('connect', { id: 'alpha' })
+  assert.ok((await request('connect', { id: 'beta' })).error)
+  host.lost('beta')
+  assert.equal(host.target.id, 'alpha')
+  const sender = core.createApp(guest('alpha'), { platform: 'linux', ...guestTiming })
+  cleanup.push(() => sender({ action: 'cancel' }))
+  const text = 'тестовый фрагмент 🌶'
+  await request('receive')
+  await sender({ action: 'send', text })
+  await until(async () => (await request('state')).transfer.phase === 'done')
+  const result = await request('result')
+  assert.equal(result.text, text)
+  assert.equal(result.entries.at(-1).status, 'done')
+  assert.ok(frames.length > 0 && frames.every((frame) => frame.id === 'alpha'))
+  assert.ok(!JSON.stringify(result.entries).includes(text))
+  await until(() => notifications.some((state) => state.transfer.phase === 'done'))
+  assert.ok(notifications.every((state) => !Object.hasOwn(state, 'text')))
+
+  // Switch tabs while reads of the old result are at different await points.
+  const reads = [request('result')]
+  await Promise.resolve()
+  reads.push(request('result'))
+  await Promise.resolve()
+  reads.push(request('result'))
+  await Promise.all([request('disconnect'), request('connect', { id: 'beta' })])
+  for (const reply of await Promise.all(reads)) {
+    if (reply.target?.id !== 'alpha') assert.ok(!reply.text)
+  }
+  assert.deepEqual(bindings, ['alpha', null, 'beta'])
+  assert.equal((await request('result')).text, '')
+  assert.deepEqual((await request('clearMcpLog')).entries, [])
+})
+
+test('a concurrent state poll cannot release an active transfer or mark it cancelled', async (t) => {
+  const { request, peer } = fixture(t)
+  await request('connect', { id: 'alpha' })
+  const call = peer()
+  await Promise.all([request('state'), request('receive')])
+  const active = await request('state')
+  assert.equal(active.transfer.phase, 'receiving')
+  assert.equal(active.entries.at(-1).status, 'running')
+  const id = active.entries.at(-1).id
+  await assert.rejects(call('project_status'), /занят/)
+  const cancelled = await request('cancel')
+  assert.equal(cancelled.entries.find((row) => row.id === id).status, 'cancelled')
+  assert.equal(cancelled.transfer.phase, 'idle')
+  assert.match(await call('project_status'), /SPICE/)
+})
+
+test('disconnect aborts a pending probe and no STOP or retry can reach a replacement VM', async (t) => {
+  const { host, request, frames } = fixture(t)
+  await request('connect', { id: 'alpha' })
+  host.receive('beta', 'B512 CHECK abcdefghijklmnop')
+  const pending = request('probe')
+  const state = await request('state')
+  assert.equal(state.probing, true)
+  assert.equal(state.clients, 0)
+  assert.ok((await request('send', { text: 'blocked' })).error)
+  host.receive('alpha', 'B512 CHECK ponmlkjihgfedcba')
+  await until(() => frames.length)
+  assert.match(frames[0].text, /^H512 S .* ponmlkjihgfedcba$/)
+  host.lost('alpha')
+  await request('connect', { id: 'beta' })
+  assert.ok((await pending).error)
+  const after = await request('state')
+  assert.equal(after.target.id, 'beta')
+  assert.equal(after.probing, false)
+  assert.equal(after.busy, false)
+  assert.ok(after.entries.some((row) => row.status === 'cancelled'))
+  assert.ok(frames.every((frame) => frame.id === 'alpha'))
+})
+
+test('only a fresh EDIT frame from the pinned guest publishes an opaque invitation', async (t) => {
+  const { host, request, notifications, frames } = fixture(t)
+  const id = 'a-_0123456789ABC'
+  const offer = 'B512 EDIT ' + id
+  await request('connect', { id: 'alpha' })
+  host.receive('beta', offer)
+  for (const invalid of [
+    ' ' + offer,
+    offer.slice(0, -1),
+    offer + 'x',
+    offer + ' '.repeat(512),
+    offer.replace('_', '/'),
+    offer.replace('EDIT', 'SHARE'),
+  ]) {
+    host.receive('alpha', invalid)
+    assert.equal(host.invitation, undefined)
+  }
+  host.receive('alpha', offer + '\r\n')
+  const token = host.invitation
+  assert.ok(token && token !== id)
+  await until(() => notifications.at(-1)?.invitation === token)
+  host.receive('beta', 'B512 STOP ' + id)
+  host.receive('alpha', offer)
+  const state = await request('state')
+  assert.equal(state.invitation, token)
+  assert.equal(state.session, false)
+  assert.deepEqual(frames, [])
+  host.receive('alpha', 'unrelated guest text')
+  await until(() => !notifications.at(-1)?.invitation)
+  host.receive('alpha', offer)
+  assert.equal(host.invitation, undefined)
+  host.receive('alpha', 'B512 EDIT abcdefghijklmnop')
+  assert.ok(host.invitation && host.invitation !== token)
+  host.receive('alpha', 'B512 STOP abcdefghijklmnop')
+  assert.equal(host.invitation, undefined)
+  host.receive('alpha', offer)
+  assert.ok(host.invitation && host.invitation !== token)
+  host.lost('alpha')
+  assert.equal(host.invitation, undefined)
+  await request('connect', { id: 'beta' })
+  host.receive('beta', offer)
+  assert.equal(host.invitation, undefined)
+  assert.doesNotMatch(JSON.stringify([state, notifications]), /a-_0123456789ABC|B512 EDIT|unrelated guest text/)
+})
+
+test('replays cannot extend or renew an expired invitation, and expiry notifies the UI', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 2_000_000_000_000 })
+  const { host, request, notifications } = fixture(t)
+  await request('connect', { id: 'alpha' })
+  const offer = 'B512 EDIT abcdefghijklmnop'
+  host.receive('alpha', offer)
+  const token = host.invitation
+  assert.ok(token)
+  t.mock.timers.tick(114_999)
+  host.receive('alpha', offer)
+  await new Promise(setImmediate)
+  assert.equal(notifications.at(-1).invitation, token)
+  t.mock.timers.tick(1)
+  await new Promise(setImmediate)
+  assert.equal(notifications.at(-1).invitation, undefined)
+  host.receive('alpha', offer)
+  assert.equal(host.invitation, undefined)
+  assert.equal((await request('state')).invitation, undefined)
+})
+
+test('busy channels hide the invitation and sending or starting an MCP session consumes it', async (t) => {
+  const { host, request, peer, frames } = fixture(t)
+  await request('connect', { id: 'alpha' })
+  const call = peer()
+  const firstStatus = call('project_status')
+  host.receive('alpha', 'B512 EDIT abcdefghijklmnop')
+  assert.equal(host.invitation, undefined)
+  await firstStatus
+  const token = host.invitation
+  assert.ok(token)
+  const status = call('project_status')
+  assert.equal(host.invitation, undefined)
+  await status
+  assert.equal(host.invitation, token)
+  await request('send', { text: 'synthetic data' })
+  await until(() => frames.length)
+  await request('cancel')
+  assert.equal(host.invitation, undefined)
+  host.receive('alpha', 'B512 EDIT ponmlkjihgfedcba')
+  assert.ok(host.invitation)
+  await assert.rejects(call('start_edit_session', { invalid: true }), /не принимает параметры/)
+  assert.equal(host.invitation, undefined)
+  host.receive('alpha', 'B512 EDIT ponmlkjihgfedcba')
+  assert.equal(host.invitation, undefined)
+})
+
+test('a paired MCP grant is exclusive and is revoked before switching tabs', async (t) => {
+  const { host, request, peer, guest } = fixture(t)
+  await request('connect', { id: 'alpha' })
+  const first = peer(),
+    second = peer()
+  const board = guest('alpha')
+  const id = 'abcdefghijklmnop'
+  await board.write('B512 EDIT ' + id)
+  assert.ok(host.invitation)
+  const context = { id, board, platform: 'linux', timing: guestTiming, signal: AbortSignal.timeout(5000) }
+  const [code] = await Promise.all([first('start_edit_session'), wire.exchange(context, 'E512')])
+  assert.match(code, /\d{8}/)
+  assert.equal((await request('state')).session, true)
+  host.receive('alpha', 'B512 EDIT ponmlkjihgfedcba')
+  assert.equal(host.invitation, undefined)
+  assert.equal((await request('state')).invitation, undefined)
+  await assert.rejects(second('project_status'), /другом клиенте/)
+  assert.ok((await request('test')).error)
+  host.receive('beta', 'B512 STOP ' + id)
+  host.receive('alpha', 'B512 STOP differentSession')
+  assert.equal((await request('state')).session, true)
+  host.receive('alpha', 'B512 STOP ' + id)
+  assert.equal((await request('state')).session, false)
+  assert.match(await second('project_status'), /SPICE/)
+  await board.write('B512 EDIT ' + id)
+  await Promise.all([first('start_edit_session'), wire.exchange(context, 'E512')])
+  assert.equal((await request('state')).session, true)
+  host.lost('alpha')
+  await request('connect', { id: 'beta' })
+  assert.equal((await request('state')).session, false)
+  await assert.rejects(first('project_summary'), /start_edit_session/)
+  assert.match(await second('project_status'), /SPICE/)
+})
+
+test('stdio calls and cancellation traverse a private Unix socket with the requested modes', async (t) => {
+  const { host, root, request, frames, cleanup } = fixture(t)
+  await request('connect', { id: 'alpha' })
+  const id = createHash('sha256').update(realpathSync(root)).digest('hex').slice(0, 32)
+  const dir = join('/tmp', 'spicebridge512-' + id)
+  const socket = join(dir, 'host.sock')
+  const connections = []
+  const stop = listen(
+    root,
+    (modes) => {
+      connections.push(modes)
+      return host.createPeer(modes)
+    },
+    () => assert.fail('Could not open socket'),
+  )
+  cleanup.push(() => {
+    stop()
+    if (existsSync(dir)) rmdirSync(dir)
+  })
+  await until(() => existsSync(socket) && (lstatSync(socket).mode & 0o777) === 0o600)
+  assert.equal(lstatSync(dir).mode & 0o777, 0o700)
+  assert.ok(lstatSync(socket).isSocket())
+
+  const flags = { snapshotOnly: true, sessionEditsOnly: true }
+  const client = proxy(root, flags)
+  const input = new PassThrough(),
+    output = new PassThrough(),
+    replies = []
+  output.on('data', (frame) => replies.push(JSON.parse(frame)))
+  const server = core.serveMcp({ input, output, version: '0.1.0', tools: core.allTools, call: client.call })
+  cleanup.push(async () => {
+    input.end()
+    await server
+    client.close()
+  })
+  const send = (msg) => input.write(JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\n')
+  async function ask(id, name, args = {}) {
+    send({ id, method: 'tools/call', params: { name, arguments: args } })
+    return until(() => replies.find((reply) => reply.id === id)?.result)
+  }
+  send({
+    id: 1,
+    method: 'initialize',
+    params: {
+      protocolVersion: '2025-11-25',
+      capabilities: {},
+      clientInfo: { name: 'test', version: '1' },
+    },
+  })
+  send({ method: 'notifications/initialized' })
+  assert.match((await ask(2, 'project_status')).content[0].text, /SPICE/)
+  assert.deepEqual(connections, [flags])
+  assert.equal((await request('state')).clients, 1)
+  assert.match((await ask(3, 'read_file', { path: 'example.c' })).content[0].text, /Только снимок/)
+  assert.match(
+    (await ask(4, 'create_file', { path: 'example.c', content: 'int hidden;' })).content[0].text,
+    /start_edit_session/,
+  )
+  send({ id: 5, method: 'tools/call', params: { name: 'check_connection', _meta: { progressToken: 17 } } })
+  await until(async () => (await request('state')).busy)
+  assert.ok(replies.some((reply) => reply.params?.progressToken === 17))
+  send({ method: 'notifications/cancelled', params: { requestId: 5 } })
+  await until(async () => !(await request('state')).busy)
+  assert.equal((await ask(6, 'project_status')).isError, false)
+  assert.ok(!replies.some((reply) => reply.id === 5))
+  assert.deepEqual(frames, [])
+  const { entries } = await request('state')
+  assert.ok(entries.some((row) => row.status === 'cancelled'))
+  assert.ok(!JSON.stringify(entries).includes('int hidden;'))
+  client.close()
+  await until(async () => (await request('state')).clients === 0)
+})
+
+test('approval groups cover all 93 tools with batch_query restricted to both read groups', () => {
+  const names = groups.flatMap((group) => group.tools).concat('batch_query')
+  assert.equal(names.length, 93)
+  assert.deepEqual(names.sort(), core.allTools.map((tool) => tool.name).sort())
+  const path = '/Applications/Мой "SpiceBridge512".app/Contents/MacOS/SpiceBridge512'
+  const args = ['--mcp']
+  for (let mask = 0; mask < 2 ** groups.length; mask++) {
+    const selected = groups.filter((_, n) => mask & (1 << n))
+    const ids = selected.map((group) => group.id)
+    const all = selected.length === groups.length
+    const config = makeConfig(path, args, ids)
+    assert.ok(config.startsWith('[mcp_servers.spicebridge512]\ncommand = ' + JSON.stringify(path) + '\n'))
+    const expectedArgs = ['--mcp']
+    if (ids.includes('mcpSnapshotOnly')) expectedArgs.push('--snapshot-only')
+    if (ids.includes('mcpAutoEdit')) expectedArgs.push('--session-edits')
+    assert.deepEqual(JSON.parse(config.match(/^args = (.*)$/m)[1]), expectedArgs)
+    assert.equal(config.match(/^default_tools_approval_mode = "(\w+)"$/m)[1], all ? 'approve' : 'prompt')
+    const explicit = [
+      ...config.matchAll(/^\[mcp_servers\.spicebridge512\.tools\.(\w+)\]\napproval_mode = "approve"$/gm),
+    ]
+    const expected = selected.flatMap((group) => group.tools)
+    if (ids.includes('mcpAutoIndex') && ids.includes('mcpAutoGit')) expected.push('batch_query')
+    assert.deepEqual(explicit.map((m) => m[1]).sort(), all ? [] : expected.sort())
+  }
+  assert.deepEqual(args, ['--mcp'])
+})

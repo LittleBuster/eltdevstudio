@@ -1,0 +1,137 @@
+#ovirt-window {
+  padding: 0;
+  width: 864px;
+  height: min(558px, calc(100vh - 60px));
+  overflow: hidden;
+  background: linear-gradient(115deg,#121d25,#10181f);
+}
+#ovirt-window[open] { display: flex; flex-direction: column }
+.ov-head, .ov-tools, .ov-actions, .ov-remember, .ov-search { display: flex; align-items: center; gap: 10px }
+.ov-head { flex: none; padding: 13px 18px 13px 23px; border-bottom: 1px solid var(--line); background: var(--bar) }
+.ov-head > svg { width: 21px; height: 21px; color: var(--mint) }
+#ovirt-file { color: #d3dee6; margin-right: 4px }
+#ovirt-window #ovirt-close svg { height: 19px; width: 19px }
+.ov-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: 0; flex: 1 }
+.ov-side {
+  min-height: 0; padding: 22px 13px 14px; display: flex; flex-direction: column;
+  border-right: 1px solid var(--line); background: #0e171e;
+}
+.ov-side h3 { font-size: 13px; color: #b7c8d1; margin: 0 9px 13px }
+#ovirt-servers { overflow-y: auto; min-height: 0; scrollbar-width: thin; margin-bottom: 6px }
+#ovirt-servers button {
+  width: 100%; padding: 9px 10px; height: auto; justify-content: start; text-align: left;
+  border-radius: 9px; gap: 10px; margin-bottom: 4px;
+}
+#ovirt-servers button svg { width: 19px; height: 19px; color: var(--hint) }
+#ovirt-servers [aria-pressed=true] { border-color: #347864; color: var(--text) }
+#ovirt-servers [aria-pressed=true] svg { color: var(--mint) }
+#ovirt-servers span { min-width: 0 }
+#ovirt-servers strong, #ovirt-servers small, #ovirt-account, #ovirt-vms span {
+  display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+#ovirt-servers strong { font-size: 14px; font-weight: 580 }
+#ovirt-servers small, #ovirt-account { font-size: 12px; color: var(--hint); margin-top: 3px }
+#ovirt-add { color: var(--mint); justify-content: start; flex: none; border-color: #315a52 }
+#ovirt-add:hover:enabled { background: #1a3731 }
+.ov-content {
+  display: flex; flex-direction: column; min-height: 0; min-width: 0;
+  padding: 23px 26px 20px; overflow: auto; scrollbar-width: thin;
+}
+#ovirt-form { display: flex; flex-direction: column; gap: 16px; flex: 1 }
+#ovirt-form label { font-size: 13px; font-weight: 510; color: #e0eaf0; min-width: 0 }
+#ovirt-form small { margin-left: 5px; font-size: 12px; color: var(--hint); font-weight: 400 }
+#ovirt-trust { display: flex; flex: 1; flex-direction: column; min-width: 0 }
+.ov-trust-heading { display: flex; align-items: center; gap: 10px }
+.ov-trust-heading svg { width: 23px; height: 23px; color: #ffbf78; flex: none }
+#ovirt-trust dl {
+  display: grid; grid-template-columns: auto 1fr; gap: 8px 20px; font-size: 13px;
+  margin: 3px 0 15px; border-block: 1px solid var(--line); padding-block: 13px;
+}
+#ovirt-trust dt, .ov-print, #ovirt-saved-cert { color: var(--hint); font-size: 12px }
+#ovirt-trust dd { margin: 0; overflow-wrap: anywhere; user-select: text }
+#ovirt-trust-address { font-weight: 600 }
+#ovirt-trust .ov-print + .ov-print { margin-top: 9px }
+#ovirt-window .ov-print code, #ovirt-saved-cert code {
+  display: block; font: 12px/1.5 "SF Mono", Menlo, monospace; margin-top: 4px;
+  color: #bbf6e5; user-select: all; overflow-wrap: anywhere; max-width: 48.25ch;
+}
+#ovirt-window #ovirt-previous code { color: #ffc686 }
+#ovirt-trust .ov-actions { flex: none }
+#ovirt-window .ov-side[inert] { opacity: .58 }
+#ovirt-window input:not([type=checkbox]) {
+  display: block; width: 100%; font-size: 14px; font-weight: 400;
+  margin-top: 6px; background: #0b131a; color: var(--text); border: 1px solid #354450;
+  border-radius: 8px; padding: 8px 11px; height: 38px; user-select: text;
+}
+#ovirt-window input:not([type=checkbox]):focus { outline: none; border-color: var(--selected); box-shadow: 0 0 0 2px var(--soft) }
+#ovirt-window input::placeholder { color: #82929f }
+.ov-credentials {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, .85fr) minmax(0, 1.25fr);
+  gap: 8px; align-items: end;
+}
+.ov-credentials label:last-child { margin-left: 6px }
+.ov-at { color: var(--hint); font-size: 15px; line-height: 38px }
+#ovirt-login-hint { display: grid; gap: 3px; margin-top: -9px; color: var(--hint); font-size: 12px; line-height: 1.45 }
+#ovirt-login-line { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+#ovirt-login-preview { color: var(--mint); user-select: text }
+#ovirt-window #ovirt-form:has(#ovirt-saved-cert:not([hidden])),
+#ovirt-window #ovirt-form:has(~ #ovirt-message:not([hidden])) { gap: 11px }
+#ovirt-window #ovirt-form:has(#ovirt-saved-cert:not([hidden])) .ov-remember { margin-top: 0 }
+@media (max-width: 800px) {
+  .ov-credentials { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) }
+  .ov-credentials label:last-child { grid-column: 1 / -1; margin-left: 0 }
+}
+.ov-remember { margin-top: 6px; align-self: flex-start }
+#ovirt-window input[type=checkbox] {
+  flex: none; width: 18px; height: 18px; margin: 0; border-radius: 5px; padding: 0;
+  background: #0e171e; border: 1px solid #627683; display: grid; place-items: center;
+}
+#ovirt-window input[type=checkbox]:checked { background: var(--mint); border-color: var(--mint) }
+#ovirt-window input[type=checkbox]::before {
+  width: 5px; height: 10px; background: none; border-radius: 0; border: solid #0a3930;
+  border-width: 0 2px 2px 0; transform: translateY(-1px) rotate(45deg); opacity: 0;
+}
+#ovirt-window input[type=checkbox]:checked::before { opacity: 1 }
+#ovirt-window input:disabled { opacity: .48 }
+#ovirt-window #ovirt-hint, #ovirt-window #ovirt-auto-note { font-size: 12px; color: var(--hint); line-height: 1.5 }
+#ovirt-window #ovirt-hint { margin: -10px 0 0 28px }
+.ov-actions { justify-content: flex-end; padding-top: 15px; border-top: 1px solid var(--line); margin-top: auto }
+#ovirt-window .ov-actions button { height: 36px }
+#ovirt-delete, #ovirt-confirm { color: var(--alert) }
+#ovirt-delete:hover:enabled, #ovirt-confirm { background: #48292b; border-color: #975952 }
+#ovirt-removing { margin: auto 0; overflow-wrap: anywhere }
+#ovirt-removing p { margin-bottom: 22px }
+#ovirt-list { display: flex; flex-direction: column; min-height: 0; flex: 1 }
+.ov-tools > div:first-child { min-width: 0 }
+.ov-tools button { flex: none }
+.ov-search { position: relative; margin: 18px 0 9px }
+.ov-search svg { position: absolute; width: 16px; height: 16px; left: 12px; color: var(--hint) }
+#ovirt-window .ov-search #ovirt-search { margin: 0; padding-left: 36px; height: 35px; font-size: 13px }
+.ov-table-head, #ovirt-vms [data-vm] {
+  display: grid; grid-template-columns: minmax(0, 1fr) 107px 112px 111px;
+  align-items: center; gap: 8px; padding-inline: 3px 6px;
+}
+.ov-table-head { font-size: 12px; line-height: 1.3; color: var(--hint); padding-block: 4px 10px; border-bottom: 1px solid var(--line) }
+.ov-table-head span:nth-child(3) { text-align: center }
+#ovirt-vms { min-height: 0; flex: 1; overflow-y: auto; scrollbar-width: thin }
+#ovirt-vms [data-vm] { border-bottom: 1px solid #27333c; min-height: 55px }
+#ovirt-vms [data-vm] > div { display: flex; align-items: center; gap: 10px; font-weight: 520; min-width: 0 }
+#ovirt-vms svg { color: var(--hint); width: 18px; height: 18px; flex: none }
+#ovirt-vms [data-status=up] svg { color: #88d9fa }
+#ovirt-vms [data-vm] > span { font-size: 12px; color: #c6d2dc }
+#ovirt-vms [data-vm] > span::before {
+  display: inline-block; content: ''; width: 7px; height: 7px; border-radius: 50%; margin-right: 7px; background: #708391;
+}
+#ovirt-vms [data-status=up] > span::before { background: var(--mint) }
+#ovirt-vms label { display: grid; place-items: center; height: 38px; width: 42px; justify-self: center }
+#ovirt-vms button { background: var(--soft); border-color: #2c6555; color: var(--mint); font-weight: 550; height: 31px }
+#ovirt-vms button:hover:enabled { background: #1d433b; border-color: var(--selected) }
+#ovirt-window #ovirt-auto-note { margin: 0; padding-top: 14px; border-top: 1px solid var(--line) }
+#ovirt-message { font-size: 13px; color: var(--mint); margin-top: 12px; overflow-wrap: anywhere }
+#ovirt-message.error { color: var(--alert) }
+#ovirt-window[aria-busy=true] #ovirt-refresh svg { animation: spin 1.2s linear infinite }
+@media (max-height: 670px) {
+  .ov-content { padding-block: 17px }
+  #ovirt-form { gap: 13px }
+  #ovirt-form .ov-remember { margin-top: 0 }
+}
