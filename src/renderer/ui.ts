@@ -19,6 +19,8 @@ import {
   Monitor,
   MonitorCog,
   MoveHorizontal,
+  PanelRightClose,
+  PanelRightOpen,
   Plus,
   RefreshCw,
   Scan,
@@ -35,6 +37,7 @@ import {
 import { bridge, Viewer, type Session, type Stats, type Zoom, type Filter } from './viewer'
 import { listbox } from './listbox'
 import { createBufferPanel, bufferIcons } from './buffer'
+import { createCodexPanel, codexIcons } from './codex'
 
 const el = (id: string) => document.getElementById(id)!
 const button = (id: string) => el(id) as HTMLButtonElement
@@ -48,6 +51,7 @@ const panelTitles = {
   display: 'Изображение',
   clipboard: 'Буфер обмена',
   mcp: 'Buffer512',
+  codex: 'Codex',
   stats: 'Статистика',
   settings: 'Настройки',
 }
@@ -66,6 +70,9 @@ type Tab = {
 const tabs: Tab[] = []
 let active: Tab | undefined
 let panel: Panel | undefined
+let codexMain = false
+let previousPanel: Exclude<Panel, 'codex'> = 'mcp'
+let previousDefaults = false
 let editDefaults = false
 let immersive = false
 let restorePanel: Panel | undefined
@@ -104,6 +111,7 @@ let pendingClipboardPanel = autoPanel
 createIcons({
   icons: {
     ...bufferIcons,
+    ...codexIcons,
     Activity,
     Camera,
     Check,
@@ -120,6 +128,7 @@ createIcons({
     Monitor,
     MonitorCog,
     MoveHorizontal,
+    PanelRightOpen,
     Plus,
     RefreshCw,
     Scan,
@@ -158,6 +167,15 @@ el('notice').querySelector('button')!.onclick = () => {
 }
 
 let directTarget: string | undefined
+const codex = createCodexPanel({
+  openMcp: () => {
+    if (panel !== 'mcp') togglePanel('mcp')
+    if (!button('mcp-connect').disabled) button('mcp-connect').focus()
+    else if (!active && codexMain) button('codex-back-to-vm').focus()
+  },
+  notify,
+  closeMenus,
+})
 const buffer = createBufferPanel({
   open: () => showPanel('mcp'),
   notify,
@@ -170,24 +188,69 @@ const buffer = createBufferPanel({
 
 function showPanel(next?: Panel, newConnections = false) {
   closeMenus()
+  if (next && next !== 'codex') {
+    previousPanel = next
+    previousDefaults = newConnections
+  }
   panel = next
   editDefaults = newConnections
   aside.hidden = !panel
   buffer.show(panel === 'mcp')
   for (const name of Object.keys(panelTitles) as Panel[]) {
-    el(name + '-panel').hidden = panel !== name
-    pressed(name, name === panel)
+    const open = name === panel || (name === 'codex' && codexMain)
+    el(name + '-panel').hidden = !open
+    pressed(name, open)
   }
-  if (panel) {
-    aside.querySelector('h2')!.textContent = panelTitles[panel]
-    el(panel + '-panel').scrollTop = 0
-  }
+  if (panel) aside.querySelector('h2')!.textContent = panelTitles[panel]
+  el('codex-tools').hidden = !codexMain && panel !== 'codex'
+  codex.show(codexMain || panel === 'codex')
   render()
 }
+// Keep one live conversation, including the draft, history filter and pending approvals.
+function moveCodex(main: boolean) {
+  codexMain = main
+  document.body.classList.toggle('codex-main', main)
+  el('codex-main').hidden = !main
+  el('surfaces').hidden = main
+  el('workspace').setAttribute('aria-label', main ? 'Чат Codex' : 'Экран виртуальной машины')
+  pressed('codex-dock', main)
+  title('codex-dock', main ? 'Вернуть Codex в правую панель' : 'Перенести Codex в основное окно')
+  button('codex-dock').replaceChildren(icon(main ? PanelRightClose : PanelRightOpen))
+  button('codex').title = main ? 'Скрыть Codex и вернуться к экрану (⇧⌘J)' : 'Чат Codex (⇧⌘J)'
+  if (main) {
+    el('codex-main').querySelector('.panel-heading')!.append(el('codex-tools'))
+    el('codex-main').append(el('codex-panel'))
+  } else {
+    aside.querySelector('.space')!.before(el('codex-tools'))
+    el('display-panel').before(el('codex-panel'))
+  }
+}
+button('codex-dock').onclick = () => {
+  if (codexMain) {
+    moveCodex(false)
+    showPanel('codex')
+    active?.viewer.setVisible(true)
+  } else {
+    active?.viewer.setVisible(false)
+    moveCodex(true)
+    showPanel(previousPanel === 'stats' && !active ? 'mcp' : previousPanel, previousDefaults)
+  }
+  codex.focus()
+}
+function returnToViewer() {
+  moveCodex(false)
+  showPanel(panel, editDefaults)
+  active?.viewer.setVisible(true)
+  if (active) active.viewer.focus()
+  else button('choose').focus()
+}
+button('codex-back-to-vm').onclick = returnToViewer
 function togglePanel(next: Panel) {
-  if (next === 'clipboard' || next === 'mcp') pendingClipboardPanel = false
+  if (next === 'codex' && codexMain) return returnToViewer()
+  if (next === 'clipboard' || next === 'mcp' || next === 'codex') pendingClipboardPanel = false
   showPanel(next === panel ? undefined : next)
-  if (panel === 'mcp') document.querySelector<HTMLElement>('#mcp-tabs [aria-selected=true]')?.focus()
+  if (panel === 'codex' || (codexMain && !panel)) codex.focus()
+  else if (panel === 'mcp') document.querySelector<HTMLElement>('#mcp-tabs [aria-selected=true]')?.focus()
   else active?.viewer.focus()
 }
 for (const name of Object.keys(panelTitles) as Panel[]) {
@@ -197,7 +260,8 @@ el('brief').onclick = () => togglePanel('stats')
 el('mcp-brief').onclick = () => togglePanel('mcp')
 el('hide').onclick = () => {
   showPanel()
-  active?.viewer.focus()
+  if (codexMain) codex.focus()
+  else active?.viewer.focus()
 }
 el('open-defaults').onclick = () => showPanel('display', true)
 field('initial-panel').checked = autoPanel
@@ -207,6 +271,7 @@ field('initial-panel').onchange = () => {
 }
 
 function closeMenus() {
+  codex.closeMenu()
   presetList.close()
   filterList.close()
   for (const id of ['keys', 'zoom']) {
@@ -228,7 +293,7 @@ document.addEventListener('pointerdown', (e) => {
   if (!(e.target as Element).closest('.dropdown')) closeMenus()
 })
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && document.querySelector('.menu:not([hidden])')) {
+  if (!e.defaultPrevented && e.key === 'Escape' && document.querySelector('.menu:not([hidden])')) {
     e.preventDefault()
     closeMenus()
     active?.viewer.focus()
@@ -248,28 +313,35 @@ window.addEventListener('keydown', (e) => {
 })
 window.addEventListener('blur', closeMenus)
 
-function activate(tab?: Tab) {
+function activate(tab?: Tab, keepChat = false) {
   if (active && active !== tab) {
     active.viewer.activate(false)
     active.surface.hidden = true
     active.tab.classList.remove('active')
   }
   active = tab
+  if (codexMain && !keepChat) {
+    moveCodex(false)
+    showPanel(panel, editDefaults)
+  }
   closeMenus()
   resetPreset()
-  editDefaults = false
+  if (!codexMain) editDefaults = false
   el('notice').hidden = true
   if (tab) {
     tab.surface.hidden = false
     tab.tab.classList.add('active')
     tab.tab.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-    tab.viewer.activate(true)
-    tab.viewer.focus()
+    tab.viewer.activate(true, !codexMain)
+    if (!codexMain && !document.activeElement?.closest('#codex-panel')) tab.viewer.focus()
     render()
+  } else if (codexMain) {
+    if (panel === 'stats') showPanel('mcp')
+    else render()
   } else {
     if (immersive) bridge.fullscreen()
     pendingClipboardPanel = autoPanel
-    showPanel()
+    showPanel(panel === 'codex' ? 'codex' : undefined)
   }
 }
 function close(tab?: Tab) {
@@ -284,7 +356,7 @@ function close(tab?: Tab) {
   tab.viewer.destroy()
   tab.surface.remove()
   tab.tab.remove()
-  if (!active) activate(tabs[i] || tabs[i - 1])
+  if (!active) activate(tabs[i] || tabs[i - 1], true)
 }
 function cycle(direction: number) {
   if (active && tabs.length > 1)
@@ -359,7 +431,7 @@ el('sound').onclick = () => {
   active.viewer.focus()
 }
 async function capture() {
-  if (!active?.stats?.width || active.stats.state !== 'connected') return
+  if (codexMain || !active?.stats?.width || active.stats.state !== 'connected') return
   try {
     if (await active.viewer.screenshot()) notify('Снимок экрана сохранён.', 2500)
   } catch {
@@ -482,7 +554,7 @@ el('custom-size').onsubmit = (e) => {
 }
 function renderDisplay() {
   const s = active?.stats
-  const hasFrame = s?.state === 'connected' && !!s.width
+  const hasFrame = !codexMain && s?.state === 'connected' && !!s.width
   const percent = Math.round(s?.zoom || 100)
   text('zoom-value', percent + '%')
   for (const id of ['capture', 'fit', 'area-select', 'zoom']) button(id).disabled = !hasFrame
@@ -596,8 +668,13 @@ function render() {
   const s = active?.stats
   const state = s?.state ?? (active ? 'connecting' : '')
   const connected = state === 'connected'
-  el('welcome').hidden = !!active
-  el('connection').hidden = !active || (connected && !!s?.width)
+  el('welcome').hidden = codexMain || !!active
+  el('connection').hidden = codexMain || !active || (connected && !!s?.width)
+  if (codexMain) {
+    const back = button('codex-back-to-vm')
+    text('codex-back-label', active ? 'К экрану ВМ' : 'К подключению')
+    back.title = active ? 'Вернуться к ' + active.session.title : 'Вернуться к выбору файла .vv'
+  }
   if (active && !el('connection').hidden) {
     const connecting = state === 'connecting' || connected
     const failed = state === 'error'
@@ -621,14 +698,14 @@ function render() {
     button('retry').hidden = button('other').hidden = connecting
     button('cancel').hidden = !connecting
   }
-  if (connected && pendingClipboardPanel && !immersive) {
+  if (connected && pendingClipboardPanel && !immersive && !codexMain) {
     pendingClipboardPanel = false
     if (!panel) {
       showPanel('clipboard')
       return
     }
   }
-  button('keys').disabled = !connected
+  button('keys').disabled = codexMain || !connected
   button('stats').disabled = !active
   button('sound').disabled = !connected || !s?.audio
   const muted = !!s?.muted
@@ -702,7 +779,7 @@ bridge.onFullscreen((on) => {
   if (on) {
     restorePanel = panel
     restoreDefaults = editDefaults
-    showPanel()
+    if (!codexMain && panel !== 'codex') showPanel()
     title('fullscreen', 'Выйти из полноэкранного режима (⌃⌘F)')
     button('fullscreen').replaceChildren(icon(Minimize), 'Выйти')
     notify('Выход из полноэкранного режима — Esc или ⌃⌘F. Панель управления у верхнего края.', 4200)
@@ -710,9 +787,10 @@ bridge.onFullscreen((on) => {
     el('notice').hidden = true
     title('fullscreen', 'На весь экран (⌃⌘F)')
     button('fullscreen').replaceChildren(icon(Maximize))
-    showPanel(active || restorePanel !== 'stats' ? restorePanel : undefined, restoreDefaults)
+    if (!codexMain && panel !== 'codex' && restorePanel !== 'codex')
+      showPanel(active || restorePanel !== 'stats' ? restorePanel : undefined, restoreDefaults)
   }
-  active?.viewer.focus()
+  if (!codexMain && panel !== 'codex') active?.viewer.focus()
 })
 button('fullscreen').onclick = () => bridge.fullscreen()
 window.addEventListener('dragover', (e) => {
@@ -740,6 +818,9 @@ bridge.onAction((action) => {
     return
   }
   switch (action) {
+    case 'codex':
+      togglePanel('codex')
+      break
     case 'mcp':
       togglePanel('mcp')
       break
@@ -750,7 +831,8 @@ bridge.onAction((action) => {
       togglePanel('settings')
       break
     case 'close':
-      close(active)
+      if (codexMain) returnToViewer()
+      else close(active)
       break
     case 'next':
       cycle(1)
@@ -762,13 +844,13 @@ bridge.onAction((action) => {
       void capture()
       break
     case 'zoom-in':
-      active?.viewer.zoomBy(1.25)
+      if (!codexMain) active?.viewer.zoomBy(1.25)
       break
     case 'zoom-out':
-      active?.viewer.zoomBy(0.8)
+      if (!codexMain) active?.viewer.zoomBy(0.8)
       break
     case 'zoom-fit':
-      active?.viewer.resetView()
+      if (!codexMain) active?.viewer.resetView()
       break
   }
 })

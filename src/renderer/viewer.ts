@@ -97,6 +97,7 @@ export class Viewer {
   private observer: ResizeObserver
   private cleanup = new AbortController()
   private active = false
+  private visible = false
   private frameCount = 0
   private tick = 0
   private timeout = 0
@@ -177,7 +178,7 @@ export class Viewer {
     this.port?.close()
     this.port = port
     port.onmessage = (e) => this.receive(e.data)
-    this.send(['visible', this.active])
+    this.send(['visible', this.visible])
     this.send(['mute', this.stats.muted || !this.active])
   }
   transfer(received: number, sent: number) {
@@ -257,7 +258,9 @@ export class Viewer {
           this.center = { ...middle }
           this.publish()
           this.layout()
-          if (this.active) this.focus()
+          // A guest resize (including auto-fit while opening a panel) must
+          // never redirect typing from the local composer into the VM.
+          if (this.visible && !document.activeElement?.closest('aside, dialog')) this.focus()
           if (location.search === '?smoke') {
             this.display.draw(this.view, this.filter)
             bridge.smoke('frame:' + s.width + 'x' + s.height)
@@ -270,10 +273,10 @@ export class Viewer {
     this.publish()
   }
   private draw() {
-    if (!this.active || this.request || !this.stats.width) return
+    if (!this.visible || this.request || !this.stats.width) return
     this.request = requestAnimationFrame(() => {
       this.request = 0
-      if (this.active && this.stats.width) {
+      if (this.visible && this.stats.width) {
         this.display.draw(this.view, this.filter)
         this.frameCount++
       }
@@ -281,7 +284,7 @@ export class Viewer {
   }
   private layout() {
     const { width, height } = this.stats
-    if (!width || !this.cw || !this.ch) return
+    if (!this.visible || !width || !this.cw || !this.ch) return
     this.view = layout(this.cw, this.ch, width, height, devicePixelRatio, this.mode, this.center)
     this.center = normalized(this.view, { x: this.cw / 2, y: this.ch / 2 })
     if (this.stats.zoom !== this.view.zoom) {
@@ -310,9 +313,9 @@ export class Viewer {
   }
   private resizeGuest() {
     clearTimeout(this.resizeTimeout)
-    if (!this.auto || !this.stats.agent || !this.active) return
+    if (!this.auto || !this.stats.agent || !this.visible) return
     this.resizeTimeout = window.setTimeout(() => {
-      if (!this.cw || !this.ch) return
+      if (!this.visible || !this.cw || !this.ch) return
       const { w, h } = guestSize(this.cw, this.ch, this.retina ? devicePixelRatio : 1)
       if (w !== this.stats.width || h !== this.stats.height) this.setResolution(w, h)
     }, 400)
@@ -340,16 +343,21 @@ export class Viewer {
     this.send(['mute', on || !this.active])
     this.publish()
   }
-  activate(on: boolean) {
+  activate(on: boolean, visible = on) {
     this.active = on
-    if (!on) this.release()
-    this.send(['visible', on])
     this.send(['mute', !on || this.stats.muted])
     bridge.active(this.session.id, on)
-    if (on) {
+    this.setVisible(visible)
+  }
+  // Codex can cover the desktop without deselecting its session in the
+  // main process. Audio, MCP and clipboard routing still use the active tab.
+  setVisible(on: boolean) {
+    this.visible = on && this.active
+    this.send(['visible', this.visible])
+    if (this.visible) {
       this.layout()
       this.publish()
-    }
+    } else this.release()
     this.resizeGuest()
   }
   reconnect() {
@@ -389,7 +397,7 @@ export class Viewer {
     bridge.close(this.session.id)
   }
   focus() {
-    this.canvas.focus({ preventScroll: true })
+    if (this.visible) this.canvas.focus({ preventScroll: true })
   }
   resetView() {
     this.setZoom('fit')
@@ -446,6 +454,7 @@ export class Viewer {
     return blob ? bridge.screenshot(await blob.arrayBuffer()) : false
   }
   shortcut(name: keyof typeof shortcuts) {
+    if (!this.visible) return
     const list = shortcuts[name]
     if (!list) return
     this.releaseKeys()
@@ -484,7 +493,7 @@ export class Viewer {
     }
     c.oncontextmenu = (e) => e.preventDefault()
     c.onpointerdown = (e) => {
-      if (!this.stats.width || e.button > 2) return
+      if (!this.visible || !this.stats.width || e.button > 2) return
       const p = point(e)
       if (!inside(p) && !this.locked) return
       this.focus()
@@ -502,6 +511,7 @@ export class Viewer {
       this.press(e.button + 1, true)
     }
     c.onpointermove = (e) => {
+      if (!this.visible) return
       const p = point(e)
       if (this.drag) {
         const { where, view, crop } = this.drag
@@ -536,6 +546,7 @@ export class Viewer {
       if (e.altKey) this.resetView()
     }
     c.onwheel = (e) => {
+      if (!this.visible) return
       e.preventDefault()
       if (e.metaKey || (e.ctrlKey && !this.pressed.has(29) && !this.pressed.has(0x11d))) {
         this.zoomBy(Math.exp(clamp(-e.deltaY * 0.008, -0.36, 0.36)), point(e))
@@ -551,6 +562,7 @@ export class Viewer {
       }
     }
     c.onkeydown = (e) => {
+      if (!this.visible) return
       if (e.code === 'Escape') {
         if (this.selecting || this.drag || this.locked) {
           e.preventDefault()
@@ -590,6 +602,7 @@ export class Viewer {
     document.addEventListener(
       'pointerlockchange',
       () => {
+        if (this.locked && !this.visible) document.exitPointerLock()
         if (!this.locked) this.release()
       },
       { signal },

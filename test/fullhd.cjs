@@ -74,7 +74,10 @@ app.once('browser-window-created', (_, win) => {
       for (const value of ['sharp', 'smooth', 'pixel']) {
         await click('#filter')
         await click('#filter-menu [data-value="' + value + '"]')
-        assert.equal(await js("document.querySelector('#filter-menu [aria-selected=true]').dataset.value"), value)
+        assert.equal(
+          await js("document.querySelector('#filter-menu [aria-selected=true]').dataset.value"),
+          value,
+        )
         assert.equal(await js("document.querySelector('#filter-menu').hidden"), true)
         await wait(300)
         const area = await wc.capturePage({ x: 125, y: 170, width: 500, height: 160 })
@@ -106,18 +109,54 @@ app.once('browser-window-created', (_, win) => {
       win.focus()
       wc.focus()
       await js("document.querySelector('canvas').focus()")
+      // Wait until closing the display sidebar has resized the canvas. Start
+      // from a known key even when rerunning against the same test guest.
+      await press('Q')
+      await wait(1200)
+      // Only compare the static BIOS key readout. QEMU can lag by several
+      // display frames while the menu and clipboard services are starting.
       const keyRegion = async () =>
-        (await wc.capturePage({ x: 35, y: 410, width: 800, height: 110 })).toBitmap()
+        (await wc.capturePage({ x: 320, y: 450, width: 375, height: 55 })).toBitmap()
       async function sendKey(keyCode) {
+        const before = await keyRegion()
         wc.sendInputEvent({ type: 'keyDown', keyCode })
         wc.sendInputEvent({ type: 'keyUp', keyCode })
-        await wait(500)
-        return keyRegion()
+        for (let count = 0; count < 60; count++) {
+          await wait(100)
+          const current = await keyRegion()
+          if (!current.equals(before)) {
+            await wait(250)
+            const settled = await keyRegion()
+            if (current.equals(settled)) return settled
+          }
+        }
+        throw Error('Guest did not display key ' + keyCode)
       }
       const first = await sendKey('V')
       const second = await sendKey('A')
       assert.ok(!first.equals(second), 'The guest changed the displayed key')
       await capture('key')
+      await click('#mcp')
+      await click('#mcp-index')
+      await click('#codex')
+      await until("document.getElementById('codex-dock').getBoundingClientRect().width>0")
+      await click('#codex-dock')
+      await until("document.body.classList.contains('codex-main')")
+      assert.ok(await js("!!document.querySelector('#codex-main #codex-panel')"))
+      assert.ok(await js("document.querySelector('aside #mcp-index-page').getBoundingClientRect().width>0"))
+      await click('#mcp-log')
+      await capture('codex-main')
+      await press('X')
+      await click('#codex-dock')
+      await until("!!document.querySelector('aside #codex-panel')")
+      await click('#codex-dock')
+      await until("document.querySelector('aside #mcp-log-page').getBoundingClientRect().width>0")
+      await click('#codex')
+      await click('#hide')
+      await wait(1200)
+      assert.ok(second.equals(await keyRegion()), 'Typing in the main chat must not change the guest')
+      await js("document.querySelector('canvas').focus()")
+      assert.ok(!second.equals(await sendKey('B')), 'Guest input resumes after restoring the desktop')
       await click('#fullscreen')
       await until("document.body.classList.contains('fullscreen')")
       await wait(500)

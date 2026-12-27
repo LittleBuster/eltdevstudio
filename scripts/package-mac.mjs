@@ -14,6 +14,7 @@ import {
 import { join, resolve } from 'node:path'
 import { createRequire } from 'node:module'
 import { bundleSpice } from './bundle-spice.mjs'
+import { bundleCodex, verifyBundledCodex } from './prepare-codex.mjs'
 
 const run = (tool, ...args) => execFileSync(tool, args, { encoding: 'utf8' }).trim()
 
@@ -72,6 +73,8 @@ try {
   }
   copyFileSync('node_modules/lucide/LICENSE', join(notices, 'lucide.txt'))
   copyFileSync('node_modules/@noble/hashes/LICENSE', join(notices, 'noble-hashes.txt'))
+  copyFileSync('node_modules/marked/LICENSE', join(notices, 'marked.txt'))
+  const codex = await bundleCodex(resources, notices)
   const minimum = bundleSpice(join(payload, 'build'), notices)
   const frameworks = join(app, 'Contents/Frameworks')
   for (const file of readdirSync(frameworks)) {
@@ -82,6 +85,18 @@ try {
     renameSync(join(frameworks, file), join(frameworks, helper))
     brand(join(frameworks, helper), file.slice(0, -4), helper.slice(0, -4), helperId)
   }
+  const installer = join(payload, 'build', 'install-update')
+  run(
+    'clang',
+    '-arch',
+    'arm64',
+    '-Os',
+    '-mmacosx-version-min=13.0',
+    'scripts/install-update.c',
+    '-o',
+    installer,
+  )
+  run('codesign', '--force', '--sign', '-', installer)
   brand(app, 'Electron', name, id, {
     LSMinimumSystemVersion: minimum,
     NSPasteboardUsageDescription: 'Обмен текстом с виртуальной машиной при включённой синхронизации.',
@@ -95,6 +110,8 @@ try {
     ],
   })
   run('codesign', '--verify', '--deep', '--strict', app)
+  // The host's ad hoc signing must leave OpenAI's original signature intact.
+  await verifyBundledCodex(codex)
   symlinkSync('/Applications', join(volume, 'Applications'))
   const dmg = join(staging, dmgName)
   run('hdiutil', 'create', '-volname', name, '-fs', 'HFS+', '-format', 'UDZO', '-srcfolder', volume, dmg)

@@ -332,6 +332,9 @@ export function createHost(options: Options) {
     get target() {
       return target
     },
+    get busy() {
+      return !!(inFlight || transferLog || probing || owner())
+    },
     receive(id: string, text: string) {
       if (target?.id !== id) return
       board.accept(text)

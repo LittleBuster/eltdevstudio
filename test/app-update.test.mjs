@@ -1,0 +1,209 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, mkdirSync, rmSync, statSync, readFileSync, writeFileSync, realpathSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createAppUpdater, parseAppRelease } from '../src/app-update.ts'
+
+const body = Buffer.from('QA DMG')
+function metadata() {
+  const name = 'SpiceBridge512-0.10.0-arm64.dmg'
+  return {
+    tag_name: 'v0.10.0',
+    draft: false,
+    prerelease: false,
+    body: 'Обновление',
+    assets: [
+      {
+        name,
+        state: 'uploaded',
+        size: body.length,
+        digest: 'sha256:' + createHash('sha256').update(body).digest('hex'),
+        browser_download_url:
+          'https://github.com/LittleBuster/spicebridge512/releases/download/v0.10.0/' + name,
+      },
+    ],
+  }
+}
+function folder(t) {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'spicebridge-install-')))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  return dir
+}
+function fixture(t, respond, override = {}) {
+  const dir = folder(t)
+  const calls = [],
+    events = [],
+    actions = []
+  const updater = createAppUpdater(
+    {
+      appPath: join(dir, 'SpiceBridge512.app'),
+      version: '0.9.9',
+      canInstall: () => true,
+      notify: (s) => events.push(s),
+      quit: () => actions.push('quit'),
+      ...override,
+    },
+    async () => {
+      actions.push('prepare')
+      const path = join(dir, 'release.dmg')
+      return {
+        path,
+        async verify(version) {
+          assert.deepEqual(readFileSync(path), body)
+          assert.equal(version, '0.10.0')
+          actions.push('verify')
+        },
+        async start() {
+          actions.push('start')
+        },
+        async dispose() {
+          actions.push('dispose')
+        },
+      }
+    },
+  )
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    assert.equal(new Headers(init.headers).has('authorization'), false)
+    assert.equal(new URL(url).protocol, 'https:')
+    assert.notEqual(init.redirect, 'follow')
+    calls.push(String(url))
+    return await respond(calls.length, init.signal)
+  })
+  t.after(() => updater.close())
+  return { ...updater, calls, events, actions }
+}
+
+test('release metadata requires one exact, stable arm64 artifact with a GitHub digest', () => {
+  const data = metadata()
+  assert.equal(parseAppRelease(data, '0.9.9').version, '0.10.0')
+  for (const version of ['0.10.0', '0.10.1', '1.0.0']) assert.equal(parseAppRelease(data, version), null)
+  for (const diff of [
+    { prerelease: true },
+    { draft: true },
+    { tag_name: 'v0.10.0-rc' },
+    { tag_name: 'v0.010.0' },
+    { assets: [] },
+    { assets: [...data.assets, ...data.assets] },
+  ])
+    assert.throws(() => parseAppRelease({ ...data, ...diff }, '0.9.9'))
+  for (const diff of [
+    { state: 'open' },
+    { size: -1 },
+    { size: 2 ** 40 },
+    { digest: null },
+    { name: 'test.dmg' },
+    { browser_download_url: 'https://github.com/other/file' },
+  ])
+    assert.throws(() => parseAppRelease({ ...data, assets: [{ ...data.assets[0], ...diff }] }, '0.9.9'))
+})
+
+test('no published releases is a normal result and dismiss invalidates the previous offer', async (t) => {
+  const u = fixture(t, (n) => (n === 1 ? new Response(null, { status: 404 }) : Response.json(metadata())))
+  assert.equal((await u.request('check')).phase, 'current')
+  assert.equal((await u.request('check')).phase, 'available')
+  assert.equal((await u.request('dismiss')).phase, 'idle')
+  await u.request('install')
+  assert.deepEqual(u.actions, [])
+  assert.equal(u.calls.length, 2)
+})
+
+test('only explicit install downloads, verifies, hands off and quits once', async (t) => {
+  const u = fixture(t, (n) =>
+    n === 1
+      ? Response.json(metadata())
+      : n === 2
+        ? Response.redirect('https://release-assets.githubusercontent.com/asset?example=1', 302)
+        : new Response(body),
+  )
+  assert.equal((await u.request('check')).notes, 'Обновление')
+  assert.equal(u.calls.length, 1)
+  assert.deepEqual(u.actions, [])
+  await Promise.all([u.request('install'), u.request('install'), u.request('check')])
+  assert.deepEqual(u.actions, ['prepare', 'verify', 'start', 'quit'])
+  assert.equal(u.calls.length, 3)
+  assert.equal((await u.request('state')).progress, 100)
+  assert.deepEqual(
+    [...new Set(u.events.map((e) => e.phase))],
+    ['checking', 'available', 'downloading', 'verifying', 'installing'],
+  )
+})
+
+test('an active operation prevents both initial installation and final restart', async (t) => {
+  let busy = true
+  const u = fixture(
+    t,
+    (n) => {
+      if (n === 1) return Response.json(metadata())
+      busy = true
+      return new Response(body)
+    },
+    { canInstall: () => !busy },
+  )
+  await u.request('check')
+  assert.match((await u.request('install')).message, /Codex/)
+  assert.equal(u.calls.length, 1)
+  busy = false
+  assert.equal((await u.request('install')).phase, 'available')
+  assert.deepEqual(u.actions, ['prepare', 'verify', 'dispose'])
+})
+
+test('rejects hostile redirects, truncated, extra or tampered bytes before mounting', async (t) => {
+  for (const response of [
+    Response.redirect('https://example.com/file', 302),
+    Response.redirect('http://release-assets.githubusercontent.com/file', 302),
+    new Response('123'),
+    new Response('1234567'),
+    new Response('123456'),
+  ])
+    await t.test(response.headers.get('location') || 'bad image', async (t) => {
+      const u = fixture(t, (n) => (n === 1 ? Response.json(metadata()) : response))
+      await u.request('check')
+      assert.equal((await u.request('install')).phase, 'error')
+      assert.equal(u.calls.length, 2)
+      assert.deepEqual(u.actions, ['prepare', 'dispose'])
+    })
+})
+
+test(
+  'installer atomically replaces a mock .app and rolls it back on launch failure',
+  { skip: process.platform !== 'darwin' },
+  (t) => {
+    const root = folder(t)
+    const helper = join(root, 'installer')
+    execFileSync('/usr/bin/clang', ['-Os', '-Wall', '-Werror', 'scripts/install-update.c', '-o', helper])
+    function app(label, exit) {
+      const bundle = join(root, label, 'SpiceBridge512.app'),
+        bin = join(bundle, 'Contents', 'MacOS')
+      mkdirSync(bin, { recursive: true })
+      writeFileSync(join(bin, 'SpiceBridge512'), '#!/bin/sh\nexit ' + exit + '\n', { mode: 0o700 })
+      return bundle
+    }
+    function identity(path) {
+      const st = statSync(path, { bigint: true })
+      return st.dev + ':' + st.ino
+    }
+    const old = app('old', 0),
+      next = app('new', 0),
+      broken = app('bad', 1)
+    const previous = identity(old),
+      updated = identity(next)
+    // Reap a harmless child. The installer only waits for this PID to be gone.
+    const pid = execFileSync('/bin/sh', ['-c', 'echo $$'], { encoding: 'utf8' }).trim()
+    execFileSync(helper, [old, next, previous, updated, pid], { timeout: 5000 })
+    assert.equal(identity(old), updated)
+    assert.equal(identity(next), previous)
+    assert.throws(
+      () => execFileSync(helper, [old, broken, updated, identity(broken), pid], { timeout: 5000 }),
+      { status: 70 },
+    )
+    assert.equal(identity(old), updated)
+    assert.throws(
+      () => execFileSync(helper, [old, broken, previous, identity(broken), pid], { timeout: 5000 }),
+      { status: 74 },
+    )
+    assert.equal(identity(old), updated)
+  },
+)

@@ -1,6 +1,14 @@
 import { contextBridge, ipcRenderer as ipc, webUtils } from 'electron'
 import type { Client } from './shared'
 const api: Client = {
+  codex: (request) => ipc.invoke('codex', request),
+  onCodex: (cb) => {
+    ipc.on('codex-event', (_, event) => cb(event))
+  },
+  appUpdate: (action) => ipc.invoke('app-update', action),
+  onAppUpdate: (cb) => {
+    ipc.on('app-update-state', (_, state) => cb(state))
+  },
   buffer: (request) => ipc.invoke('buffer', request),
   onBuffer: (cb) => {
     ipc.on('buffer-state', (_, state) => cb(state))

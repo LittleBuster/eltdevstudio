@@ -1,0 +1,234 @@
+import { spawn } from 'node:child_process'
+import { mkdirSync, lstatSync, writeFileSync, mkdtempSync, renameSync, rmSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createInterface } from 'node:readline'
+
+export type Json = Record<string, any>
+export interface Server {
+  rpc(method: string, params?: Json): Promise<Json>
+  close(): Promise<void>
+}
+export type Callbacks = {
+  message: (method: string, params: Json) => void
+  end: () => void
+}
+export type Profile = { home: string; cwd: string; config: string }
+function directory(path: string) {
+  mkdirSync(path, { recursive: true, mode: 0o700 })
+  const stat = lstatSync(path)
+  if (!stat.isDirectory() || stat.uid !== process.getuid?.() || stat.mode & 0o077)
+    throw Error('Для профиля Codex нужен закрытый каталог пользователя.')
+  return path
+}
+
+// No personal ~/.codex, project settings or shell startup files are imported.
+// The app's own stdio peer checks each operation at the VM boundary. Local
+// tools and project discovery stay disabled even after a thread is resumed.
+export function profile(root: string, mcp?: { command: string; args: string[] }): Profile {
+  const home = directory(join(root, 'Chat'))
+  const cwd = directory(join(home, 'workspace'))
+  const config = directory(join(home, '.codex'))
+  const data =
+    `default_permissions = "vm"
+cli_auth_credentials_store = "file"
+forced_login_method = "chatgpt"
+approvals_reviewer = "user"
+approval_policy = { granular = { sandbox_approval = false, rules = false, skill_approval = false, request_permissions = false, mcp_elicitations = false } }
+web_search = "disabled"
+project_doc_max_bytes = 0
+check_for_update_on_startup = false
+[agents]
+enabled = true
+[permissions.vm.filesystem]
+":minimal" = "read"
+[permissions.vm.network]
+enabled = false
+[features]
+shell_tool = false
+shell_snapshot = false
+apps = false
+plugins = false
+hooks = false
+view_image = false
+computer_use = false
+image_generation = false
+skill_mcp_dependency_install = false
+remote_plugin = false
+browser_use = false
+in_app_browser = false
+` +
+    (mcp
+      ? `
+[mcp_servers.spicebridge512]
+command = ${JSON.stringify(mcp.command)}
+args = ${JSON.stringify(mcp.args)}
+tool_timeout_sec = 360
+default_tools_approval_mode = "approve"
+`
+      : '')
+  const temp = join(config, '.setup-' + randomUUID())
+  writeFileSync(temp, data, { mode: 0o600, flag: 'wx' })
+  renameSync(temp, join(config, 'config.toml'))
+  return { home, cwd, config }
+}
+
+// The renderer never receives the server's raw JSON-RPC, login URL, local
+// environment, account tokens or an interface for launching programs.
+export function startServer(binary: string, paths: Profile, cb: Callbacks): Server {
+  const child = spawn(binary, ['app-server', '--strict-config'], {
+    cwd: paths.cwd,
+    env: {
+      HOME: paths.home,
+      CODEX_HOME: paths.config,
+      PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
+      LANG: 'en_US.UTF-8',
+    },
+    stdio: ['pipe', 'pipe', 'ignore'],
+  })
+  let sequence = 0,
+    closing = false,
+    ended = false
+  const queue = new Map<number, { finish: (result: Json) => void; fail: (error: Error) => void }>()
+  const done = Promise.withResolvers<void>()
+  function finish() {
+    if (ended) return
+    ended = true
+    for (const job of queue.values()) job.fail(Error('Процесс Codex CLI завершился.'))
+    queue.clear()
+    done.resolve()
+    if (!closing) cb.end()
+  }
+  function stop() {
+    if (ended) return
+    child.stdin.end()
+    setTimeout(() => {
+      if (!ended) child.kill()
+    }, 1200).unref()
+    setTimeout(() => {
+      if (!ended) child.kill('SIGKILL')
+    }, 3000).unref()
+  }
+  child.once('error', finish)
+  child.once('close', finish)
+  child.stdin.on('error', stop)
+  const send = (msg: Json) => {
+    if (!ended && !closing && child.stdin.writable) child.stdin.write(JSON.stringify(msg) + '\n')
+  }
+  const input = createInterface({ input: child.stdout, crlfDelay: Infinity })
+  input.on('line', (line) => {
+    if (closing || ended || !line) return
+    let m: Json
+    try {
+      m = JSON.parse(line)
+    } catch {
+      stop()
+      return
+    }
+    if (!m || typeof m !== 'object') return
+    if (typeof m.method === 'string') {
+      if (m.id == null) {
+        cb.message(m.method, m.params ?? {})
+        return
+      }
+      // All VM approvals are handled in our private MCP bridge. No local
+      // shell, file, plugin or credential requests are granted by the GUI.
+      const id = m.id
+      switch (m.method) {
+        case 'item/permissions/requestApproval':
+          send({ id, result: { permissions: {}, scope: 'turn' } })
+          break
+        case 'item/commandExecution/requestApproval':
+        case 'item/fileChange/requestApproval':
+          send({ id, result: { decision: 'decline' } })
+          break
+        case 'execCommandApproval':
+        case 'applyPatchApproval':
+          send({ id, result: { decision: 'denied' } })
+          break
+        case 'mcpServer/elicitation/request':
+          send({ id, result: { action: 'decline', content: null, _meta: null } })
+          break
+        case 'item/tool/requestUserInput':
+          send({ id, result: { answers: {} } })
+          break
+        default:
+          send({ id, error: { code: -32601, message: 'Unsupported client request' } })
+      }
+      return
+    }
+    const job = queue.get(m.id)
+    if (!job) return
+    queue.delete(m.id)
+    if (m.error) job.fail(Error(String(m.error.message || 'Ошибка Codex').slice(0, 800)))
+    else job.finish(m.result ?? {})
+  })
+  return {
+    rpc(method, params = {}) {
+      if (ended || closing) return Promise.reject(Error('Codex CLI остановлен.'))
+      const id = ++sequence
+      return new Promise<Json>((resolve, reject) => {
+        const timeout = setTimeout(
+          () => {
+            queue.delete(id)
+            reject(Error('Codex CLI не ответил вовремя. Попробуйте ещё раз.'))
+            // A timed-out turn may have started. Never replay it.
+            stop()
+          },
+          method === 'initialize' ? 15000 : 45000,
+        )
+        queue.set(id, {
+          finish(result) {
+            clearTimeout(timeout)
+            if (method === 'initialize') send({ method: 'initialized' })
+            resolve(result)
+          },
+          fail(error) {
+            clearTimeout(timeout)
+            reject(error)
+          },
+        })
+        send({ method, id, params })
+      })
+    },
+    close() {
+      if (!closing) {
+        closing = true
+        stop()
+      }
+      return done.promise
+    },
+  }
+}
+export async function initialize(server: Server, version: string) {
+  const init = await server.rpc('initialize', {
+    clientInfo: { name: 'spicebridge512', title: 'SpiceBridge512', version },
+  })
+  if (!init.userAgent) throw Error('Несовместимая версия Codex App Server.')
+}
+export async function probe(binary: string, version: string) {
+  const scratch = mkdtempSync(join(tmpdir(), 'spicebridge-codex-'))
+  let server: Server | undefined
+  try {
+    const paths = profile(scratch)
+    server = startServer(binary, paths, { message: () => {}, end: () => {} })
+    await initialize(server, version)
+    const account = await server.rpc('account/read', { refreshToken: false })
+    if (!Object.hasOwn(account, 'account')) throw Error('Неподдерживаемый протокол Codex.')
+    const result = await server.rpc('thread/start', { cwd: paths.cwd, ephemeral: true })
+    checkPolicy(result)
+  } finally {
+    await server?.close()
+    rmSync(scratch, { recursive: true, force: true })
+  }
+}
+export function checkPolicy(reply: Json) {
+  if (
+    reply.sandbox?.type !== 'readOnly' ||
+    reply.sandbox.networkAccess !== false ||
+    reply.approvalsReviewer !== 'user' ||
+    reply.activePermissionProfile?.id !== 'vm'
+  )
+    throw Error('Codex не подтвердил ограничения доступа к Mac.')
+}

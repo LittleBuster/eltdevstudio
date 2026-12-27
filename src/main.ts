@@ -13,6 +13,11 @@ import {
 } from 'electron'
 import type { UtilityProcess, MenuItemConstructorOptions } from 'electron'
 import { createHost } from './buffer/host.ts'
+import { createChat } from './codex/chat.ts'
+import { preferences } from './codex/preferences.ts'
+import { startServer, profile, probe } from './codex/server.ts'
+import { createRuntime } from './codex/runtime.ts'
+import { createAppUpdater } from './app-update.ts'
 import { listen, proxy } from './buffer/transport.ts'
 import core from './buffer/core/index.cjs'
 import { mkdtempSync, rmSync, mkdirSync } from 'node:fs'
@@ -44,7 +49,66 @@ type Entry = ReturnType<typeof parseVV> & {
 }
 const tabs = new Map<string, Entry>()
 let bufferHost: ReturnType<typeof createHost> | undefined
+let chat: ReturnType<typeof createChat> | undefined
+let appUpdater: ReturnType<typeof createAppUpdater> | undefined
+let checkAtStartup: (() => void) | undefined
 let directId = ''
+function setupChat() {
+  const root = app.getPath('userData'),
+    version = app.getVersion()
+  const bundled = app.isPackaged ? join(process.resourcesPath, 'codex') : resolve(__dirname, '../build/codex')
+  const runtime = createRuntime({
+    root,
+    bundled,
+    probe: (file) => probe(file, version),
+    notify: () => chat?.publish(),
+  })
+  const init = runtime.init()
+  const embeddedArgs = [
+    '--user-data-dir=' + root,
+    ...(app.isPackaged ? [] : [app.getAppPath()]),
+    '--mcp',
+    '--embedded',
+  ]
+  const appChat = (chat = createChat({
+    cwd: join(root, 'Chat', 'workspace'),
+    preferences: preferences(root),
+    version,
+    async launch(cb) {
+      await init
+      const paths = profile(root, { command: process.execPath, args: embeddedArgs })
+      return startServer(runtime.binary(), paths, cb)
+    },
+    runtime: () => runtime.state(),
+    checkUpdate: async () => {
+      await init
+      await runtime.check()
+    },
+    open: (url) => shell.openExternal(url),
+    notify: (event) => emit('codex-event', event),
+    target: () => bufferHost?.target ?? undefined,
+  }))
+  const updater = (appUpdater = createAppUpdater({
+    version,
+    appPath: app.isPackaged ? resolve(process.execPath, '../../..') : '',
+    notify: (state) => emit('app-update-state', state),
+    canInstall: () =>
+      !appChat.busy &&
+      !bufferHost?.busy &&
+      !['downloading', 'verifying', 'installing'].includes(runtime.state().phase),
+    quit: () => app.quit(),
+  }))
+  if (!smoke)
+    checkAtStartup = () => {
+      void init.then(() => runtime.check()).catch(() => {})
+      void updater.request('check').catch(() => {})
+    }
+  app.once('before-quit', () => {
+    appChat.close()
+    runtime.close()
+    updater.close()
+  })
+}
 function setupBuffer() {
   const root = app.getPath('userData')
   mkdirSync(root, { recursive: true, mode: 0o700 })
@@ -86,12 +150,23 @@ function setupBuffer() {
       }
     },
     releases: () => shell.openExternal('https://github.com/LittleBuster/spicebridge512/releases'),
-    notify: (state) => emit('buffer-state', state),
+    notify: (state) => {
+      emit('buffer-state', state)
+      chat?.targetChanged()
+    },
   }))
   let shutdown: (() => void) | undefined
   if (!smoke) {
     try {
-      shutdown = listen(root, host.createPeer, host.unavailable)
+      shutdown = listen(
+        root,
+        (modes) => {
+          const peer = host.createPeer(modes)
+          if (modes.embedded && chat) return chat.guard(peer)
+          return peer
+        },
+        host.unavailable,
+      )
     } catch {
       host.unavailable()
     }
@@ -343,6 +418,7 @@ function menu() {
           item('Вписать в окно', 'Cmd+0', 'zoom-fit'),
           { type: 'separator' },
           item('Buffer512 и MCP', 'Cmd+Shift+M', 'mcp'),
+          item('Чат Codex', 'Cmd+Shift+J', 'codex'),
           item('Буфер обмена', 'Cmd+Shift+C', 'clipboard'),
           { label: 'Полноэкранный режим', accelerator: 'Ctrl+Cmd+F', click: toggle },
         ],
@@ -418,6 +494,8 @@ const on = (name: string, fn: (...args: any[]) => void) =>
 on('ready', () => {
   ready = true
   void enqueue([])
+  checkAtStartup?.()
+  checkAtStartup = undefined
 })
 on('open', choose)
 on('drop', (files: string[]) => {
@@ -448,6 +526,28 @@ on('clipboard', (id: string, value: boolean) => {
   }
 })
 on('fullscreen', toggle)
+ipcMain.handle('codex', (event, request) => {
+  if (
+    !chat ||
+    !win ||
+    event.sender !== win.webContents ||
+    event.senderFrame !== event.sender.mainFrame ||
+    typeof request?.action !== 'string'
+  )
+    throw Error('Некорректный запрос Codex.')
+  return chat.request(request)
+})
+ipcMain.handle('app-update', (event, action) => {
+  if (
+    !appUpdater ||
+    !win ||
+    event.sender !== win.webContents ||
+    event.senderFrame !== event.sender.mainFrame ||
+    !['state', 'check', 'install', 'dismiss'].includes(action)
+  )
+    throw Error('Некорректный запрос обновления.')
+  return appUpdater.request(action)
+})
 ipcMain.handle('buffer', (event, request) => {
   if (
     !bufferHost ||
@@ -536,12 +636,14 @@ if (rpc) {
     .whenReady()
     .then(async () => {
       const flags = process.argv.slice(process.argv.indexOf('--mcp') + 1)
-      if (flags.some((f) => !['--snapshot-only', '--session-edits'].includes(f))) return app.exit(64)
+      if (flags.some((f) => !['--snapshot-only', '--session-edits', '--embedded'].includes(f)))
+        return app.exit(64)
       const root = app.getPath('userData')
       mkdirSync(root, { recursive: true, mode: 0o700 })
       const link = proxy(root, {
         snapshotOnly: flags.includes('--snapshot-only'),
         sessionEditsOnly: flags.includes('--session-edits'),
+        embedded: flags.includes('--embedded'),
       })
       try {
         await core.serveMcp({ tools: core.allTools, call: link.call, version: app.getVersion() })
@@ -573,6 +675,7 @@ if (rpc) {
     if (!app.isPackaged) app.dock?.setIcon(nativeImage.createFromPath(join(__dirname, '../assets/icon.png')))
     menu()
     setupBuffer()
+    setupChat()
     if (smoke) verify()
     create()
     setInterval(poll, 350).unref()

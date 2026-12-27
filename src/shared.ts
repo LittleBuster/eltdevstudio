@@ -1,6 +1,8 @@
 import type { BufferRequest, BufferState } from './buffer-api'
 import type { Session } from './vv'
+import type { ChatRequest, ChatState, ChatEvent, AppUpdate } from './codex-api'
 export type Action =
+  | 'codex'
   | 'mcp'
   | 'clipboard'
   | 'close'
@@ -12,6 +14,10 @@ export type Action =
   | 'zoom-out'
   | 'zoom-fit'
 export interface Client {
+  codex(request: ChatRequest): Promise<ChatState>
+  onCodex(cb: (event: ChatEvent) => void): void
+  appUpdate(action: 'state' | 'check' | 'install' | 'dismiss'): Promise<AppUpdate>
+  onAppUpdate(cb: (state: AppUpdate) => void): void
   buffer(request: BufferRequest): Promise<BufferState>
   onBuffer(cb: (state: BufferState) => void): void
   ready(): void

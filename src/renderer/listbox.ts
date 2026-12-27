@@ -3,7 +3,7 @@
 export function listbox(button: HTMLButtonElement, closeMenus: () => void) {
   const menu = document.getElementById(button.getAttribute('aria-controls')!)!
   const label = button.querySelector('span')!
-  const options = Array.from(menu.querySelectorAll<HTMLElement>('[role=option]'))
+  let options: HTMLElement[] = []
   let current = 0
   let search = ''
   let lastKey = 0
@@ -20,7 +20,7 @@ export function listbox(button: HTMLButtonElement, closeMenus: () => void) {
     if (button.disabled) close()
     button.value = value
     const selected = options.find((option) => option.dataset.value === value)
-    const text = selected?.textContent ?? fallback
+    const text = selected?.dataset.label ?? selected?.textContent ?? fallback
     if (label.textContent !== text) label.textContent = text
     for (const option of options) option.setAttribute('aria-selected', String(option === selected))
   }
@@ -35,6 +35,7 @@ export function listbox(button: HTMLButtonElement, closeMenus: () => void) {
     if (bottom > menu.scrollTop + menu.clientHeight) menu.scrollTop = bottom - menu.clientHeight
   }
   function open() {
+    if (!options.length) return
     closeMenus()
     button.focus({ preventScroll: true })
     button.setAttribute('aria-expanded', 'true')
@@ -47,18 +48,24 @@ export function listbox(button: HTMLButtonElement, closeMenus: () => void) {
     button.dispatchEvent(new Event('change'))
   }
 
-  options.forEach((option, index) => {
-    option.id = button.id + '-option-' + index
-    option.onpointermove = () => {
-      if (current !== index) highlight(index)
-    }
-    option.onclick = () => choose(index)
-  })
+  function refresh() {
+    close()
+    current = 0
+    options = Array.from(menu.querySelectorAll<HTMLElement>('[role=option]'))
+    options.forEach((option, index) => {
+      option.id = button.id + '-option-' + index
+      option.onpointermove = () => {
+        if (current !== index) highlight(index)
+      }
+      option.onclick = () => choose(index)
+    })
+  }
+  refresh()
   menu.onmousedown = (e) => e.preventDefault()
   button.onclick = () => (menu.hidden ? open() : close())
   button.onblur = close
   button.onkeydown = (e) => {
-    if (e.metaKey || e.ctrlKey || e.altKey) return
+    if (!options.length || e.metaKey || e.ctrlKey || e.altKey) return
     const key = e.key
     if (key === 'Escape' && !menu.hidden) {
       close()
@@ -79,5 +86,5 @@ export function listbox(button: HTMLButtonElement, closeMenus: () => void) {
     } else return
     e.preventDefault()
   }
-  return { set, close }
+  return { set, close, refresh }
 }

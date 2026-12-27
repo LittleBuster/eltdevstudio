@@ -6,6 +6,7 @@
   <title>SpiceBridge512</title>
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./buffer.css">
+  <link rel="stylesheet" href="./codex.css">
   <script defer src="./ui.js"></script>
 </head>
 <body>
@@ -13,6 +14,10 @@
     <div class="brand"><img src="../assets/icon.png" width="34" height="34" alt="">SpiceBridge<span>512</span></div>
     <div id="tabs" aria-label="Подключения"></div>
     <button id="open" title="Открыть файл .vv в новой вкладке (⌘O)"><i data-lucide="plus"></i></button>
+    <div class="space"></div>
+    <button id="codex" title="Чат Codex (⇧⌘J)" aria-controls="codex-panel">
+      <i data-lucide="square-terminal"></i>Codex<span id="codex-indicator" hidden></span>
+    </button>
   </header>
 
   <nav aria-label="Управление сеансом">
@@ -73,6 +78,14 @@
   <main>
     <section id="workspace" aria-label="Экран виртуальной машины">
       <div id="surfaces"></div>
+      <div id="codex-main" hidden>
+        <div class="panel-heading">
+          <button id="codex-back-to-vm" title="Вернуться к экрану виртуальной машины">
+            <i data-lucide="arrow-left"></i><span id="codex-back-label">К экрану ВМ</span>
+          </button>
+          <h2>Codex</h2>
+        </div>
+      </div>
       <section id="welcome" class="center">
         <svg id="cables" viewBox="0 0 1240 650" preserveAspectRatio="none" fill="none" aria-hidden="true">
           <defs>
@@ -116,10 +129,100 @@
     <aside hidden>
       <div class="panel-heading">
         <h2></h2>
+        <div id="codex-tools" hidden>
+          <div id="codex-actions" hidden>
+            <button id="codex-history" title="История чатов" aria-controls="codex-threads"><i data-lucide="history"></i></button>
+            <button id="codex-new" title="Новый чат"><i data-lucide="square-pen"></i></button>
+            <button id="codex-account" title="Аккаунт ChatGPT"><i data-lucide="circle-user-round"></i></button>
+          </div>
+          <button id="codex-dock" title="Перенести Codex в основное окно" aria-pressed="false" aria-controls="codex-panel"><i data-lucide="panel-right-open"></i></button>
+        </div>
         <div class="space"></div>
         <button id="mcp-help" title="Как работает Buffer512" hidden><i data-lucide="circle-question-mark"></i></button>
         <button id="hide" title="Закрыть панель"><i data-lucide="x"></i></button>
       </div>
+      <section id="codex-panel" aria-label="Чат Codex" hidden>
+        <div id="codex-controls">
+          <div id="codex-options" role="group" aria-label="Параметры ответа" hidden>
+            <div class="dropdown">
+              <button id="codex-model" role="combobox" aria-label="Модель Codex" aria-expanded="false" aria-controls="codex-model-menu">
+                <i data-lucide="box"></i><span>Авто</span><i data-lucide="chevron-down"></i>
+              </button>
+              <div class="menu" id="codex-model-menu" role="listbox" aria-label="Модель Codex" hidden></div>
+            </div>
+            <div class="dropdown">
+              <button id="codex-effort" role="combobox" aria-label="Усилие рассуждения" aria-expanded="false" aria-controls="codex-effort-menu">
+                <i data-lucide="brain-circuit"></i><span>Авто</span><i data-lucide="chevron-down"></i>
+              </button>
+              <div class="menu" id="codex-effort-menu" role="listbox" aria-label="Усилие рассуждения" hidden></div>
+            </div>
+          </div>
+          <button id="codex-target" title="Открыть панель MCP">
+            <i data-lucide="monitor"></i><span id="codex-target-name">Подключить ВМ через MCP</span>
+            <i data-lucide="chevron-right"></i>
+          </button>
+        </div>
+        <div id="codex-auth">
+          <div class="cx-welcome">
+            <div class="cx-mark"><i data-lucide="square-terminal"></i></div>
+            <h3 id="codex-auth-title">Запуск Codex…</h3>
+            <p id="codex-auth-note"></p>
+            <code id="codex-login-code" hidden></code>
+            <button class="primary" id="codex-login" hidden>Войти через ChatGPT<i data-lucide="arrow-up-right"></i></button>
+            <button id="codex-device" hidden>Войти по коду</button>
+            <button class="primary" id="codex-reopen" hidden>Открыть браузер<i data-lucide="arrow-up-right"></i></button>
+            <button id="codex-cancel-login" hidden>Отменить вход</button>
+            <button class="secondary" id="codex-retry" hidden><i data-lucide="refresh-cw"></i>Повторить запуск</button>
+          </div>
+          <div class="cx-version" id="codex-auth-version"></div>
+        </div>
+        <div id="codex-threads" hidden>
+          <div class="cx-history-bar">
+            <button id="codex-back" title="Вернуться в чат"><i data-lucide="arrow-left"></i></button>
+            <h3>История чатов</h3>
+          </div>
+          <label class="cx-search">
+            <i data-lucide="search"></i>
+            <input id="codex-search" type="search" placeholder="Поиск по названию" aria-label="Поиск по названию" autocomplete="off">
+          </label>
+          <div id="codex-thread-list"></div>
+        </div>
+        <div id="codex-chat" hidden>
+          <div id="codex-log">
+            <div id="codex-empty">
+              <div class="cx-mark"><i data-lucide="square-terminal"></i></div>
+              <h3>Чем помочь?</h3>
+              <p id="codex-hint"></p>
+              <div id="codex-suggestions"></div>
+            </div>
+            <div id="codex-messages" role="log" aria-label="Сообщения" aria-live="polite"></div>
+          </div>
+          <div class="cx-jump">
+            <button id="codex-jump" title="К последнему сообщению" hidden><i data-lucide="arrow-down"></i></button>
+          </div>
+          <div id="codex-work" role="status" hidden><i data-lucide="loader-circle"></i><span></span></div>
+          <div id="codex-approval" hidden role="region" aria-labelledby="codex-approval-title">
+            <div class="cx-trust"><i data-lucide="shield-check"></i><strong id="codex-approval-title"></strong></div>
+            <div class="cx-parameters">
+              <p id="codex-approval-message"></p>
+              <pre id="codex-approval-details" tabindex="0"></pre>
+            </div>
+            <div class="cx-buttons">
+              <button id="codex-deny" class="secondary">Отклонить</button>
+              <button id="codex-approve" class="primary">Разрешить один раз</button>
+            </div>
+          </div>
+          <div id="codex-compose">
+            <textarea id="codex-input" rows="1" placeholder="Задайте вопрос Codex…" aria-label="Сообщение для Codex" spellcheck="false" aria-describedby="codex-howto"></textarea>
+            <button class="primary" id="codex-send" title="Отправить (Enter)"><i data-lucide="arrow-up"></i></button>
+            <button class="secondary" id="codex-stop" title="Остановить ответ" hidden><i data-lucide="square"></i></button>
+          </div>
+          <div id="codex-howto">Enter — отправить · ⇧ Enter — новая строка</div>
+        </div>
+        <div id="codex-error" role="alert" hidden>
+          <span></span><button id="codex-dismiss" title="Скрыть ошибку"><i data-lucide="x"></i></button>
+        </div>
+      </section>
       <section id="display-panel" hidden>
         <p id="defaults" class="hint">Эти настройки применятся к новым подключениям.</p>
         <div class="modes">
@@ -237,7 +340,7 @@
               <strong><i class="dot" id="mcp-server-led"></i><span id="mcp-clients">Сервер MCP</span></strong>
               <span id="mcp-session">Ожидание Codex</span>
             </div>
-            <button class="secondary" id="mcp-setup"><i data-lucide="settings-2"></i>Настроить Codex</button>
+            <button class="secondary" id="mcp-setup"><i data-lucide="settings-2"></i>Внешний Codex</button>
           </div>
           <div class="mcp-line">
             <h3>Операции</h3><span id="mcp-log-count"></span><div class="space"></div>
@@ -348,11 +451,19 @@
         </div>
         <div class="block">
           <h3>Приложение</h3>
-          <button id="mcp-settings" class="mcp-settings"><i data-lucide="square-terminal"></i>Настроить MCP в Codex<i data-lucide="chevron-right"></i></button>
-          <button id="mcp-updates" class="mcp-settings"><i data-lucide="refresh-cw"></i>Обновления<span id="mcp-version"></span><i data-lucide="chevron-right"></i></button>
+          <button id="mcp-settings" class="mcp-settings"><i data-lucide="square-terminal"></i>MCP для внешнего Codex<i data-lucide="chevron-right"></i></button>
+          <button id="app-updates" class="mcp-settings"><i data-lucide="refresh-cw"></i>Обновления<span id="app-version"></span><i data-lucide="chevron-right"></i></button>
+          <button id="mcp-updates" class="mcp-settings"><i data-lucide="git-branch"></i>Расширенная проверка GitHub<i data-lucide="chevron-right"></i></button>
+        </div>
+        <div class="block" id="codex-settings">
+          <h3>Встроенный Codex</h3>
+          <div class="row">Версия CLI<span id="codex-version">—</span></div>
+          <p id="codex-update-status" class="hint">Обновления устанавливаются автоматически при запуске.</p>
+          <button id="codex-check" class="secondary"><i data-lucide="refresh-cw"></i><span id="codex-check-label">Проверить обновления</span></button>
         </div>
         <div class="block">
           <h3>Сочетания клавиш</h3>
+          <div class="row">Чат Codex <kbd>⇧ ⌘ J</kbd></div>
           <div class="row">MCP и код <kbd>⇧ ⌘ M</kbd></div>
           <div class="row">Открыть файл <kbd>⌘ O</kbd></div>
           <div class="row">Снимок экрана <kbd>⇧ ⌘ S</kbd></div>
@@ -379,13 +490,63 @@
     </button>
   </footer>
 
+  <dialog class="mcp-dialog" id="codex-account-window" aria-labelledby="codex-account-title">
+    <div class="mcp-line mcp-dialog-head">
+      <i data-lucide="circle-user-round"></i><h2 id="codex-account-title">Аккаунт ChatGPT</h2>
+      <div class="space"></div><button id="codex-account-close" title="Закрыть"><i data-lucide="x"></i></button>
+    </div>
+    <div id="codex-account-info"></div>
+    <div class="mcp-line mcp-dialog-foot">
+      <span class="cx-version" id="codex-account-version"></span><div class="space"></div>
+      <button id="codex-logout" class="mcp-danger"><i data-lucide="log-out"></i>Выйти из аккаунта</button>
+    </div>
+  </dialog>
+  <dialog class="mcp-dialog" id="codex-update-window" aria-labelledby="codex-update-title">
+    <div class="mcp-line mcp-dialog-head">
+      <i data-lucide="arrow-down-to-line"></i><h2 id="codex-update-title">Обновление Codex CLI</h2>
+    </div>
+    <div id="codex-versions"></div>
+    <progress id="codex-progress" max="100" aria-label="Обновление Codex CLI"></progress>
+    <div class="mcp-line" role="status">
+      <span id="codex-stage"></span><div class="space"></div><strong id="codex-percent"></strong>
+    </div>
+    <div class="mcp-line mcp-dialog-foot">
+      <span id="codex-bytes"></span><div class="space"></div>
+      <button id="codex-background" class="secondary">В фоновом режиме</button>
+    </div>
+  </dialog>
+  <dialog class="mcp-dialog" id="app-update-window" aria-labelledby="app-update-title">
+    <div class="mcp-line mcp-dialog-head">
+      <img src="../assets/icon.png" width="46" height="46" alt="">
+      <div>
+        <h2 id="app-update-title">Обновление SpiceBridge512</h2>
+        <span id="app-versions"></span>
+      </div>
+    </div>
+    <div id="app-changes">
+      <h3>Что нового</h3>
+      <div id="app-notes" tabindex="0" class="cx-markdown"></div>
+    </div>
+    <progress id="app-progress" max="100" aria-label="Обновление SpiceBridge512"></progress>
+    <div class="mcp-line" role="status">
+      <span id="app-stage"></span><div class="space"></div><strong id="app-percent"></strong>
+    </div>
+    <div id="app-byte-count"></div>
+    <p id="app-restart-warning">При перезапуске закроются соединения с ВМ и сеанс Codex. Сохраните работу перед установкой.</p>
+    <div class="mcp-line mcp-dialog-foot">
+      <div class="space"></div>
+      <button id="app-dismiss">Позже</button>
+      <button id="app-check" class="secondary"><i data-lucide="refresh-cw"></i>Проверить ещё раз</button>
+      <button id="app-install" class="primary"><i data-lucide="refresh-cw"></i>Обновить и перезапустить</button>
+    </div>
+  </dialog>
   <dialog class="mcp-dialog" id="mcp-config-window" aria-labelledby="mcp-config-title">
     <div class="mcp-line mcp-dialog-head">
       <i data-lucide="square-terminal"></i>
-      <h2 id="mcp-config-title">Настройка MCP в Codex</h2>
+      <h2 id="mcp-config-title">MCP для внешнего Codex</h2>
       <div class="space"></div><button data-dismiss title="Закрыть"><i data-lucide="x"></i></button>
     </div>
-    <p>Добавьте блок в <code>~/.codex/config.toml</code> и перезапустите Codex. Если раздел <code>spicebridge512</code> уже есть, замените его вместе с подразделами.</p>
+    <p>Встроенный чат подключается автоматически. Для внешнего Codex добавьте блок в <code>~/.codex/config.toml</code> и перезапустите Codex. Если раздел <code>spicebridge512</code> уже есть, замените его вместе с подразделами.</p>
     <div class="mcp-setup-grid">
       <div>
         <h3>Без подтверждений в Codex</h3>
@@ -422,7 +583,7 @@
     <ol>
       <li>Откройте <b>.vv</b> и запустите Buffer512 на Ubuntu. Для обмена нужен работающий <code>spice-vdagent</code> и разрешение на передачу текста.</li>
       <li>Нажмите «Подключить» в панели MCP. Прямой канал SPICE привяжется к этой машине, даже если вы перейдёте в другую вкладку. Системный буфер Mac в обмене не участвует.</li>
-      <li>Если работаете с Codex, скопируйте настройки MCP и перезапустите Codex. Для передачи кода вручную достаточно вкладки «Код».</li>
+      <li>Откройте Codex в верхней строке (⇧⌘J) и войдите через ChatGPT. Встроенный чат подключается к MCP автоматически. Настройки подключения нужны только для внешнего Codex. Для ручной передачи достаточно вкладки «Код».</li>
     </ol>
     <details open>
       <summary>Сессия MCP, индекс и Git</summary>
@@ -445,10 +606,11 @@
   <dialog class="mcp-dialog" id="mcp-updates-window" aria-labelledby="mcp-update-title">
     <div class="mcp-line mcp-dialog-head">
       <i data-lucide="refresh-cw"></i>
-      <h2 id="mcp-update-title">Обновления SpiceBridge512</h2>
+      <h2 id="mcp-update-title">Расширенная проверка GitHub</h2>
       <div class="space"></div><button data-dismiss title="Закрыть"><i data-lucide="x"></i></button>
     </div>
     <p id="mcp-versions"></p>
+    <p>Эта проверка запрашивает сведения о выпусках. Для установки откройте «Настройки → Обновления».</p>
     <p id="mcp-update-info" role="status"></p>
     <details id="mcp-auth">
       <summary>Войти в GitHub</summary>

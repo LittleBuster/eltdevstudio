@@ -226,8 +226,6 @@ export function createBufferPanel({ open, notify, onTarget }: Controls) {
             ? 'Нет активной сессии'
             : 'Ожидание Codex',
     )
-    el('version').textContent =
-      state.update.status === 'available' ? '↑ ' + state.update.latest : 'v' + state.update.current
     el('updates').classList.toggle('fresh', state.update.status === 'available')
     el('code').toggleAttribute('data-active', transfer.phase === 'sending' || transfer.phase === 'receiving')
     el('link').toggleAttribute('data-active', transfer.phase === 'testing' || probing)

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { isUtf8 } from 'node:buffer'
 import core, { type Call } from './core/index.cjs'
 
-export type Modes = { snapshotOnly: boolean; sessionEditsOnly: boolean }
+export type Modes = { snapshotOnly: boolean; sessionEditsOnly: boolean; embedded?: boolean }
 export type Peer = { call: Call; close(): void }
 const offline = 'Откройте SpiceBridge512 на Mac и подключите канал MCP в нужной вкладке.'
 
@@ -88,7 +88,11 @@ export function listen(root: string, createPeer: (m: Modes) => Peer, failed: () 
           typeof msg.sessionEditsOnly !== 'boolean'
         )
           return void socket.destroy()
-        peer = createPeer({ snapshotOnly: msg.snapshotOnly, sessionEditsOnly: msg.sessionEditsOnly })
+        peer = createPeer({
+          snapshotOnly: msg.snapshotOnly,
+          sessionEditsOnly: msg.sessionEditsOnly,
+          ...(msg.embedded === true ? { embedded: true } : {}),
+        })
         return
       }
       if (msg.type === 'cancel') {

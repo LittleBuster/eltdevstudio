@@ -1,0 +1,460 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { setImmediate as tick } from 'node:timers/promises'
+import { groups } from '../src/buffer-config.ts'
+import { createChat, loginUrl } from '../src/codex/chat.ts'
+import { preferences } from '../src/codex/preferences.ts'
+import { checkPolicy, initialize, profile, startServer } from '../src/codex/server.ts'
+
+const scope = {
+  sandbox: { type: 'readOnly', networkAccess: false },
+  activePermissionProfile: { id: 'vm' },
+  approvalsReviewer: 'user',
+}
+const account = { type: 'chatgpt', email: 'qa@example.invalid', planType: 'plus', workspaceName: 'Sandbox' }
+const vm = { id: 'a', title: 'Ubuntu · QA' }
+const cwd = '/fixture/workspace'
+const authUrl = 'https://auth.openai.com/oauth/authorize?state=mock-login'
+const verificationUrl = 'https://auth.openai.com/codex/device'
+const user = (text) => ({ id: 'u', type: 'userMessage', content: [{ type: 'text', text }] })
+
+// In-memory App Server and MCP peer. No external login, VM, clipboard or user profile.
+function fixture(t, initial = account, settings) {
+  let target = vm
+  const calls = [],
+    events = [],
+    pages = [],
+    operations = [],
+    instances = []
+  const handlers = {
+    initialize: () => ({ userAgent: 'test' }),
+    'account/read': () => ({ account: initial }),
+    'account/login/start': ({ type }) => ({
+      type,
+      loginId: type + '-id',
+      authUrl,
+      verificationUrl,
+      userCode: 'TEST-CODE',
+    }),
+    'model/list': () => ({
+      data: [
+        { model: 'hidden', hidden: true },
+        { model: 'one' },
+        { model: 'two', displayName: 'Two', isDefault: true },
+      ],
+    }),
+    'thread/list': () => ({ data: [{ id: 'prev', preview: 'Earlier', updatedAt: 10 }] }),
+    'thread/start': () => ({ ...scope, thread: { id: 'current' } }),
+    'turn/start': () => ({ turn: { id: 'turn' } }),
+  }
+  const chat = createChat({
+    preferences: settings,
+    version: '0.3.0',
+    cwd,
+    target: () => target,
+    runtime: () => ({ version: '0.180.0', phase: 'idle' }),
+    async checkUpdate() {},
+    async launch(cb) {
+      instances.push(cb)
+      return {
+        async rpc(method, params = {}) {
+          calls.push({ method, params })
+          return handlers[method]?.(params) ?? {}
+        },
+        async close() {},
+      }
+    },
+    notify: (event) => events.push(structuredClone(event)),
+    open: async (url) => {
+      pages.push(url)
+    },
+  })
+  t.after(() => chat.close())
+  const peer = chat.guard({
+    async call(name, args) {
+      operations.push({ name, args })
+      return 'ok'
+    },
+    close() {},
+  })
+  const request = (action, params = {}) => chat.request({ action, ...params })
+  const emit = (method, params) => instances.at(-1).message(method, params)
+  return {
+    chat,
+    request,
+    emit,
+    handlers,
+    events,
+    pages,
+    operations,
+    instances,
+    calls: (method) => calls.filter((call) => call.method === method).map((call) => call.params),
+    setVm(next) {
+      target = next
+      chat.targetChanged()
+    },
+    invoke: (name, args = {}, signal = AbortSignal.timeout(2000)) => peer.call(name, args, signal, () => {}),
+    async ask() {
+      await request('start')
+      return request('send', { text: 'Hello' })
+    },
+    turn: (method, item) => emit(method, { threadId: 'current', turnId: 'turn', ...item }),
+  }
+}
+
+test('ChatGPT sign-in stays in the browser, cancellation ignores stale completions and logout clears chat', async (t) => {
+  const f = fixture(t, null)
+  assert.equal((await f.request('start')).status, 'signedOut')
+  assert.equal((await f.request('login')).status, 'signingIn')
+  assert.deepEqual(f.calls('account/login/start'), [{ type: 'chatgpt' }])
+  await f.request('reopenLogin')
+  assert.deepEqual(f.pages, [authUrl, authUrl])
+  assert.equal((await f.request('cancelLogin')).status, 'signedOut')
+  assert.deepEqual(f.calls('account/login/cancel'), [{ loginId: 'chatgpt-id' }])
+  const device = await f.request('deviceLogin')
+  assert.equal(device.loginCode, 'TEST-CODE')
+  assert.equal(f.pages.at(-1), verificationUrl)
+  assert.ok(!JSON.stringify(f.events).includes('mock-login'))
+  f.handlers['account/read'] = () => ({ account })
+  f.emit('account/login/completed', { loginId: 'chatgpt-id', success: true })
+  assert.equal((await f.request('state')).status, 'signingIn')
+  f.emit('account/login/completed', { loginId: 'chatgptDeviceCode-id', success: true })
+  await tick()
+  const state = await f.request('state')
+  assert.equal(state.status, 'ready')
+  assert.equal(state.loginCode, undefined)
+  assert.equal(state.account.email, account.email)
+  assert.equal(state.model, 'two')
+  assert.deepEqual(
+    state.models.map((m) => m.id),
+    ['one', 'two'],
+  )
+  assert.equal(state.threads.length, 1)
+  const out = await f.request('logout')
+  assert.equal(f.calls('account/logout').length, 1)
+  assert.equal(out.status, 'signedOut')
+  assert.equal(out.account, undefined)
+  assert.deepEqual([...out.items, ...out.threads, ...out.models], [])
+})
+
+test('model capabilities drive effort and each model retains its choice between launches', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'sb-chat-effort-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const list = () => ({
+    data: [
+      {
+        model: 'one',
+        isDefault: true,
+        defaultReasoningEffort: 'high',
+        supportedReasoningEfforts: [
+          { reasoningEffort: 'low' },
+          { reasoningEffort: 'high' },
+          { reasoningEffort: 'ultra' },
+        ],
+      },
+      {
+        model: 'two',
+        defaultReasoningEffort: 'low',
+        supportedReasoningEfforts: [{ reasoningEffort: 'low' }, { reasoningEffort: 'medium' }],
+      },
+      { model: 'basic' },
+    ],
+  })
+  const f = fixture(t, account, preferences(dir))
+  f.handlers['model/list'] = list
+  assert.equal((await f.request('start')).effort, 'high')
+  assert.equal((await f.request('effort', { id: 'ultra' })).effort, 'ultra')
+  assert.equal((await f.request('model', { id: 'two' })).effort, 'low')
+  assert.equal((await f.request('effort', { id: 'ultra' })).effort, 'low')
+  assert.equal((await f.request('effort', { id: 'medium' })).effort, 'medium')
+  assert.equal((await f.request('model', { id: 'basic' })).effort, '')
+  assert.equal((await f.request('model', { id: 'one' })).effort, 'ultra')
+  const g = fixture(t, account, preferences(dir))
+  g.handlers['model/list'] = list
+  assert.equal((await g.request('start')).effort, 'ultra')
+  assert.equal((await g.request('model', { id: 'two' })).effort, 'medium')
+  await g.request('model', { id: 'one' })
+  await g.request('send', { text: 'Hello' })
+  assert.equal(g.calls('turn/start')[0].effort, 'ultra')
+  assert.equal((await g.request('effort', { id: 'low' })).effort, 'ultra')
+})
+
+test('a failed browser flow can be retried and only a ChatGPT account opens the chat', async (t) => {
+  const f = fixture(t, { type: 'apiKey' })
+  assert.equal((await f.request('start')).status, 'signedOut')
+  await f.request('login')
+  f.emit('account/login/completed', { loginId: 'chatgpt-id', success: false })
+  const failed = await f.request('state')
+  assert.equal(failed.status, 'signedOut')
+  assert.ok(failed.error)
+  await f.request('login')
+  f.handlers['account/read'] = () => ({ account })
+  f.emit('account/login/completed', { loginId: 'chatgpt-id', success: true })
+  await tick()
+  assert.equal((await f.request('state')).status, 'ready')
+  assert.deepEqual(f.pages, [authUrl, authUrl])
+})
+
+test('login never opens untrusted schemes, embedded credentials, nonstandard ports or lookalike domains', async (t) => {
+  const f = fixture(t, null)
+  await f.request('start')
+  for (const url of [
+    'http://auth.openai.com/login',
+    'https://auth.openai.com.example.invalid/login',
+    'https://name@auth.openai.com/login',
+    'https://auth.openai.com:8443/',
+    'blob:https://auth.openai.com/mock',
+    'file:///mock',
+  ]) {
+    assert.throws(() => loginUrl(url))
+    f.handlers['account/login/start'] = () => ({ type: 'chatgpt', loginId: 'bad', authUrl: url })
+    const state = await f.request('login')
+    assert.equal(state.status, 'signedOut')
+    assert.ok(state.error)
+    assert.equal(f.pages.length, 0)
+  }
+})
+
+test('history and resume remain scoped to the current account and workspace and enforce the VM policy', async (t) => {
+  const f = fixture(t)
+  f.handlers['thread/resume'] = () => ({
+    ...scope,
+    model: 'one',
+    thread: {
+      id: 'prev',
+      turns: [
+        {
+          status: 'completed',
+          items: [
+            user('Question'),
+            { id: 'a', type: 'agentMessage', text: 'Answer' },
+            {
+              id: 'mcp',
+              type: 'mcpToolCall',
+              tool: 'git_status',
+              arguments: { unused: 'private' },
+              status: 'completed',
+            },
+            { id: 'internal', type: 'reasoning', text: 'private' },
+          ],
+        },
+      ],
+    },
+  })
+  await f.request('start')
+  const history = await f.request('history')
+  const filter = f.calls('thread/list').at(-1)
+  assert.equal(filter.currentAccountOnly, true)
+  assert.equal(filter.cwd, cwd)
+  assert.deepEqual(history.threads, [{ id: 'prev', title: 'Earlier', updatedAt: 10000 }])
+  await f.request('resume', { id: 'foreign' })
+  assert.equal(f.calls('thread/resume').length, 0)
+  const resumed = await f.request('resume', { id: 'prev' })
+  assert.equal(resumed.threadId, 'prev')
+  assert.equal(resumed.model, 'one')
+  assert.deepEqual(
+    resumed.items.map((i) => i.text),
+    ['Question', 'Answer', 'git_status'],
+  )
+  assert.ok(!JSON.stringify(f.events).includes('private'))
+  const blank = await f.request('new')
+  assert.deepEqual(f.calls('thread/unsubscribe'), [{ threadId: 'prev' }])
+  assert.equal(blank.threadId, undefined)
+  assert.deepEqual(blank.items, [])
+  f.handlers['thread/resume'] = () => ({
+    ...scope,
+    thread: { id: 'prev' },
+    sandbox: { type: 'dangerFullAccess' },
+  })
+  const rejected = await f.request('resume', { id: 'prev' })
+  assert.equal(rejected.threadId, undefined)
+  assert.match(rejected.error, /Mac/)
+})
+
+test('turn events replace placeholders, isolate other threads and turns, stream deltas and interrupt', async (t) => {
+  const f = fixture(t)
+  const state = await f.ask()
+  assert.equal(state.running, true)
+  assert.equal(f.chat.busy, true)
+  assert.deepEqual(f.calls('turn/start')[0].input, [{ type: 'text', text: 'Hello', text_elements: [] }])
+  f.turn('item/started', { item: user('Hello') })
+  f.turn('item/completed', { item: user('Hello') })
+  const delta = 'item/agentMessage/delta'
+  f.turn(delta, { itemId: 'a', delta: 'ignored', threadId: 'other' })
+  f.turn(delta, { itemId: 'a', delta: 'ignored', turnId: 'other' })
+  f.turn(delta, { itemId: 'a', delta: 'При' })
+  f.turn(delta, { itemId: 'a', delta: 'вет' })
+  assert.deepEqual(f.events.at(-1), { type: 'delta', id: 'a', text: 'вет' })
+  assert.deepEqual(
+    (await f.request('state')).items.map((i) => i.text),
+    ['Hello', 'Привет'],
+  )
+  await f.request('send', { text: 'No duplicate' })
+  assert.equal(f.calls('turn/start').length, 1)
+  await f.request('stop')
+  assert.deepEqual(f.calls('turn/interrupt'), [{ threadId: 'current', turnId: 'turn' }])
+  f.turn('turn/completed', { turn: { id: 'turn', status: 'interrupted' } })
+  f.turn(delta, { itemId: 'a', delta: 'ignored' })
+  const done = await f.request('state')
+  assert.equal(done.items.at(-1).status, 'stopped')
+  assert.equal(done.items.at(-1).text, 'Привет')
+  assert.equal(f.chat.busy, false)
+})
+
+test('a stop requested before turn/start replies is sent with the correct turn ID', async (t) => {
+  const f = fixture(t)
+  const waiting = Promise.withResolvers(),
+    reply = Promise.withResolvers()
+  f.handlers['turn/start'] = () => {
+    waiting.resolve()
+    return reply.promise
+  }
+  const sent = f.ask()
+  await waiting.promise
+  await f.request('stop')
+  await assert.rejects(f.invoke('git_status'))
+  assert.equal(f.calls('turn/interrupt').length, 0)
+  reply.resolve({ turn: { id: 'slow' } })
+  await sent
+  assert.deepEqual(f.calls('turn/interrupt'), [{ threadId: 'current', turnId: 'slow' }])
+  f.emit('turn/completed', { threadId: 'current', turn: { id: 'slow', status: 'interrupted' } })
+  assert.equal(f.chat.busy, false)
+})
+
+test('the chat guard allows reads and requires explicit, matching approval for each guest write', async (t) => {
+  const f = fixture(t)
+  await assert.rejects(f.invoke('project_status'))
+  await f.ask()
+  for (const name of [
+    'read_file',
+    'read_source',
+    'project_summary',
+    'git_status',
+    'memory_get',
+    'batch_query',
+  ]) {
+    assert.equal(await f.invoke(name), 'ok')
+  }
+  const args = { path: 'main.c', content: 'int value;' }
+  const pending = f.invoke('create_file', args)
+  const { approval } = await f.request('state')
+  assert.equal(approval.title, 'create_file')
+  assert.ok(approval.message.includes(vm.title))
+  assert.deepEqual(JSON.parse(approval.details), args)
+  await f.request('approval', { id: 'unrelated', allow: true })
+  assert.equal(f.operations.length, 6)
+  await f.request('approval', { id: approval.id, allow: true })
+  assert.equal(await pending, 'ok')
+  assert.deepEqual(f.operations.at(-1), { name: 'create_file', args })
+  const changes = groups
+    .filter((g) => ['mcpAutoEdit', 'mcpAutoGitWrite'].includes(g.id))
+    .flatMap((g) => g.tools)
+  for (const name of [...changes, 'start_edit_session', 'open_project', 'close_project']) {
+    const denied = assert.rejects(f.invoke(name))
+    const { approval: next } = await f.request('state')
+    assert.equal(next?.title, name)
+    assert.notEqual(next.id, approval.id)
+    await f.request('approval', { id: next.id, allow: false })
+    await denied
+  }
+  assert.equal(f.operations.length, 7)
+})
+
+test('aborting, changing or losing the target invalidates pending MCP approvals', async (t) => {
+  const f = fixture(t)
+  await f.ask()
+  const controller = new AbortController()
+  const aborted = assert.rejects(f.invoke('git_commit', {}, controller.signal))
+  controller.abort()
+  await aborted
+  assert.equal((await f.request('state')).approval, undefined)
+  const denied = assert.rejects(f.invoke('apply_patch', { path: 'main.c' }))
+  const { approval } = await f.request('state')
+  f.setVm(undefined)
+  assert.equal((await f.request('state')).approval, undefined)
+  assert.equal(f.calls('turn/interrupt').length, 1)
+  await denied
+  f.setVm({ id: 'b', title: 'VM B' })
+  await f.request('approval', { id: approval.id, allow: true })
+  await assert.rejects(f.invoke('read_file'))
+  assert.deepEqual(f.operations, [])
+  assert.ok(f.calls('turn/interrupt').length)
+})
+
+test('server exits drop grants, old callbacks cannot update the new chat, and errors mask tokens and URLs', async (t) => {
+  const f = fixture(t)
+  await f.ask()
+  const pending = assert.rejects(f.invoke('git_push'))
+  const old = f.instances.at(-1)
+  old.end()
+  await pending
+  assert.equal((await f.request('state')).status, 'error')
+  await f.request('start')
+  old.end()
+  old.message('account/updated', { authMode: null })
+  assert.equal((await f.request('state')).status, 'ready')
+  f.handlers['turn/start'] = () => {
+    throw Error('Denied https://example.invalid/?test=mock Bearer test-secret sk-example')
+  }
+  const reply = await f.request('send', { text: 'try' })
+  assert.equal(reply.running, false)
+  assert.equal(reply.items.at(-1).role, 'error')
+  assert.doesNotMatch(JSON.stringify(f.events), /example\.invalid\/|test-secret|sk-example/)
+  f.emit('account/updated', { authMode: null })
+  assert.equal((await f.request('state')).status, 'signedOut')
+})
+
+test('App Server policy rejects host access and a private stdio mock verifies handshake and local denials', async (t) => {
+  for (const delta of [
+    { sandbox: { type: 'workspaceWrite', networkAccess: false } },
+    { sandbox: { type: 'readOnly', networkAccess: true } },
+    { activePermissionProfile: { id: 'host' } },
+    { approvalsReviewer: 'auto_review' },
+  ])
+    assert.throws(() => checkPolicy({ ...scope, ...delta }))
+  const root = mkdtempSync(join(tmpdir(), 'spicebridge-chat-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const paths = profile(root, { command: '/fixture/SpiceBridge512', args: ['--mcp', '--embedded'] })
+  const config = join(paths.config, 'config.toml')
+  assert.equal(statSync(config).mode & 0o777, 0o600)
+  const text = readFileSync(config, 'utf8')
+  for (const rule of [
+    'forced_login_method = "chatgpt"',
+    'shell_tool = false',
+    'hooks = false',
+    '[mcp_servers.spicebridge512]',
+  ])
+    assert.ok(text.includes(rule))
+  // Use only an echo child. It never invokes a shell, a CLI, or any external service.
+  const binary = join(root, 'fake-app-server.cjs')
+  const source = [
+    '#!' + process.execPath,
+    'const send = data => console.log(JSON.stringify(data))',
+    "require('node:readline').createInterface({input:process.stdin}).on('line',line=>{",
+    '  const m=JSON.parse(line)',
+    "  if(m.method==='initialize')send({id:m.id,result:{userAgent:'mock'}})",
+    "  else if(m.method==='initialized')send({id:9001,method:'item/commandExecution/requestApproval',params:{}})",
+    "  else if(m.id===9001)send({method:'denied',params:{decision:m.result.decision}})",
+    '  else send({id:m.id,result:{home:process.env.HOME,config:process.env.CODEX_HOME,args:process.argv.slice(2)}})',
+    '})',
+  ]
+  writeFileSync(binary, source.join('\n'), { mode: 0o700 })
+  const notifications = []
+  const server = startServer(binary, paths, {
+    message: (method, params) => notifications.push({ method, params }),
+    end() {},
+  })
+  t.after(() => server.close())
+  await initialize(server, '0.3.0')
+  const env = await server.rpc('inspect')
+  assert.equal(env.home, paths.home)
+  assert.equal(env.config, paths.config)
+  assert.deepEqual(env.args, ['app-server', '--strict-config'])
+  await server.rpc('flush')
+  assert.deepEqual(notifications, [{ method: 'denied', params: { decision: 'decline' } }])
+  await server.close()
+  await assert.rejects(server.rpc('inspect'))
+})

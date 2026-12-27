@@ -11,8 +11,8 @@
 .mcp-settings svg, #mcp-shortcuts svg { width: 17px; height: 17px }
 .mcp-settings svg:first-child { color: var(--mint) }
 .mcp-settings svg:last-child { color: var(--hint); margin-left: auto }
-#mcp-updates span { color: var(--hint); font-size: 12px }
-#mcp-updates.fresh span { color: var(--mint) }
+#app-version { color: var(--hint); font-size: 12px }
+#app-updates.fresh span, #mcp-updates.fresh { color: var(--mint) }
 main:has(#mcp-panel:not([hidden])) { --panel-width: clamp(396px, 33vw, 512px) }
 
 #mcp-panel { display: flex; flex-direction: column; min-height: 0; flex: auto; padding: 0; overflow: hidden }
