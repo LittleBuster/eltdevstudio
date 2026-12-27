@@ -68,7 +68,7 @@ export function bundleSpice(build, notices) {
     mkdirSync(dirname(output), { recursive: true })
     copyFileSync(source, output)
     chmodSync(output, 0o755)
-    run('lipo', '-verify_arch', macArch, output)
+    run('lipo', output, '-verify_arch', macArch)
     const commands = run('otool', '-arch', macArch, '-l', output)
     const minOS = commands.match(/\bminos (\d+(?:\.\d+)*)/)?.[1]
     if (minOS && minimum.localeCompare(minOS, 'en', { numeric: true }) < 0) minimum = minOS
