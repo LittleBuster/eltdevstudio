@@ -180,6 +180,7 @@ const codex = createCodexPanel({
       sessionId: tab.session.id,
       title: tab.session.title,
       capture: () => tab.viewer.captureGuest(),
+      input: (input, signal) => tab.viewer.vmInput(input, signal),
     }
   },
   openMcp: () => {
@@ -245,11 +246,12 @@ function moveCodex(main: boolean) {
   button('codex').title = main ? 'Скрыть Codex и вернуться к экрану (⇧⌘J)' : 'Чат Codex (⇧⌘J)'
   if (main) {
     el('codex-main').querySelector('.panel-heading')!.append(el('codex-tools'))
-    el('codex-main').append(el('codex-panel'))
+    el('codex-conversation').append(el('codex-panel'))
   } else {
     aside.querySelector('.space')!.before(el('codex-tools'))
     el('display-panel').before(el('codex-panel'))
   }
+  codex.setMain(main)
 }
 button('codex-dock').onclick = () => {
   if (codexMain) {
@@ -808,7 +810,7 @@ document.addEventListener('pointermove', (e) => {
     if (e.clientY < 99) {
       window.clearTimeout(hideControls)
       hideControls = 0
-    } else if (!hideControls && !document.querySelector('header:hover, nav:hover')) scheduleHide()
+    } else if (!hideControls && !document.querySelector('header:hover, body > nav:hover')) scheduleHide()
   }
 })
 bridge.onFullscreen((on, restored) => {

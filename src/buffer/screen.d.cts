@@ -3,6 +3,17 @@ export const screenTool: {
   description: string
   inputSchema: { type: 'object'; properties: {}; additionalProperties: false }
 }
+export const vmInputTool: {
+  name: 'vm_input'
+  description: string
+  inputSchema: {
+    type: 'object'
+    properties: Record<string, unknown>
+    required: ['action']
+    additionalProperties: false
+  }
+}
+export { validInput } from '../vm-input.ts'
 export const attachmentTool: {
   name: 'read_chat_attachment'
   description: string

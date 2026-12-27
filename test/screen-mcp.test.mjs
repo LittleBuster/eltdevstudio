@@ -9,7 +9,8 @@ import { PassThrough } from 'node:stream'
 import test from 'node:test'
 import { crc32 } from 'node:zlib'
 import core from '../src/buffer/core/index.cjs'
-import { attachmentTool, listen, proxy, screenTool } from '../src/buffer/transport.ts'
+import { summaryFor } from '../src/buffer/core/dev-tools.cjs'
+import { attachmentTool, listen, proxy, screenTool, vmInputTool } from '../src/buffer/transport.ts'
 
 // Synthetic 2 × 2 black frames, no real VM or clipboard.
 const png =
@@ -19,10 +20,12 @@ const jpeg =
 const url = 'data:image/png;base64,' + png
 const name = 'capture_vm_screen'
 const attachment = 'read_chat_attachment'
+const vmInput = 'vm_input'
+const click = { action: 'click', x: 30, y: 80 }
 const file = randomUUID()
 const modes = { embedded: true, snapshotOnly: false, sessionEditsOnly: false }
 
-async function stdio(t, call, tools = [...core.allTools, screenTool, attachmentTool]) {
+async function stdio(t, call, tools = [...core.allTools, screenTool, attachmentTool, vmInputTool]) {
   const input = new PassThrough()
   const output = new PassThrough()
   const server = core.serveMcp({ version: 'test', tools, call, input, output })
@@ -46,7 +49,7 @@ async function stdio(t, call, tools = [...core.allTools, screenTool, attachmentT
   return ask
 }
 
-function host(t, call) {
+function host(t, call, flags = modes) {
   const root = mkdtempSync(join(tmpdir(), 'screen-mcp-'))
   const id = createHash('sha256').update(realpathSync(root)).digest('hex').slice(0, 32)
   const dir = join('/tmp', 'spicebridge512-' + id)
@@ -58,10 +61,14 @@ function host(t, call) {
     (token) => token === session.token,
   )
   const previous = process.env.SPICEBRIDGE_SESSION
-  process.env.SPICEBRIDGE_SESSION = session.token
-  const client = proxy(root, modes)
-  if (previous === undefined) delete process.env.SPICEBRIDGE_SESSION
-  else process.env.SPICEBRIDGE_SESSION = previous
+  let client
+  try {
+    process.env.SPICEBRIDGE_SESSION = session.token
+    client = proxy(root, flags)
+  } finally {
+    if (previous === undefined) delete process.env.SPICEBRIDGE_SESSION
+    else process.env.SPICEBRIDGE_SESSION = previous
+  }
   t.after(() => {
     client.close()
     stop()
@@ -70,6 +77,89 @@ function host(t, call) {
   })
   return { client, session, path: join(dir, 'host.sock') }
 }
+
+test('only embedded MCP offers VM Use, never the guest, external MCP or batch_query', async (t) => {
+  const external = await stdio(t, assert.fail, core.allTools)
+  const listed = (await external('tools/list')).result.tools
+  assert.equal(listed.length, 93)
+  assert.ok(!listed.some((tool) => tool.name === vmInput))
+  const request = { name: vmInput, arguments: click }
+  assert.equal((await external('tools/call', request)).error.code, -32602)
+  assert.throws(() => summaryFor('batch_query', { requests: [request] }), /только именованные запросы чтения/)
+  const guest = core.createSessionClient({})
+  t.after(() => guest.close())
+  await assert.rejects(guest(vmInput, click), /Неизвестный инструмент/)
+  // Even an inherited token must be ignored when the embedded flag is absent.
+  const { client } = host(t, assert.fail, { ...modes, embedded: false })
+  await assert.rejects(client.call(vmInput, click, new AbortController().signal), /Управление ВМ/)
+})
+
+test('embedded VM input forwards one bounded action and returns plain text', async (t) => {
+  const calls = []
+  const { client } = host(t, async (name, args) => {
+    calls.push({ name, args })
+    return 'OK'
+  })
+  const ask = await stdio(t, client.call)
+  const tools = (await ask('tools/list')).result.tools
+  const spec = tools.find((tool) => tool.name === vmInput)
+  assert.deepEqual(spec.inputSchema.required, ['action'])
+  assert.equal(spec.inputSchema.additionalProperties, false)
+  assert.equal(spec.inputSchema.properties.text.maxLength, 256)
+  assert.match(tools.find((tool) => tool.name === name).description, /VM Use/)
+  for (const args of [
+    { action: 'move', x: 0, y: 0 },
+    click,
+    { ...click, action: 'double_click', button: 'left' },
+    { action: 'drag', x: 10, y: 12, toX: 120, toY: 123 },
+    { action: 'scroll', x: 40, y: 22, delta: -20 },
+    { action: 'key', keys: ['ControlLeft', 'KeyC'] },
+    { action: 'type', text: 'a'.repeat(256) },
+  ]) {
+    const { result } = await ask('tools/call', { name: vmInput, arguments: args })
+    assert.deepEqual(result, { isError: false, content: [{ type: 'text', text: 'OK' }] })
+    assert.deepEqual(calls.splice(0), [{ name: vmInput, args }])
+  }
+})
+
+test('invalid input is rejected before forwarding at both stdio and proxy boundaries', async (t) => {
+  const { client } = host(t, assert.fail)
+  const ask = await stdio(t, assert.fail)
+  for (const args of [
+    null,
+    undefined,
+    [],
+    {},
+    { action: 'click' },
+    { ...click, sessionId: 'other' },
+    { ...click, action: 'move', button: 'left' },
+    { ...click, x: -1 },
+    { ...click, x: 1.5 },
+    { ...click, action: 'drag', toX: 3 },
+    { ...click, action: 'scroll', delta: 0 },
+    { action: 'key', keys: ['Enter', 'Enter'] },
+    { action: 'key', keys: ['unknown'] },
+    { action: 'type', text: 'abc\n' },
+    { action: 'type', text: 'x'.repeat(257) },
+    { action: 'type', text: 'abc', keys: ['Enter'] },
+  ]) {
+    assert.equal((await ask('tools/call', { name: vmInput, arguments: args })).error.code, -32602)
+    await assert.rejects(client.call(vmInput, args, new AbortController().signal), /Управление ВМ/)
+  }
+})
+
+test('revoking an embedded token stops new VM input on an existing socket', async (t) => {
+  let calls = 0
+  const { client, session } = host(t, async () => {
+    calls++
+    return 'OK'
+  })
+  const send = () => client.call(vmInput, click, new AbortController().signal)
+  assert.equal(await send(), 'OK')
+  session.token = randomUUID()
+  await assert.rejects(send())
+  assert.equal(calls, 1)
+})
 
 test('screen capture accepts no arguments and emits an image only for embedded MCP', async (t) => {
   const external = await stdio(t, assert.fail, core.allTools)
@@ -228,31 +318,47 @@ test(
       calls++
       return url
     })
+    async function rejected(overrides, call) {
+      const hello = { type: 'hello', ...modes, screenToken: session.token, ...overrides }
+      const socket = createConnection(path)
+      socket.on('data', () => assert.fail('Unexpected data from a private tool'))
+      socket.write(JSON.stringify(hello) + '\n' + JSON.stringify({ type: 'call', ...call }) + '\n')
+      await once(socket, 'close')
+    }
     for (const [overrides, args] of [
       [{ embedded: false }],
+      [{ screenToken: undefined }],
       [{ screenToken: null }],
       [{ screenToken: randomUUID() }],
       [{ snapshotOnly: true }],
       [{ sessionEditsOnly: true }],
       [{}, { sessionId: 'other' }],
     ]) {
-      const hello = { type: 'hello', ...modes, screenToken: session.token, ...overrides }
       for (const call of [
         { name, args: args ?? {} },
         { name: attachment, args: { id: file, mode: 'text', ...args } },
-      ]) {
-        const socket = createConnection(path)
-        socket.on('data', () => assert.fail('Unexpected data from a private tool'))
-        socket.write(JSON.stringify(hello) + '\n' + JSON.stringify({ type: 'call', ...call }) + '\n')
-        await once(socket, 'close')
-      }
+        { name: vmInput, args: { ...click, ...args } },
+      ])
+        await rejected(overrides, call)
     }
+    // Bypass both the stdio validator and proxy. The listening socket must
+    // enforce the same limits even for a properly authenticated child.
+    for (const payload of [
+      { args: { action: 'type', text: 'a'.repeat(257) } },
+      { args: { action: 'key', keys: ['KeyA', 'KeyA'] } },
+      { args: click, sessionId: 'other' },
+    ])
+      await rejected({}, { name: vmInput, ...payload })
     assert.equal(calls, 0)
   },
 )
 
-test('a session change withholds late replies from both private tools', async (t) => {
-  for (const params of [{ name }, { name: attachment, arguments: { id: file, mode: 'text' } }]) {
+test('a session change withholds late replies from all private tools', async (t) => {
+  for (const params of [
+    { name },
+    { name: attachment, arguments: { id: file, mode: 'text' } },
+    { name: vmInput, arguments: click },
+  ]) {
     const { client, session } = host(t, async () => {
       session.token = randomUUID()
       return url

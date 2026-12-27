@@ -779,6 +779,7 @@ test('App Server policy rejects host access and a private stdio mock verifies ha
     'const send = data => console.log(JSON.stringify(data))',
     "require('node:readline').createInterface({input:process.stdin}).on('line',line=>{",
     '  const m=JSON.parse(line)',
+    "  if(m.method==='account/rateLimits/read')return",
     "  if(m.method==='initialize')send({id:m.id,result:{userAgent:'mock'}})",
     "  else if(m.method==='initialized')send({id:9001,method:'item/commandExecution/requestApproval',params:{}})",
     "  else if(m.id===9001)send({method:'denied',params:{decision:m.result.decision}})",
@@ -797,8 +798,497 @@ test('App Server policy rejects host access and a private stdio mock verifies ha
   assert.equal(env.home, paths.home)
   assert.equal(env.config, paths.config)
   assert.deepEqual(env.args, ['app-server', '--strict-config'])
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const timeout = assert.rejects(server.rpc('account/rateLimits/read'), /вовремя/)
+  t.mock.timers.tick(12_000)
+  await timeout
+  t.mock.timers.reset()
+  // A background usage timeout cannot terminate a live App Server.
   await server.rpc('flush')
   assert.deepEqual(notifications, [{ method: 'denied', params: { decision: 'decline' } }])
   await server.close()
   await assert.rejects(server.rpc('inspect'))
+})
+
+test('projects group drafts and live chats locally while Codex and MCP keep the same scope', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'sb-chat-projects-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const f = fixture(t, account, preferences(root), { projectRoot: root })
+  await f.request('start')
+  await f.request('history')
+  const created = await f.request('createProject', { name: 'Local project' })
+  const [{ id: projectId }] = created.projects
+  assert.equal(created.projectId, undefined)
+  assert.equal(created.threads[0].projectId, undefined)
+  assert.equal((await f.request('new', { projectId })).projectId, projectId)
+  assert.equal(f.calls('thread/start').length, 0)
+  const pending = Promise.withResolvers()
+  f.handlers['turn/start'] = () => pending.promise
+  const send = f.request('send', { text: 'First question' })
+  await tick()
+  const live = await f.request('state')
+  assert.equal(live.threadId, 'current')
+  assert.equal(live.projectId, projectId)
+  assert.equal(live.threads[0].id, 'current')
+  assert.equal(live.threads[0].title, 'First question')
+  assert.equal(live.threads[0].projectId, projectId)
+  assert.equal(f.calls('thread/start')[0].cwd, cwd)
+  assert.doesNotMatch(JSON.stringify([...f.calls('thread/start'), ...f.calls('turn/start')]), /Local project/)
+  pending.resolve({ turn: { id: 'turn' } })
+  await send
+  f.turn('turn/completed', { turn: { id: 'turn', status: 'completed' } })
+  await tick()
+  assert.equal((await f.request('state')).threads[0].id, 'current')
+  const another = await f.request('createProject', { name: 'Another' })
+  const nextId = another.projects[0].id
+  assert.equal(another.threadId, 'current')
+  assert.equal(another.projectId, projectId)
+  assert.equal((await f.request('new', { projectId: 'stale' })).threadId, 'current')
+  assert.equal(f.calls('thread/unsubscribe').length, 0)
+  assert.ok((await f.request('moveThread', { id: 'unknown', projectId })).error)
+  assert.ok((await f.request('renameThread', { id: 'unknown', name: 'Unknown' })).error)
+  await f.request('renameThread', { id: 'current', name: 'Local title' })
+  await f.request('renameProject', { id: nextId, name: 'Another project' })
+  const moved = await f.request('moveThread', { id: 'current', projectId: nextId })
+  assert.equal(moved.projectId, nextId)
+  assert.equal(moved.threads[0].projectId, nextId)
+  assert.equal(moved.threads[0].title, 'Local title')
+  assert.deepEqual(f.operations, [])
+  assert.equal(f.calls('turn/start').length, 1)
+  f.chat.close()
+
+  const g = fixture(t, account, preferences(root), { projectRoot: root })
+  g.handlers['thread/list'] = ({ cursor }) =>
+    cursor
+      ? { data: [{ id: 'current', cwd, preview: 'Server title' }] }
+      : { data: [{ id: 'old', cwd, preview: 'Older' }], nextCursor: 'second' }
+  g.handlers['thread/resume'] = () => ({ ...scope, thread: { id: 'current', cwd } })
+  const restored = await g.request('start')
+  assert.equal(restored.threadId, 'current')
+  assert.equal(restored.projectId, nextId)
+  assert.equal(restored.projects[0].name, 'Another project')
+  assert.equal(restored.threads[1].title, 'Local title')
+  assert.equal(restored.threads[0].projectId, undefined)
+  const removed = await g.request('removeProject', { id: nextId })
+  assert.equal(removed.threadId, 'current')
+  assert.equal(removed.projectId, undefined)
+  assert.equal(removed.threads[1].projectId, undefined)
+  assert.equal(removed.threads[1].title, 'Local title')
+  assert.equal(removed.threads.length, 2)
+  assert.equal(g.calls('turn/start').length, 0)
+  await g.request('new', { projectId })
+  assert.equal((await g.request('new')).projectId, undefined)
+})
+
+test('thread history follows cursors within the same account and cwd, dropping duplicates and cycles', async (t) => {
+  const f = fixture(t)
+  await f.request('start')
+  f.handlers['thread/list'] = ({ cursor }) =>
+    !cursor
+      ? { data: [{ id: 'recent', cwd, preview: 'Recent' }], nextCursor: 'older' }
+      : {
+          data: [
+            { id: 'recent', cwd },
+            { id: 'other', cwd: '/foreign' },
+            { id: 'old', cwd },
+          ],
+          nextCursor: 'older',
+        }
+  const state = await f.request('history')
+  const calls = f.calls('thread/list').slice(1)
+  assert.deepEqual(
+    calls.map((p) => p.cursor),
+    [undefined, 'older'],
+  )
+  for (const page of calls) {
+    assert.equal(page.currentAccountOnly, true)
+    assert.equal(page.cwd, cwd)
+    assert.equal(page.limit, 100)
+    assert.deepEqual(page.sourceKinds, ['vscode', 'appServer'])
+  }
+  assert.deepEqual(
+    state.threads.map((row) => row.id),
+    ['recent', 'old'],
+  )
+  assert.equal(state.threads[0].title, 'Recent')
+  await f.request('resume', { id: 'other' })
+  assert.equal(f.calls('thread/resume').length, 0)
+})
+
+test('logout forgets projects and an old history request cannot cross into a new workspace', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'sb-chat-workspaces-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const f = fixture(t, account, undefined, { projectRoot: root })
+  const stale = Promise.withResolvers()
+  f.handlers['thread/list'] = () => stale.promise
+  await f.request('start')
+  const { projects } = await f.request('createProject', { name: 'QA' })
+  await f.request('new', { projectId: projects[0].id })
+  const out = await f.request('logout')
+  assert.deepEqual(out.projects, [])
+  assert.equal(out.projectId, undefined)
+  assert.ok((await f.request('createProject', { name: 'Forbidden' })).error)
+  f.handlers['account/read'] = () => ({ account: { ...account, workspaceName: 'Personal' } })
+  f.handlers['thread/list'] = () => ({ data: [{ id: 'personal', cwd }] })
+  await f.request('login')
+  f.emit('account/login/completed', { loginId: 'chatgpt-id', success: true })
+  await tick()
+  stale.resolve({ data: [{ id: 'stale', cwd }] })
+  await tick()
+  const next = await f.request('state')
+  assert.equal(next.status, 'ready')
+  assert.equal(next.projectId, undefined)
+  assert.deepEqual(next.projects, [])
+  assert.deepEqual(
+    next.threads.map((t) => t.id),
+    ['personal'],
+  )
+})
+
+const vmClick = { action: 'click', x: 7, y: 8 }
+
+test('VM Use enables repeated screen and input calls for the same chat and VM only during each turn', async (t) => {
+  const calls = []
+  const f = fixture(t, account, undefined, {
+    screenSession: () => vm.id,
+    async requestScreen(id, signal, automatic) {
+      signal.throwIfAborted()
+      calls.push({ id, automatic })
+      return image.url
+    },
+    async requestInput(id, input, signal) {
+      signal.throwIfAborted()
+      calls.push({ id, input })
+    },
+  })
+  f.setVm(undefined)
+  await f.request('start')
+  const allow = await f.request('vmUse', { sessionId: vm.id })
+  assert.equal(allow.vmUse, vm.id)
+  await assert.rejects(f.invoke('vm_input', vmClick))
+  await assert.rejects(f.invoke(capture))
+  await f.request('send', { text: 'Show the active window', image })
+  const first = f.calls('turn/start')[0]
+  assert.equal(first.additionalContext.vmUse.kind, 'application')
+  assert.match(first.additionalContext.vmUse.value, /enabled/)
+  assert.equal(first.input[0].text, 'Show the active window')
+  await assert.rejects(f.invoke('vm_input', { ...vmClick, x: -1 }))
+  await assert.rejects(f.invoke('vm_input', { ...vmClick, text: 'extra' }))
+  assert.equal(await f.invoke(capture), image.url)
+  assert.equal(await f.invoke('vm_input', vmClick), 'Выполнено')
+  assert.equal(await f.invoke(capture), image.url)
+  assert.deepEqual(calls, [
+    { id: vm.id, automatic: true },
+    { id: vm.id, input: vmClick },
+    { id: vm.id, automatic: true },
+  ])
+  await assert.rejects(f.invoke('git_status'))
+  f.turn('turn/completed', { turn: { id: 'turn', status: 'completed' } })
+  assert.equal((await f.request('state')).vmUse, vm.id)
+  await assert.rejects(f.invoke('vm_input', vmClick))
+  await f.request('send', { text: 'Continue' })
+  assert.match(f.calls('turn/start')[1].additionalContext.vmUse.value, /enabled/)
+  assert.equal(await f.invoke(capture), image.url)
+  assert.equal((await f.request('vmUse')).vmUse, undefined)
+  await assert.rejects(f.invoke(capture))
+  await assert.rejects(f.invoke('vm_input', vmClick))
+  assert.ok((await f.request('vmUse', { sessionId: vm.id })).error)
+  f.turn('turn/completed', { turn: { id: 'turn', status: 'completed' } })
+  await f.request('send', { text: 'Show just once' })
+  assert.match(f.calls('turn/start')[2].additionalContext.vmUse.value, /disabled/)
+  await assert.rejects(f.invoke('vm_input', vmClick))
+  await f.invoke(capture)
+  await assert.rejects(f.invoke(capture))
+  assert.deepEqual(calls.at(-1), { id: vm.id, automatic: false })
+  assert.deepEqual(f.operations, [])
+  assert.doesNotMatch(JSON.stringify(f.events), /data:image|VM Use is (enabled|disabled)/)
+})
+
+test('VM Use requires an active VM and vision, is never persisted and is revoked even between turns', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'sb-chat-vm-use-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  let screen = vm.id
+  const options = { screenSession: () => screen, projectRoot: root }
+  const f = fixture(t, account, preferences(root), options)
+  const enable = () => f.request('vmUse', { sessionId: vm.id })
+  assert.ok((await enable()).error)
+  await f.request('start')
+  await f.request('history')
+  for (const bad of [false, null, '', 'other'])
+    assert.ok((await f.request('vmUse', { sessionId: bad })).error)
+  f.setVm({ id: 'other', title: 'Other' })
+  assert.ok((await enable()).error)
+  f.setVm(vm)
+  assert.equal((await enable()).vmUse, vm.id)
+  assert.equal((await f.request('model', { id: 'one' })).vmUse, undefined)
+  assert.ok((await enable()).error)
+  await f.request('model', { id: 'two' })
+  await enable()
+  screen = undefined
+  f.chat.targetChanged()
+  screen = vm.id
+  f.chat.targetChanged()
+  assert.equal((await f.request('state')).vmUse, undefined)
+  await enable()
+  assert.equal((await f.request('new')).vmUse, undefined)
+  await enable()
+  f.handlers['thread/resume'] = () => ({ ...scope, thread: { id: 'prev', cwd } })
+  assert.equal((await f.request('resume', { id: 'prev' })).vmUse, undefined)
+  await enable()
+  const restored = fixture(t, account, preferences(root), options)
+  restored.handlers['thread/resume'] = f.handlers['thread/resume']
+  assert.equal((await restored.request('start')).vmUse, undefined)
+  assert.equal((await f.request('logout')).vmUse, undefined)
+})
+
+test('VM Use serializes input and captures and rejects stale replies after cancellation, stop, disconnect and close', async (t) => {
+  for (const reason of ['off', 'stop', 'switch', 'disconnect', 'stale', 'complete', 'close', 'cancel']) {
+    let current = vm.id
+    let pending
+    const caller = new AbortController()
+    const result = Promise.withResolvers()
+    const f = fixture(t, account, undefined, {
+      screenSession: () => current,
+      requestInput(id, input, signal) {
+        assert.equal(id, vm.id)
+        assert.deepEqual(input, vmClick)
+        pending = signal
+        return result.promise
+      },
+      requestScreen: async () => image.url,
+    })
+    await f.request('start')
+    await f.request('vmUse', { sessionId: vm.id })
+    await f.request('send', { text: 'Click' })
+    const task = f.invoke('vm_input', vmClick, caller.signal)
+    assert.equal(pending.aborted, false, reason)
+    await assert.rejects(f.invoke(capture))
+    await assert.rejects(f.invoke('vm_input', vmClick))
+    if (reason === 'off') await f.request('vmUse')
+    if (reason === 'stop') await f.request('stop')
+    if (reason === 'switch' || reason === 'stale') current = 'other'
+    if (reason === 'disconnect') current = undefined
+    if (reason === 'switch' || reason === 'disconnect') f.chat.targetChanged()
+    if (reason === 'complete') f.turn('turn/completed', { turn: { id: 'turn', status: 'completed' } })
+    if (reason === 'close') f.chat.close()
+    if (reason === 'cancel') caller.abort()
+    assert.equal(pending.aborted, reason !== 'stale', reason)
+    result.resolve()
+    await assert.rejects(task, /отменён/, reason)
+    if (['off', 'stop', 'switch', 'disconnect'].includes(reason))
+      assert.equal((await f.request('state')).vmUse, undefined, reason)
+    assert.deepEqual(f.operations, [])
+  }
+})
+
+test('automatic captures abort on revoke and VM input values cannot leak through tool errors', async (t) => {
+  const secret = 'private-input-value'
+  const f = fixture(t, account, undefined, {
+    screenSession: () => vm.id,
+    requestInput: async () => {
+      throw Error(secret)
+    },
+    requestScreen: async (id, signal, automatic) => {
+      assert.equal(automatic, true)
+      return new Promise((resolve) =>
+        signal.addEventListener('abort', () => resolve(image.url), { once: true }),
+      )
+    },
+  })
+  await f.request('start')
+  await f.request('vmUse', { sessionId: vm.id })
+  await f.request('send', { text: 'Input test' })
+  await assert.rejects(f.invoke('vm_input', { action: 'type', text: secret }), /Ввод в ВМ не выполнен/)
+  f.turn('item/completed', {
+    item: {
+      id: 'private-tool',
+      type: 'mcpToolCall',
+      tool: 'vm_input',
+      arguments: { text: secret },
+      status: 'failed',
+      error: { message: secret },
+    },
+  })
+  const screenshot = f.invoke(capture)
+  await assert.rejects(f.invoke('vm_input', vmClick))
+  await f.request('vmUse')
+  await assert.rejects(screenshot, /отменён/)
+  assert.doesNotMatch(JSON.stringify(f.events), /private-input-value|data:image/)
+})
+
+test('older servers can still chat after explicitly rejecting additionalContext, without replaying VM Use or uncertain turns', async (t) => {
+  for (const reason of ['unsupported', 'active', 'timeout']) {
+    const f = fixture(t, account, undefined, { screenSession: () => vm.id })
+    f.handlers['turn/start'] = (params) => {
+      if (!params.additionalContext) return { turn: { id: 'turn' } }
+      if (reason === 'timeout') throw Error('Timeout waiting for additionalContext')
+      throw Object.assign(Error('unknown field additionalContext'), { code: -32602 })
+    }
+    await f.request('start')
+    if (reason === 'active') await f.request('vmUse', { sessionId: vm.id })
+    const sent = await f.request('send', { text: 'Question' })
+    assert.equal(sent.running, reason === 'unsupported')
+    assert.equal(f.calls('turn/start').length, reason === 'unsupported' ? 2 : 1)
+    assert.equal(sent.vmUse, undefined)
+    if (reason === 'active') {
+      assert.match(sent.items.at(-1).text, /не поддерживает/)
+      assert.ok((await f.request('vmUse', { sessionId: vm.id })).error)
+      assert.equal((await f.request('send', { text: 'Ordinary question' })).running, true)
+    }
+  }
+})
+
+const quotas = 'account/rateLimits/read'
+const quotaUpdate = 'account/rateLimits/updated'
+const weekly = (usedPercent, resetsAt) => ({ usedPercent, resetsAt, windowDurationMins: 10080 })
+
+test('weekly usage reads only the Codex seven-day bucket and keeps sparse notifications separate from shorter or model-specific windows', async (t) => {
+  const resetsAt = Math.floor(Date.now() / 1000) + 3600
+  const f = fixture(t)
+  const fiveHours = { windowDurationMins: 300, usedPercent: 99, resetsAt }
+  f.handlers[quotas] = () => ({
+    accountId: 'private-account',
+    rateLimitsByLimitId: {
+      other: { primary: weekly(90) },
+      codex: { primary: fiveHours, secondary: weekly(14, resetsAt) },
+    },
+    rateLimits: { limitId: 'other', primary: weekly(73) },
+    rateLimitResetCredits: { availableCount: 123 },
+  })
+  await f.request('start')
+  await tick()
+  const expected = { remaining: 86, resetsAt: resetsAt * 1000 }
+  assert.deepEqual(f.calls(quotas), [{ excludeResetCreditDetails: true }])
+  assert.deepEqual((await f.request('state')).weekly, expected)
+  for (const rateLimits of [
+    { limitId: 'other', primary: weekly(4) },
+    { primary: fiveHours, secondary: null },
+    { primary: { usedPercent: 11 } },
+    { secondary: weekly(null) },
+    { secondary: weekly('14') },
+    { primary: weekly(-2) },
+    { primary: weekly(120) },
+    { primary: weekly(20, resetsAt - 4000) },
+    { primary: weekly(20, resetsAt * 1000) },
+    { primary: weekly(20, resetsAt - 200) },
+    { individualLimit: { remainingPercent: 80 } },
+  ]) {
+    f.emit(quotaUpdate, { rateLimits })
+    assert.deepEqual((await f.request('state')).weekly, expected)
+  }
+  f.emit(quotaUpdate, { rateLimits: { limitId: 'codex', primary: weekly(100, null) } })
+  assert.deepEqual((await f.request('state')).weekly, { ...expected, remaining: 0 })
+  f.handlers[quotas] = () => ({ rateLimits: { primary: weekly(0, resetsAt + 10080 * 60) } })
+  assert.deepEqual((await f.request('usage')).weekly, {
+    remaining: 100,
+    resetsAt: (resetsAt + 10080 * 60) * 1000,
+  })
+  assert.doesNotMatch(JSON.stringify(f.events), /private-account|rateLimitResetCredits|usedPercent/)
+})
+
+test('quota reads never block a turn, duplicate a pending poll, clear chat errors or replace newer live readings', async (t) => {
+  const f = fixture(t)
+  const pending = Promise.withResolvers()
+  f.handlers[quotas] = () => pending.promise
+  const running = await f.ask()
+  assert.equal(running.running, true)
+  assert.equal(running.weekly, undefined)
+  f.turn('error', { error: { message: 'Keep this chat error' } })
+  const one = f.request('usage')
+  const two = f.request('usage')
+  assert.equal(f.calls(quotas).length, 1)
+  assert.equal((await f.request('state')).loading, false)
+  f.emit(quotaUpdate, { rateLimits: { secondary: weekly(37) } })
+  pending.resolve({ rateLimits: { secondary: weekly(10) } })
+  for (const state of await Promise.all([one, two])) {
+    assert.deepEqual(state.weekly, { remaining: 63 })
+    assert.equal(state.error, 'Keep this chat error')
+    assert.equal(state.running, true)
+  }
+  f.handlers[quotas] = () => {
+    throw Error('private usage failure')
+  }
+  const after = await f.request('usage')
+  assert.deepEqual(after.weekly, { remaining: 63 })
+  assert.equal(after.error, 'Keep this chat error')
+  assert.doesNotMatch(JSON.stringify(f.events), /private usage failure/)
+})
+
+test('pending usage cannot leak across logout, account changes or signed-out notifications', async (t) => {
+  const f = fixture(t)
+  const stale = Promise.withResolvers()
+  f.handlers[quotas] = () => stale.promise
+  await f.request('start')
+  f.emit(quotaUpdate, { rateLimits: { primary: weekly(2) } })
+  assert.equal((await f.request('logout')).weekly, undefined)
+  f.emit(quotaUpdate, { rateLimits: { primary: weekly(71) } })
+  assert.equal((await f.request('usage')).weekly, undefined)
+  assert.equal(f.calls(quotas).length, 1)
+  f.handlers['account/read'] = () => ({ account: { ...account, email: 'another@example.invalid' } })
+  f.handlers[quotas] = () => ({ rateLimits: { primary: weekly(56) } })
+  await f.request('login')
+  f.emit('account/login/completed', { loginId: 'chatgpt-id', success: true })
+  await tick()
+  stale.resolve({ rateLimits: { primary: weekly(5) } })
+  await tick()
+  assert.deepEqual((await f.request('state')).weekly, { remaining: 44 })
+  f.emit('account/updated', { authMode: null })
+  assert.equal((await f.request('state')).weekly, undefined)
+})
+
+test('weekly reset immediately expires old percentages and schedules just one retry for lagging data', async (t) => {
+  const start = 2_000_000_000
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: start * 1000 })
+  const f = fixture(t)
+  f.handlers[quotas] = () => ({ rateLimits: { secondary: weekly(85, start + 10) } })
+  await f.request('start')
+  await tick()
+  assert.equal((await f.request('state')).weekly.remaining, 15)
+  t.mock.timers.tick(9999)
+  assert.equal(f.calls(quotas).length, 1)
+  t.mock.timers.tick(1)
+  await tick()
+  assert.equal(f.calls(quotas).length, 2)
+  assert.equal((await f.request('state')).weekly, undefined)
+  f.handlers[quotas] = () => ({ rateLimits: { secondary: weekly(1, start + 604800) } })
+  t.mock.timers.tick(60_000)
+  await tick()
+  assert.equal(f.calls(quotas).length, 3)
+  assert.deepEqual((await f.request('state')).weekly, { remaining: 99, resetsAt: (start + 604800) * 1000 })
+  await f.request('logout')
+  t.mock.timers.tick(604800000)
+  assert.equal(f.calls(quotas).length, 3)
+})
+
+test('turn completion coalesces fallback reads and a live weekly update suppresses polling', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 2_000_000_000_000 })
+  const f = fixture(t)
+  await f.ask()
+  const finish = () => f.turn('turn/completed', { turn: { id: 'turn', status: 'completed' } })
+  finish()
+  await f.request('send', { text: 'Again' })
+  finish()
+  t.mock.timers.tick(59_999)
+  assert.equal(f.calls(quotas).length, 1)
+  t.mock.timers.tick(1)
+  await tick()
+  assert.equal(f.calls(quotas).length, 2)
+  await f.request('send', { text: 'With live usage' })
+  f.emit(quotaUpdate, { rateLimits: { primary: weekly(45) } })
+  finish()
+  t.mock.timers.tick(120_000)
+  assert.equal(f.calls(quotas).length, 2)
+})
+
+test('a late initial usage snapshot can fill a missing reset date but cannot overwrite the live percentage', async (t) => {
+  const resetsAt = Math.floor(Date.now() / 1000) + 3600
+  const f = fixture(t)
+  const pending = Promise.withResolvers()
+  f.handlers[quotas] = () => pending.promise
+  await f.request('start')
+  f.emit(quotaUpdate, { rateLimits: { secondary: weekly(48) } })
+  assert.deepEqual((await f.request('state')).weekly, { remaining: 52 })
+  pending.resolve({ rateLimits: { secondary: weekly(22, resetsAt) } })
+  await tick()
+  assert.deepEqual((await f.request('state')).weekly, { remaining: 52, resetsAt: resetsAt * 1000 })
 })

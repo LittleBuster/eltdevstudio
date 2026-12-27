@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createScreenRequests } from '../src/codex/screen.ts'
+import { createScreenRequests, createVmInputRequests } from '../src/codex/screen.ts'
 
 // A synthetic 2 × 2 PNG. No viewer, native clipboard or VM is needed.
 const image =
@@ -89,4 +89,54 @@ test('90 seconds without approval cancels only the expired request and ignores i
   reply(events[0].id, 'alpha', image)
   reply(events[2].id, 'alpha')
   await assert.rejects(next, /не передан/)
+})
+
+test('automatic captures carry an explicit flag and expire without a manual preview', async (t) => {
+  const { events, request, reply, signal } = fixture(t)
+  const first = request('alpha', signal, true)
+  assert.equal(events[0].automatic, true)
+  reply(events[0].id, 'alpha', image)
+  assert.equal(await first, image)
+  const second = request('alpha', signal, true)
+  t.mock.timers.tick(10000)
+  await assert.rejects(second, /не передан/)
+  assert.deepEqual(events[2], { id: events[1].id, sessionId: 'alpha', cancel: true })
+})
+
+test('VM input IPC validates the session, rejects late and concurrent replies and omits text from cancellation', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let active = 'alpha'
+  const events = []
+  const { request, reply } = createVmInputRequests(
+    () => active,
+    (event) => events.push(event),
+  )
+  const controller = new AbortController()
+  const input = { action: 'type', text: 'private' }
+  const send = () => request('alpha', input, controller.signal)
+  const one = send()
+  const { id } = events[0]
+  assert.deepEqual(events[0], { id, sessionId: 'alpha', input })
+  await assert.rejects(send(), /недоступен/)
+  reply('unknown', 'alpha', 'invalid')
+  reply(id, 'alpha')
+  await one
+  const expired = send()
+  reply(id, 'alpha')
+  t.mock.timers.tick(10000)
+  await assert.rejects(expired, /не выполнен/)
+  assert.deepEqual(events[2], { id: events[1].id, sessionId: 'alpha', cancel: true })
+  const failed = send()
+  reply(events.at(-1).id, 'alpha', input.text)
+  await assert.rejects(failed, { message: 'Ввод в ВМ не выполнен.' })
+  const stale = send()
+  active = 'other'
+  reply(events.at(-1).id, 'alpha')
+  await assert.rejects(stale)
+  await assert.rejects(send())
+  active = 'alpha'
+  const aborted = send()
+  controller.abort()
+  await assert.rejects(aborted)
+  assert.deepEqual(events.at(-1), { id: events.at(-2).id, sessionId: 'alpha', cancel: true })
 })

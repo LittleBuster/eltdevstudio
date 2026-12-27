@@ -1,5 +1,7 @@
 import type { Client, Frame, Input, ServerEvent } from '../shared'
 import type { Session } from '../vv'
+import type { VmInput } from '../vm-input'
+import { playVmInput } from './vm-input'
 import type { SessionDisplay } from './session-display'
 import { Display, createDisplay, guestCanvas, type Filter } from './display'
 import {
@@ -97,6 +99,7 @@ export class Viewer {
   private port?: MessagePort
   private capture?: PromiseWithResolvers<Frame>
   private captureId = 0
+  private vmAction?: AbortController
   private observer: ResizeObserver
   private cleanup = new AbortController()
   private active = false
@@ -185,8 +188,12 @@ export class Viewer {
   private publish() {
     this.onStats?.({ ...this.stats })
   }
+  private cancelGuestRequests(message: string) {
+    this.vmAction?.abort()
+    this.capture?.reject(Error(message))
+  }
   attach(port: MessagePort) {
-    this.capture?.reject(Error('Подключение к виртуальной машине изменилось.'))
+    this.cancelGuestRequests('Подключение к виртуальной машине изменилось.')
     this.port?.close()
     this.port = port
     port.onmessage = (e) => {
@@ -209,7 +216,7 @@ export class Viewer {
         break
       case 'error':
       case 'disconnected':
-        this.capture?.reject(Error('Соединение с виртуальной машиной прервано.'))
+        this.cancelGuestRequests('Соединение с виртуальной машиной прервано.')
         window.clearTimeout(this.timeout)
         this.release()
         s.state = ev.type
@@ -235,6 +242,7 @@ export class Viewer {
         s.audio = ev.available
         break
       case 'mouseMode':
+        if (this.relative !== ev.relative) this.vmAction?.abort()
         this.relative = ev.relative
         if (!this.relative && this.locked) document.exitPointerLock()
         this.updateCursor()
@@ -271,6 +279,7 @@ export class Viewer {
         this.send(['ack'])
         if (ev.captureId === this.captureId) this.capture?.resolve(ev)
         if (changed) {
+          this.vmAction?.abort()
           this.publish()
           this.layout()
           // A guest resize (including auto-fit while opening a panel) must
@@ -358,7 +367,7 @@ export class Viewer {
     this.publish()
   }
   activate(on: boolean, visible = on) {
-    if (!on) this.capture?.reject(Error('Вкладка виртуальной машины сменилась.'))
+    if (!on) this.cancelGuestRequests('Вкладка виртуальной машины сменилась.')
     this.active = on
     this.send(['mute', !on || this.stats.muted])
     bridge.active(this.session.id, on)
@@ -376,7 +385,7 @@ export class Viewer {
     this.resizeGuest()
   }
   reconnect() {
-    this.capture?.reject(Error('Виртуальная машина переподключается.'))
+    this.cancelGuestRequests('Виртуальная машина переподключается.')
     clearTimeout(this.timeout)
     this.release()
     this.port?.close()
@@ -400,7 +409,7 @@ export class Viewer {
     }, 45000)
   }
   destroy() {
-    this.capture?.reject(Error('Вкладка виртуальной машины закрыта.'))
+    this.cancelGuestRequests('Вкладка виртуальной машины закрыта.')
     this.release()
     this.port?.close()
     this.port = undefined
@@ -445,6 +454,7 @@ export class Viewer {
     this.setZoom(size)
   }
   selectArea() {
+    this.vmAction?.abort()
     this.release()
     this.selecting = true
     this.focus()
@@ -472,6 +482,27 @@ export class Viewer {
         400,
       ),
     )
+  }
+  async vmInput(input: VmInput, signal: AbortSignal): Promise<void> {
+    // The local Codex panel may cover the canvas. Bind the command to the
+    // active guest's current port, never the focused element on the Mac.
+    const port = this.port
+    const { state, width, height } = this.stats
+    if (!this.active || !port || state !== 'connected' || !width || !height)
+      throw Error('Для управления нужен активный экран ВМ.')
+    if (this.vmAction || this.buttons || this.pressed.size || this.selecting || this.locked || this.drag)
+      throw Error('Ввод в ВМ занят. Дождитесь завершения текущего действия.')
+    const controller = (this.vmAction = new AbortController())
+    try {
+      await playVmInput(
+        input,
+        { width, height, relative: this.relative },
+        (event) => port.postMessage(event),
+        AbortSignal.any([signal, controller.signal]),
+      )
+    } finally {
+      this.vmAction = undefined
+    }
   }
   async captureGuest(): Promise<HTMLCanvasElement> {
     const port = this.port
@@ -506,6 +537,7 @@ export class Viewer {
     if (!this.visible) return
     const list = shortcuts[name]
     if (!list) return
+    this.vmAction?.abort()
     this.releaseKeys()
     for (const n of list) this.send(['key', n, true])
     for (const n of [...list].reverse()) this.send(['key', n, false])
@@ -545,6 +577,7 @@ export class Viewer {
       if (!this.visible || !this.stats.width || e.button > 2) return
       const p = point(e)
       if (!inside(p) && !this.locked) return
+      this.vmAction?.abort()
       this.focus()
       if (this.selecting || e.altKey) {
         this.releaseKeys()
@@ -581,6 +614,7 @@ export class Viewer {
         return
       }
       if (!this.stats.width || this.selecting) return
+      if (inside(p)) this.vmAction?.abort()
       if (this.locked) this.send(['motion', e.movementX, e.movementY, this.buttons])
       else if (this.buttons || inside(p)) move(p)
     }
@@ -600,6 +634,7 @@ export class Viewer {
     }
     c.onwheel = (e) => {
       if (!this.visible) return
+      this.vmAction?.abort()
       e.preventDefault()
       if (e.metaKey || (e.ctrlKey && !this.pressed.has(29) && !this.pressed.has(0x11d))) {
         this.zoomBy(Math.exp(clamp(-e.deltaY * 0.008, -0.36, 0.36)), point(e))
@@ -616,6 +651,7 @@ export class Viewer {
     }
     c.onkeydown = (e) => {
       if (!this.visible) return
+      this.vmAction?.abort()
       if (e.code === 'Escape') {
         if (this.selecting || this.drag || this.locked) {
           e.preventDefault()

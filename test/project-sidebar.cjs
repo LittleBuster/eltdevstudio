@@ -1,0 +1,438 @@
+// npm run test:projects after building the UI. No VM, Codex CLI or sign-in required.
+const assert = require('node:assert/strict')
+const child = require('node:child_process')
+const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = require('node:fs')
+const { tmpdir } = require('node:os')
+const { join } = require('node:path')
+
+if (!process.versions.electron) {
+  const profile = mkdtempSync(join(tmpdir(), 'spicebridge-projects-'))
+  try {
+    const { error, status } = child.spawnSync(require('electron'), [__filename, profile], {
+      stdio: 'inherit',
+      timeout: 30000,
+    })
+    if (error) throw error
+    assert.equal(status, 0, 'Electron project sidebar test failed')
+  } finally {
+    rmSync(profile, { recursive: true, force: true, maxRetries: 3 })
+  }
+  return
+}
+
+const { app, ipcMain } = require('electron')
+const profile = process.argv.at(-1)
+assert.ok(profile.startsWith(join(tmpdir(), 'spicebridge-projects-')), 'Run with npm run test:projects')
+app.setPath('userData', profile)
+app.setPath('sessionData', profile)
+app.setActivationPolicy('prohibited')
+// Block startup version checks as well as the actual app-server.
+function offline() {
+  throw Error('Offline UI test')
+}
+global.fetch = offline
+child.execFile = offline
+child.spawn = offline
+
+const threads = [
+  ['header', 'Заголовок кадра', 'protocol'],
+  ['timeout', 'Повторная отправка пакетов', 'protocol'],
+  ['compat', 'Совместимость версий', 'protocol'],
+  ['trace', 'Разбор трассировки', 'lab'],
+  ['delay', 'Задержка сети', 'lab'],
+  ['audio', 'Звук в гостевой системе', 'client'],
+  ['scale', 'Масштабирование экрана', 'client'],
+  ['notes', 'Заметки к выпуску'],
+].map(([id, title, projectId], i) => ({
+  id,
+  title,
+  projectId,
+  updatedAt: Date.now() - (1 + i * i) * 3600000,
+}))
+
+const model = {
+  id: 'gpt-5.4',
+  name: 'GPT-5.4',
+  efforts: ['medium', 'high'],
+  defaultEffort: 'medium',
+  vision: true,
+}
+const state = {
+  status: 'ready',
+  weekly: { remaining: 68, resetsAt: Date.now() + (3 * 24 + 6.5) * 3600000 },
+  runtime: { phase: 'ready', version: '0.1.0' },
+  models: [model],
+  model: model.id,
+  effort: 'high',
+  projects: [
+    { id: 'protocol', name: 'Сетевой протокол' },
+    { id: 'lab', name: 'Тестовый стенд' },
+    { id: 'client', name: 'SpiceBridge512' },
+  ],
+  threads,
+  running: false,
+  loading: false,
+}
+const dialogue = [
+  {
+    id: 'question',
+    role: 'user',
+    text: 'Как передавать несколько сообщений по одному TCP-соединению? Предложи компактный заголовок кадра.',
+  },
+  {
+    id: 'reply',
+    role: 'assistant',
+    text: [
+      'Предлагаю **заголовок из 4 байт**. Первые два байта задают версию и тип сообщения, следующие два — длину данных.',
+      '',
+      '| Смещение | Поле | Размер |',
+      '| --- | --- | --- |',
+      '| 0 | Версия протокола | 1 байт |',
+      '| 1 | Тип сообщения | 1 байт |',
+      '| 2 | Длина данных | 2 байта |',
+      '',
+      'Например, `01 02 00 10` означает версию 1, тип 2 и **16 байт** данных.',
+      '',
+      'TCP может разбить кадр на части. Сначала накопи 4 байта заголовка, затем прочитай указанное число байт. Остаток сохрани для следующего кадра.',
+    ].join('\n'),
+  },
+]
+function resume(id) {
+  const thread = threads.find((t) => t.id === id)
+  assert.ok(thread, 'Unknown chat ' + id)
+  state.threadId = id
+  state.projectId = thread.projectId
+  state.items = id === 'header' ? dialogue : [{ id, role: 'user', text: thread.title }]
+}
+resume('trace')
+
+let refreshes = 0
+function codex(_, request) {
+  switch (request.action) {
+    case 'usage':
+      refreshes++
+      if (refreshes === 2) state.weekly = { remaining: 0, resetsAt: Date.now() + 7900000 }
+      if (refreshes === 3) delete state.weekly
+      break
+    case 'state':
+    case 'start':
+    case 'history':
+      break
+    case 'resume':
+      resume(request.id)
+      break
+    case 'createProject':
+      state.projects.push({ id: 'new-group', name: request.name })
+      break
+    case 'renameProject':
+      state.projects.find((p) => p.id === request.id).name = request.name
+      break
+    case 'renameThread':
+      threads.find((t) => t.id === request.id).title = request.name
+      break
+    case 'moveThread':
+      threads.find((t) => t.id === request.id).projectId = request.projectId
+      if (state.threadId === request.id) state.projectId = request.projectId
+      break
+    case 'removeProject':
+      state.projects = state.projects.filter((p) => p.id !== request.id)
+      for (const t of threads) if (t.projectId === request.id) delete t.projectId
+      if (state.projectId === request.id) delete state.projectId
+      break
+    case 'new':
+      state.projectId = request.projectId
+      state.threadId = undefined
+      state.items = []
+      break
+    case 'send':
+      assert.equal(state.threadId, undefined)
+      threads.unshift({ id: 'saved', projectId: state.projectId, title: request.text, updatedAt: Date.now() })
+      resume('saved')
+      break
+    default:
+      throw Error('Unexpected request: ' + request.action)
+  }
+  return state
+}
+
+// Run against the actual renderer. Wait for IPC and the batched chat log instead of sleeping.
+async function exercise(phase) {
+  const get = (selector) => document.querySelector(selector)
+  const visible = (selector) => !!get(selector)?.checkVisibility({ visibilityProperty: true })
+  const check = (condition, message) => {
+    if (!condition) throw Error(message)
+  }
+  async function until(condition, message) {
+    const deadline = performance.now() + 2000
+    while (!condition()) {
+      check(performance.now() < deadline, 'Timed out: ' + message)
+      await new Promise(requestAnimationFrame)
+    }
+  }
+  const click = (selector) => {
+    check(visible(selector) && !get(selector).disabled, 'Unavailable: ' + selector)
+    get(selector).click()
+  }
+  const fill = (selector, value) => {
+    check(visible(selector), 'Missing field: ' + selector)
+    const field = get(selector)
+    field.focus()
+    field.value = value
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  }
+  const message = (text) =>
+    until(() => visible('#codex-chat') && get('#codex-messages').textContent.includes(text), text)
+  const nav = 'nav#codex-projects'
+  const toggle = '#codex-project-toggle'
+  const dock = '#codex-dock'
+  const thread = (id) => nav + ' button[data-thread-id="' + id + '"]'
+  const group = (id) => nav + ' [data-project-id="' + id + '"]'
+  const project = group('new-group')
+  const saved = thread('saved')
+  const more = (selector) => {
+    const button = get(selector).closest('.cx-folder-row, .cx-thread-row').querySelector('.cx-more')
+    button.focus()
+    button.click()
+  }
+  const menu = (title) => {
+    const buttons = document.querySelectorAll('#codex-project-menu button')
+    const option = [...buttons].find((b) => b.textContent.trim() === title)
+    check(option?.checkVisibility() && !option.disabled, 'Menu action: ' + title)
+    option.click()
+  }
+  const fits = () => {
+    for (const selector of [
+      '#codex-main .panel-heading',
+      'aside .panel-heading',
+      '#codex-main',
+      '#codex-body',
+      '#codex-panel',
+      '#codex-controls',
+      '#codex-options',
+      '#codex-chat',
+      '#codex-log',
+      '#codex-compose',
+      '#codex-project-list',
+      '#codex-project-form',
+    ]) {
+      const element = get(selector)
+      if (visible(selector))
+        check(element.scrollWidth <= element.clientWidth + 1, 'Clipped content: ' + selector)
+    }
+  }
+
+  if (phase === 'sidebar') {
+    click('#codex')
+    await message('Разбор трассировки')
+    check(!visible(nav) && !visible(toggle), 'Project navigation belongs in the main view only')
+    check(visible('#codex-usage') && get('#codex-remaining').textContent === '68%', 'Remaining weekly quota')
+    check(get('#codex-reset').textContent === '3 д 6 ч', 'Reset countdown in days')
+    const grip = get('#panel-resizer')
+    grip.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }))
+    check(get('aside').offsetWidth === 360, 'Minimum chat width')
+    fits()
+    grip.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    click('#codex-history')
+    await until(() => visible('#codex-thread-list button'), 'Side panel history')
+  } else if (phase === 'main') {
+    fill('#codex-search', 'заголовок')
+    check(get('#codex-thread-list').childElementCount === 1, 'History search')
+    click('#codex-thread-list button')
+    await message('заголовок из 4 байт')
+    click(dock)
+    click('#hide')
+    await until(() => visible(toggle) && visible(thread('header')), 'Main view with projects')
+    check(
+      visible('#codex-usage') && get('#codex-remaining').textContent === '68%',
+      'Remaining quota in main view',
+    )
+    check(get(group('')).textContent.includes('Без проекта'), 'Ungrouped chats')
+    check(get(group('protocol')).contains(get(thread('header'))), 'Correct parent project')
+    fits()
+  } else if (phase === 'navigation') {
+    click('#codex-usage')
+    await until(() => visible('#codex-weekly') && !get('#codex-usage-refresh').disabled, 'Account usage')
+    check(get('#codex-weekly-detail').textContent.includes('Осталось 68%'), 'Quota information')
+    check(get('#codex-weekly-date').textContent.includes('Сброс'), 'Local reset timestamp')
+    click('#codex-usage-refresh')
+    await until(() => get('#codex-remaining').textContent === '0%', 'Depleted allowance')
+    check(get('#codex-reset').textContent === '2 ч 11 м', 'Countdown under one day')
+    click('#codex-usage-refresh')
+    await until(() => get('#codex-remaining').textContent === '—', 'No invented quota when unknown')
+    check(!visible('#codex-reset'), 'Do not show a stale countdown')
+    click('#codex-account-close')
+    const resizer = get('#codex-project-resizer')
+    const width = get(nav).offsetWidth
+    resizer.focus()
+    const arrow = (key) => resizer.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))
+    arrow('ArrowRight')
+    check(get(nav).offsetWidth > width, 'Resize the project list')
+    arrow('ArrowLeft')
+    check(get(nav).offsetWidth === width, 'Restore the original width')
+    const folder = group('protocol') + ' .cx-folder-button'
+    click(folder)
+    check(!visible(thread('header')), 'Collapse the active project')
+    click(folder)
+    check(visible(thread('header')), 'Reopen the active project')
+    fill('#codex-project-search', 'трАсСир')
+    await until(() => visible(thread('trace')) && !visible(thread('header')), 'Filter by chat title')
+    fill('#codex-project-search', '')
+    await until(() => visible(thread('header')), 'Clear the filter')
+    click(thread('trace'))
+    await message('Разбор трассировки')
+    click('#codex-add-project')
+    await until(() => visible('input#codex-project-name'), 'Inline project name')
+    fits()
+    fill('#codex-project-name', 'Телеметрия')
+  } else if (phase === 'create') {
+    await until(() => visible(project) && get(project).textContent.includes('Телеметрия'), 'Create project')
+    check(get('#codex-messages').textContent.includes('Разбор трассировки'), 'Keep the current chat')
+    click(project + ' .cx-add-chat')
+    await until(() => visible('#codex-empty'), 'New draft')
+    check(!get(project + ' button[data-thread-id]'), 'Draft should not be listed before sending')
+    fill('#codex-input', 'Текст для телеметрии')
+    click(group('client') + ' .cx-add-chat')
+    await until(
+      () => visible(group('client') + ' .cx-draft') && !get('#codex-input').value,
+      'Independent project draft',
+    )
+    click(project + ' .cx-add-chat')
+    await until(
+      () => get('#codex-input').value === 'Текст для телеметрии',
+      'Restore draft in its own project',
+    )
+    fill('#codex-input', 'Счётчики пакетов')
+    click('#codex-send')
+    await message('Счётчики пакетов')
+    check(get(project).contains(get(saved)), 'Save first message in the chosen project')
+    click(thread('header'))
+    await message('заголовок из 4 байт')
+    click(saved)
+    await message('Счётчики пакетов')
+    click(toggle)
+    check(!visible(nav), 'Hide project list')
+    click(dock)
+    check(visible('aside #codex-chat') && !visible(nav) && !visible(toggle), 'Return to side panel')
+    click(dock)
+    check(!visible(nav), 'Keep hidden after docking again')
+    click(toggle)
+    check(visible(saved), 'Restore project list')
+    fits()
+    more(project + ' .cx-folder-button')
+    menu('Переименовать')
+    fill('#codex-project-name', 'Радиоканал')
+  } else if (phase === 'rename') {
+    await until(() => get(project).textContent.includes('Радиоканал'), 'Rename project')
+    more(saved)
+    menu('Переименовать')
+    fill('#codex-project-name', 'Потерянные пакеты')
+  } else if (phase === 'move') {
+    await until(() => get(saved).textContent.includes('Потерянные пакеты'), 'Rename chat')
+    more(thread('trace'))
+    menu('Переместить в проект')
+    menu('Радиоканал')
+    await until(() => get(project).contains(get(thread('trace'))), 'Move chat')
+    more(project + ' .cx-folder-button')
+    menu('Убрать проект')
+    menu('Убрать')
+    await until(() => !get(project), 'Remove project')
+    check(get(group('')).contains(get(saved)), 'Removed project keeps the active chat')
+    check(get(group('')).contains(get(thread('trace'))), 'Removed project keeps the moved chat')
+    const dataTransfer = new DataTransfer()
+    get(thread('trace')).dispatchEvent(new DragEvent('dragstart', { dataTransfer, bubbles: true }))
+    get(group('lab')).dispatchEvent(new DragEvent('drop', { dataTransfer, bubbles: true, cancelable: true }))
+    await until(() => get(group('lab')).contains(get(thread('trace'))), 'Drag a chat between projects')
+  } else if (phase === 'narrow') {
+    check(visible(toggle), 'Project toggle should remain reachable in a narrow workspace')
+    check(!visible(nav), 'A narrow workspace starts with the drawer closed')
+    fits()
+    click(toggle)
+    check(visible(nav), 'Show the project drawer')
+    fits()
+    click(thread('header'))
+    await message('заголовок из 4 байт')
+    check(!visible(nav), 'Choosing a chat dismisses the drawer')
+    check(visible('#codex-input') && visible('#codex-send'), 'Composer in narrow workspace')
+    fits()
+  } else if (phase === 'persist') {
+    await until(() => visible(thread('header')), 'Docked projects available again')
+    click(group('lab') + ' .cx-folder-button')
+    const grip = get('#codex-project-resizer')
+    grip.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+    const width = get(nav).offsetWidth
+    click(toggle)
+    return width
+  } else if (phase === 'restore') {
+    await until(() => visible(toggle), 'Restored Codex main window')
+    check(!visible(nav), 'Project sidebar stays hidden on relaunch')
+    click(toggle)
+    check(visible(thread('header')) && !visible(thread('trace')), 'Remember collapsed projects')
+    return get(nav).offsetWidth
+  }
+}
+
+app.once('browser-window-created', (_, win) => {
+  const wc = win.webContents
+  win.show = () => {}
+  wc.setBackgroundThrottling(false)
+  ipcMain.removeHandler('codex')
+  ipcMain.handle('codex', codex)
+  // Ignore unsolicited runtime notifications from the real startup version check.
+  const send = wc.send.bind(wc)
+  wc.send = (name, ...args) => {
+    if (name !== 'codex-event') send(name, ...args)
+  }
+  const painted = () =>
+    wc.executeJavaScript('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))')
+  const run = (phase) => wc.executeJavaScript('(' + exercise + ')(' + JSON.stringify(phase) + ')', true)
+  const enter = () => {
+    wc.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' })
+    wc.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' })
+  }
+  const capture = async (name) => {
+    const folder = process.env.SB512_SCREENSHOTS
+    if (!folder) return
+    mkdirSync(folder, { recursive: true })
+    await painted()
+    const frame = await wc.capturePage()
+    writeFileSync(join(folder, name + '.png'), frame.resize({ width: 1320 }).toPNG())
+  }
+  wc.once('did-finish-load', async () => {
+    try {
+      win.setContentSize(1320, 860)
+      wc.focus()
+      await painted()
+      await run('sidebar')
+      await capture('sidebar')
+      await run('main')
+      await capture('main')
+      await run('navigation')
+      enter()
+      await run('create')
+      assert.equal(state.projectId, 'new-group')
+      assert.equal(state.threadId, 'saved')
+      enter()
+      await run('rename')
+      enter()
+      await run('move')
+      assert.equal(state.projectId, undefined)
+      assert.equal(state.threadId, 'saved')
+      win.setContentSize(920, 600)
+      await painted()
+      await run('narrow')
+      win.setContentSize(1320, 860)
+      await painted()
+      const width = await run('persist')
+      const loaded = new Promise((resolve) => wc.once('did-finish-load', resolve))
+      wc.reload()
+      await loaded
+      assert.equal(await run('restore'), width, 'Saved project width after reload')
+      console.log('Codex project sidebar, chat history and responsive layout passed')
+      app.quit()
+    } catch (error) {
+      console.error(error)
+      app.exit(1)
+    }
+  })
+})
+require('../dist/main.cjs')

@@ -163,22 +163,25 @@ export function startServer(binary: string, paths: Profile, cb: Callbacks, scree
     const job = queue.get(m.id)
     if (!job) return
     queue.delete(m.id)
-    if (m.error) job.fail(Error(String(m.error.message || 'Ошибка Codex').slice(0, 800)))
-    else job.finish(m.result ?? {})
+    if (m.error) {
+      const error = Error(String(m.error.message || 'Ошибка Codex').slice(0, 800))
+      job.fail(Object.assign(error, { code: m.error.code }))
+    } else job.finish(m.result ?? {})
   })
   return {
     rpc(method, params = {}) {
       if (ended || closing) return Promise.reject(Error('Codex CLI остановлен.'))
       const id = ++sequence
+      const usage = method === 'account/rateLimits/read'
       return new Promise<Json>((resolve, reject) => {
         const timeout = setTimeout(
           () => {
             queue.delete(id)
             reject(Error('Codex CLI не ответил вовремя. Попробуйте ещё раз.'))
-            // A timed-out turn may have started. Never replay it.
-            stop()
+            // A usage read cannot start a turn. Its timeout must not kill one.
+            if (!usage) stop()
           },
-          method === 'initialize' ? 15000 : 45000,
+          usage ? 12000 : method === 'initialize' ? 15000 : 45000,
         )
         queue.set(id, {
           finish(result) {
@@ -206,6 +209,8 @@ export function startServer(binary: string, paths: Profile, cb: Callbacks, scree
 export async function initialize(server: Server, version: string) {
   const init = await server.rpc('initialize', {
     clientInfo: { name: 'spicebridge512', title: 'SpiceBridge512', version },
+    // Enables application context for VM Use without adding user messages.
+    capabilities: { experimentalApi: true },
   })
   if (!init.userAgent) throw Error('Несовместимая версия Codex App Server.')
 }

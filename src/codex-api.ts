@@ -34,15 +34,20 @@ export type ChatItem = {
   files?: string[]
   status?: 'running' | 'done' | 'error' | 'stopped'
 }
-export type ChatThread = { id: string; title: string; updatedAt: number }
+export type ChatProject = { id: string; name: string }
+export type ChatThread = { id: string; title: string; updatedAt: number; projectId?: string }
 export type ChatState = {
   runtime: RuntimeState
   status: 'idle' | 'starting' | 'signedOut' | 'signingIn' | 'ready' | 'error'
   account?: { email?: string; plan?: string; workspace?: string }
+  weekly?: { remaining: number; resetsAt?: number }
   loginCode?: string
   models: { id: string; name: string; efforts: string[]; defaultEffort: string; vision: boolean }[]
   model: string
   effort: string
+  vmUse?: string
+  projectId?: string
+  projects: ChatProject[]
   threadId?: string
   threads: ChatThread[]
   items: ChatItem[]
@@ -63,11 +68,17 @@ export type ChatRequest =
         | 'reopenLogin'
         | 'cancelLogin'
         | 'logout'
-        | 'new'
         | 'stop'
         | 'history'
+        | 'usage'
         | 'checkUpdate'
     }
+  | { action: 'vmUse'; sessionId?: string }
+  | { action: 'new'; projectId?: string }
+  | { action: 'createProject'; name: string }
+  | { action: 'renameProject' | 'renameThread'; id: string; name: string }
+  | { action: 'removeProject'; id: string }
+  | { action: 'moveThread'; id: string; projectId?: string }
   | { action: 'send'; text: string; image?: ChatImage; files?: string[] }
   | { action: 'resume' | 'model' | 'effort'; id: string }
   | { action: 'approval'; id: string; allow: boolean }

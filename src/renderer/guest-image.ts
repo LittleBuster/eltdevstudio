@@ -1,18 +1,20 @@
 import type { ChatImage } from '../codex-api'
 import type { ScreenRequest } from '../shared'
+import type { VmInput } from '../vm-input'
 import { bridge } from './viewer'
 
 export type Guest = {
   sessionId: string
   title: string
   capture(): Promise<HTMLCanvasElement>
+  input(input: VmInput, signal: AbortSignal): Promise<void>
 }
 type Bounds = { x: number; y: number; width: number; height: number }
 const element = (id: string) => document.getElementById('guest-image-' + id)!
 const button = (id: string) => element(id) as HTMLButtonElement
 const dimensions = ({ width, height }: Bounds | HTMLCanvasElement) => width + ' × ' + height
 
-async function encode(source: HTMLCanvasElement, bounds?: Bounds) {
+async function encode(source: HTMLCanvasElement, bounds?: Bounds, nativeSize = false) {
   // Crop at native resolution before any scaling, so pixels outside the
   // selected rectangle cannot influence the image sent to Codex.
   let canvas = source
@@ -23,14 +25,22 @@ async function encode(source: HTMLCanvasElement, bounds?: Bounds) {
     canvas.height = height
     canvas.getContext('2d')!.drawImage(source, x, y, width, height, 0, 0, width, height)
   }
-  function blob(type: string) {
+  function blob(type: string, quality = 0.92) {
     return new Promise<Blob>((resolve, reject) =>
-      canvas.toBlob((b) => (b ? resolve(b) : reject(Error('Не удалось подготовить снимок.'))), type, 0.92),
+      canvas.toBlob((b) => (b ? resolve(b) : reject(Error('Не удалось подготовить снимок.'))), type, quality),
     )
   }
   const limit = 6 * 1024 * 1024
   let data = await blob('image/png')
   if (data.size > limit) data = await blob('image/jpeg')
+  // VM Use coordinates refer to the unscaled framebuffer, even on Retina.
+  if (nativeSize) {
+    for (const quality of [0.8, 0.65, 0.45]) {
+      if (data.size <= limit) break
+      data = await blob('image/jpeg', quality)
+    }
+    if (data.size > limit) throw Error('Для VM Use уменьшите разрешение экрана ВМ.')
+  }
   while (data.size > limit) {
     const smaller = document.createElement('canvas')
     smaller.width = Math.max(1, Math.floor(canvas.width * 0.75))
@@ -54,6 +64,7 @@ export function guestImages(
   guest: () => Guest | undefined,
   changed: () => void,
   notify: (message: string) => void,
+  allowAutomatic: (sessionId: string) => boolean,
 ) {
   const dialog = element('window') as HTMLDialogElement
   const frame = element('frame')
@@ -248,10 +259,34 @@ export function guestImages(
   }
   remove.onclick = clear
   edit.onclick = () => preview()
+  let automatic: ScreenRequest | undefined
+  async function autoCapture(request: ScreenRequest) {
+    const { id, sessionId } = request
+    const source = guest()
+    if (automatic || pending || !source || source.sessionId !== sessionId || !allowAutomatic(sessionId)) {
+      bridge.screenReply(id, sessionId)
+      return
+    }
+    automatic = request
+    let url: string | undefined
+    try {
+      const shot = await source.capture()
+      if (automatic === request && allowAutomatic(sessionId)) url = (await encode(shot, undefined, true)).url
+    } catch (error) {
+      if (automatic === request && allowAutomatic(sessionId) && error instanceof Error) notify(error.message)
+    } finally {
+      if (automatic === request) {
+        automatic = undefined
+        bridge.screenReply(id, sessionId, allowAutomatic(sessionId) ? url : undefined)
+      }
+    }
+  }
   bridge.onScreenRequest((request) => {
     if (request.cancel) {
+      if (automatic?.id === request.id) automatic = undefined
       if (pending?.request?.id === request.id) finish()
-    } else preview(request)
+    } else if (request.automatic) void autoCapture(request)
+    else preview(request)
   })
   return {
     clear,

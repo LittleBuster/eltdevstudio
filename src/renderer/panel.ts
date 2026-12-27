@@ -107,14 +107,15 @@ export function announceSize(grip: HTMLElement, min: number, max: number, value:
   grip.setAttribute('aria-valuetext', value + ' пикс.')
 }
 
-// Both dividers sit on the leading edge of their pane. Pointer capture
-// keeps mouse moves and the final button-up away from the guest canvas.
+// Pointer capture keeps mouse moves and the final button-up away from the guest canvas.
 export function resizeHandle(
   grip: HTMLElement,
   pane: HTMLElement,
   preview: (px?: number) => void,
   save: (px?: number) => void,
+  edge: 'leading' | 'trailing' = 'leading',
 ) {
+  const direction = edge === 'leading' ? 1 : -1
   let drag: { id: number; at: number; start: number } | undefined
   const vertical = grip.getAttribute('aria-orientation') === 'vertical'
   const size = () => (vertical ? pane.offsetWidth : pane.offsetHeight)
@@ -137,7 +138,7 @@ export function resizeHandle(
     grip.classList.add('dragging')
   }
   grip.onpointermove = (e) => {
-    if (drag?.id === e.pointerId) preview(drag.start + drag.at - coordinate(e))
+    if (drag?.id === e.pointerId) preview(drag.start + direction * (drag.at - coordinate(e)))
   }
   grip.onpointerup = (e) => {
     if (drag?.id === e.pointerId) finish(true)
@@ -147,7 +148,7 @@ export function resizeHandle(
   }
   grip.ondblclick = () => save()
   grip.onkeydown = (e) => {
-    const step = e.shiftKey ? 40 : 10
+    const step = direction * (e.shiftKey ? 40 : 10)
     if (drag) {
       if (e.key !== 'Escape') return
       finish(false)

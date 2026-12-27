@@ -15,12 +15,12 @@ import {
 import type { UtilityProcess, MenuItemConstructorOptions } from 'electron'
 import { createHost } from './buffer/host.ts'
 import { createChat } from './codex/chat.ts'
-import { createScreenRequests } from './codex/screen.ts'
+import { createScreenRequests, createVmInputRequests } from './codex/screen.ts'
 import { preferences } from './codex/preferences.ts'
 import { startServer, profile, probe } from './codex/server.ts'
 import { createRuntime } from './codex/runtime.ts'
 import { createAppUpdater } from './app-update.ts'
-import { listen, proxy, screenTool, attachmentTool } from './buffer/transport.ts'
+import { listen, proxy, screenTool, vmInputTool, attachmentTool } from './buffer/transport.ts'
 import core from './buffer/core/index.cjs'
 import { mkdtempSync, rmSync, mkdirSync } from 'node:fs'
 import { open, writeFile } from 'node:fs/promises'
@@ -63,6 +63,7 @@ function screenSession() {
   return active && tabs.get(active)?.child && (!directId || directId === active) ? active : undefined
 }
 const screens = createScreenRequests(screenSession, (request) => emit('screen-request', request))
+const vmInputs = createVmInputRequests(screenSession, (request) => emit('vm-input', request))
 function setupChat() {
   const root = app.getPath('userData'),
     version = app.getVersion()
@@ -83,6 +84,7 @@ function setupChat() {
   const appChat = (chat = createChat({
     cwd: join(root, 'Chat', 'workspace'),
     preferences: preferences(root),
+    projectRoot: root,
     version,
     async launch(cb) {
       await init
@@ -100,6 +102,7 @@ function setupChat() {
     target: () => bufferHost?.target ?? undefined,
     screenSession,
     requestScreen: screens.request,
+    requestInput: vmInputs.request,
   }))
   const updater = (appUpdater = createAppUpdater({
     version,
@@ -551,6 +554,7 @@ on('active', (id: string, value: boolean) => {
   updateClipboard()
 })
 on('screen-reply', screens.reply)
+on('vm-input-reply', vmInputs.reply)
 on('clipboard', (id: string, value: boolean) => {
   const t = tabs.get(id)
   if (t) {
@@ -691,7 +695,7 @@ if (rpc) {
       try {
         const tools =
           flags.length === 1 && flags[0] === '--embedded' && process.env.SPICEBRIDGE_SESSION
-            ? [...core.allTools, screenTool, attachmentTool]
+            ? [...core.allTools, screenTool, vmInputTool, attachmentTool]
             : core.allTools
         await core.serveMcp({ tools, call: link.call, version: app.getVersion() })
       } finally {

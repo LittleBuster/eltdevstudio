@@ -3,10 +3,11 @@ import { chmodSync, lstatSync, mkdirSync, realpathSync, unlinkSync } from 'node:
 import { createConnection, createServer, type Socket } from 'node:net'
 import { join } from 'node:path'
 import { isUtf8 } from 'node:buffer'
+import { validInput } from '../vm-input.ts'
 import core, { type Call } from './core/index.cjs'
-import { attachmentTool, maxScreenUrl, screenTool, validAttachmentArgs } from './screen.cjs'
+import { attachmentTool, maxScreenUrl, screenTool, validAttachmentArgs, vmInputTool } from './screen.cjs'
 
-export { attachmentTool, screenTool }
+export { attachmentTool, screenTool, vmInputTool }
 
 export type Modes = { snapshotOnly: boolean; sessionEditsOnly: boolean; embedded?: boolean }
 export type Peer = { call: Call; close(): void }
@@ -112,13 +113,12 @@ export function listen(
             return void socket.destroy()
           // The socket permissions alone do not distinguish another process
           // of this Mac user from the MCP child of the current Codex server.
-          if (
-            msg.embedded === true &&
-            !msg.snapshotOnly &&
-            !msg.sessionEditsOnly &&
-            typeof msg.screenToken === 'string'
-          )
+          if (msg.embedded === true) {
+            if (msg.snapshotOnly || msg.sessionEditsOnly || typeof msg.screenToken !== 'string')
+              return void socket.destroy()
             screenToken = msg.screenToken
+            if (!authorized()) return void socket.destroy()
+          }
           peer = createPeer({
             snapshotOnly: msg.snapshotOnly,
             sessionEditsOnly: msg.sessionEditsOnly,
@@ -132,14 +132,17 @@ export function listen(
         }
         const screen = msg.name === screenTool.name
         const attachment = msg.name === attachmentTool.name
-        const privateTool = screen || attachment
+        const input = msg.name === vmInputTool.name
+        const privateTool = screen || attachment || input
         if (
           current ||
           msg.type !== 'call' ||
           typeof msg.name !== 'string' ||
           !object(msg.args) ||
-          (privateTool && !authorized()) ||
+          ((privateTool || screenToken !== undefined) && !authorized()) ||
+          (privateTool && Object.keys(msg).length !== 3) ||
           (screen && Object.keys(msg.args).length > 0) ||
+          (input && !validInput(msg.args)) ||
           (attachment && !validAttachmentArgs(msg.args)) ||
           (!privateTool && !core.allTools.some((t) => t.name === msg.name))
         )
@@ -147,8 +150,10 @@ export function listen(
         current = new AbortController()
         const progress = (progress: string) => send(socket, { progress })
         const done = (msg: Message) => {
-          if (privateTool && (current?.signal.aborted || !authorized()))
-            msg = { error: screen ? 'Запрос снимка экрана ВМ отменён.' : 'Запрос вложения отменён.' }
+          if (privateTool && (current?.signal.aborted || !authorized())) {
+            const subject = screen ? 'снимка экрана ВМ' : input ? 'управления ВМ' : 'вложения'
+            msg = { error: 'Запрос ' + subject + ' отменён.' }
+          }
           current = undefined
           send(socket, msg)
         }
@@ -230,6 +235,8 @@ export function proxy(root: string, modes: Modes): Peer {
         throw Error('Запрос снимка экрана ВМ недоступен.')
       if (attachment && (!screenToken || !validAttachmentArgs(args)))
         throw Error('Запрос вложения чата недоступен.')
+      if (name === vmInputTool.name && (!screenToken || !validInput(args)))
+        throw Error('Управление ВМ недоступно или параметры некорректны.')
       const image = screen || (attachment && args.mode === 'page')
       signal.throwIfAborted()
       const conn = socket && !socket.destroyed ? socket : connect()

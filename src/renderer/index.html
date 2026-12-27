@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./buffer.css">
   <link rel="stylesheet" href="./codex.css">
+  <link rel="stylesheet" href="./projects.css">
   <link rel="stylesheet" href="./activity.css">
   <script defer src="./ui.js"></script>
 </head>
@@ -16,10 +17,14 @@
     <div id="tabs" aria-label="Подключения"></div>
     <button id="open" title="Открыть файл .vv в новой вкладке (⌘O)"><i data-lucide="plus"></i></button>
     <div class="space"></div>
+    <button id="vm-use-stop" class="vm-use-stop" title="Остановить VM Use (⌘.)" aria-keyshortcuts="Meta+." hidden>
+      <i data-lucide="square"></i>VM Use · Стоп
+    </button>
     <button id="codex" title="Чат Codex (⇧⌘J)" aria-controls="codex-panel">
       <i data-lucide="square-terminal"></i>Codex<span id="codex-indicator" hidden></span>
     </button>
   </header>
+  <button id="vm-use-floating" class="vm-use-stop" title="Остановить VM Use (⌘.)" hidden><i data-lucide="square"></i>VM Use · Стоп</button>
 
   <nav aria-label="Управление сеансом">
     <button id="fullscreen" title="На весь экран (⌃⌘F)"><i data-lucide="maximize"></i></button>
@@ -119,10 +124,41 @@
       </section>
       <div id="codex-main" hidden>
         <div class="panel-heading">
+          <button id="codex-project-toggle" title="Показать проекты и чаты" aria-controls="codex-projects" aria-expanded="false" hidden>
+            <i data-lucide="panel-left"></i>
+          </button>
           <button id="codex-back-to-vm" title="Вернуться к экрану виртуальной машины">
             <i data-lucide="arrow-left"></i><span id="codex-back-label">К экрану ВМ</span>
           </button>
           <h2>Codex</h2>
+          <div id="codex-breadcrumb" hidden></div>
+        </div>
+        <div id="codex-body">
+          <div id="codex-project-shade" hidden></div>
+          <nav id="codex-projects" aria-label="Проекты и чаты" hidden>
+            <div class="cx-project-header">
+              <h3>Проекты</h3>
+              <button id="codex-project-refresh" title="Обновить список чатов"><i data-lucide="refresh-cw"></i></button>
+              <button id="codex-add-project" title="Создать проект"><i data-lucide="folder-plus"></i></button>
+            </div>
+            <label class="cx-project-search">
+              <i data-lucide="search"></i>
+              <input id="codex-project-search" type="search" placeholder="Поиск проектов и чатов" aria-label="Поиск проектов и чатов" autocomplete="off" spellcheck="false">
+            </label>
+            <form id="codex-project-form" hidden>
+              <label for="codex-project-name"></label>
+              <div>
+                <input id="codex-project-name" autocomplete="off" required>
+                <button type="submit" title="Сохранить"><i data-lucide="check"></i></button>
+                <button type="button" title="Отмена"><i data-lucide="x"></i></button>
+              </div>
+              <p role="alert"></p>
+            </form>
+            <div id="codex-project-list"></div>
+            <div id="codex-project-menu" popover></div>
+            <div id="codex-project-resizer" class="panel-resizer" role="separator" aria-orientation="vertical" aria-label="Ширина списка проектов" aria-controls="codex-projects" tabindex="0" title="Потяните для изменения ширины. Двойной щелчок сбросит ширину."></div>
+          </nav>
+          <div id="codex-conversation"></div>
         </div>
       </div>
       <section id="welcome" class="center">
@@ -166,12 +202,18 @@
     </section>
 
     <aside id="sidebar" hidden>
-      <div id="panel-resizer" role="separator" aria-orientation="vertical" aria-label="Ширина правой панели"
+      <div id="panel-resizer" class="panel-resizer" role="separator" aria-orientation="vertical" aria-label="Ширина правой панели"
         aria-controls="sidebar" tabindex="0" title="Потяните за край или используйте стрелки. Двойной щелчок вернёт исходную ширину."></div>
       <div class="panel-heading">
         <h2></h2>
         <div id="codex-tools" hidden>
           <div id="codex-actions" hidden>
+            <button id="codex-usage" title="Остаток недельного лимита Codex" aria-haspopup="dialog" aria-controls="codex-account-window">
+              <i class="cx-quota-ring" aria-hidden="true"></i>
+              <span class="cx-quota-label">Неделя</span>
+              <strong id="codex-remaining">—</strong>
+              <span id="codex-reset" hidden></span>
+            </button>
             <button id="codex-history" title="История чатов" aria-controls="codex-threads"><i data-lucide="history"></i></button>
             <button id="codex-new" title="Новый чат"><i data-lucide="square-pen"></i></button>
             <button id="codex-account" title="Аккаунт ChatGPT"><i data-lucide="circle-user-round"></i></button>
@@ -203,10 +245,18 @@
               <div class="menu" id="codex-effort-menu" role="listbox" aria-label="Усилие рассуждения" hidden></div>
             </div>
           </div>
-          <button id="codex-target" title="Открыть панель MCP">
-            <i data-lucide="monitor"></i><span id="codex-target-name">Подключить ВМ через MCP</span>
-            <i data-lucide="chevron-right"></i>
-          </button>
+          <div id="codex-machine">
+            <button id="codex-target" title="Открыть панель MCP">
+              <i data-lucide="monitor"></i><span id="codex-target-name">Подключить ВМ через MCP</span>
+              <i data-lucide="chevron-right"></i>
+            </button>
+            <button id="codex-vm-use" aria-pressed="false" title="Для VM Use подключите ВМ" disabled>
+              <i data-lucide="mouse-pointer-2"></i><span>VM Use</span>
+            </button>
+          </div>
+        </div>
+        <div id="codex-vm-status" role="status" hidden>
+          <i data-lucide="monitor"></i><strong></strong><span>Снимки и ввод разрешены</span>
         </div>
         <div id="codex-auth">
           <div class="cx-welcome">
@@ -574,6 +624,16 @@
       <div class="space"></div><button id="codex-account-close" title="Закрыть"><i data-lucide="x"></i></button>
     </div>
     <div id="codex-account-info"></div>
+    <div id="codex-weekly">
+      <div class="mcp-line">
+        <h3>Недельный лимит Codex</h3>
+        <div class="space"></div>
+        <button id="codex-usage-refresh" title="Обновить лимит"><i data-lucide="refresh-cw"></i></button>
+      </div>
+      <div id="codex-weekly-detail" aria-live="polite"></div>
+      <div id="codex-weekly-track" hidden><div></div></div>
+      <div id="codex-weekly-date"></div>
+    </div>
     <div class="mcp-line mcp-dialog-foot">
       <span class="cx-version" id="codex-account-version"></span><div class="space"></div>
       <button id="codex-logout" class="mcp-danger"><i data-lucide="log-out"></i>Выйти из аккаунта</button>

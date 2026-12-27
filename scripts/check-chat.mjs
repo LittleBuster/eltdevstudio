@@ -35,6 +35,7 @@ function attachmentFromInput(rows) {
   if (block) return JSON.parse(block.text.split(marker)[1]).files[0]
 }
 let count = 0,
+  sawVmUse = false,
   sawImage = false,
   offeredDelegation = false
 const provider = createServer(async (req, res) => {
@@ -59,8 +60,13 @@ const provider = createServer(async (req, res) => {
   res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' })
   const event = (obj) => res.write('event: ' + obj.type + '\ndata: ' + JSON.stringify(obj) + '\n\n')
   event({ type: 'response.created', response: { id } })
-  if ([1, 3, 5, 7].includes(n)) {
+  if ([1, 3, 5, 7, 9, 10, 11].includes(n)) {
     let args = {}
+    if (n === 9)
+      sawVmUse = body.input.some(
+        (row) => row.role === 'developer' && JSON.stringify(row).includes('VM Use is enabled'),
+      )
+    if (n === 10) args = { action: 'type', text: 'fixture-vm-key' }
     if (n === 5 || n === 7) {
       const attachment = attachmentFromInput(body.input)
       inputs.set(n, attachment)
@@ -74,7 +80,14 @@ const provider = createServer(async (req, res) => {
       item: {
         type: 'function_call',
         namespace: 'mcp__spicebridge512',
-        name: n === 1 ? 'start_edit_session' : n === 3 ? 'capture_vm_screen' : 'read_chat_attachment',
+        name:
+          n === 1
+            ? 'start_edit_session'
+            : n === 10
+              ? 'vm_input'
+              : [3, 9, 11].includes(n)
+                ? 'capture_vm_screen'
+                : 'read_chat_attachment',
         arguments: JSON.stringify(args),
         call_id: 'test-' + n,
       },
@@ -125,16 +138,25 @@ appendFileSync(
 )
 let active,
   calls = 0,
+  commands = 0,
   screens = 0,
   deltas = 0
 let target = { id: 'fixture', title: 'Test VM' }
 const chat = createChat({
   version,
+  projectRoot: root,
   cwd: paths.cwd,
   target: () => target,
   screenSession: () => target?.id,
-  async requestScreen(id, signal) {
+  async requestInput(id, input, signal) {
     assert.equal(id, target.id)
+    assert.deepEqual(input, { action: 'type', text: 'fixture-vm-key' })
+    signal.throwIfAborted()
+    commands++
+  },
+  async requestScreen(id, signal, automatic) {
+    assert.equal(id, target.id)
+    assert.equal(!!automatic, screens > 0)
     signal.throwIfAborted()
     screens++
     return imageUrl
@@ -178,7 +200,14 @@ const shutdown = listen(
 )
 function checkState(state) {
   const visible = JSON.stringify(state)
-  for (const hidden of ['data:image/', '[SpiceBridge512 attachments]', 'local-fixture-491', '0x7F'])
+  for (const hidden of [
+    'data:image/',
+    '[SpiceBridge512 attachments]',
+    'local-fixture-491',
+    '0x7F',
+    'fixture-vm-key',
+    '<vmUse>',
+  ])
     assert.ok(!visible.includes(hidden), 'Attachment payload leaked into ChatState')
 }
 async function send(text, attachments = {}) {
@@ -209,6 +238,9 @@ try {
   const start = await chat.request({ action: 'start' })
   assert.equal(start.status, 'ready', start.error)
   assert.ok(start.models.length)
+  const project = (await chat.request({ action: 'createProject', name: 'Test project' })).projects[0]
+  assert.ok(project.id)
+  assert.equal((await chat.request({ action: 'new', projectId: project.id })).projectId, project.id)
   const ultra = start.models.find((m) => m.vision && m.efforts.includes('ultra'))
   assert.ok(ultra, 'Expected a model with image and ultra support in the packaged model catalog')
   await chat.request({ action: 'model', id: ultra.id })
@@ -232,6 +264,8 @@ try {
   }
   const resumed = await chat.request({ action: 'resume', id: state.threadId })
   assert.equal(resumed.threadId, state.threadId, resumed.error)
+  assert.equal(resumed.projectId, project.id)
+  assert.equal(resumed.threads.find((t) => t.id === state.threadId).projectId, project.id)
   assert.equal(resumed.effort, 'ultra')
   const user = resumed.items.find((i) => i.role === 'user')
   assert.equal(user?.image, true)
@@ -280,8 +314,23 @@ try {
   )
   assert.equal(calls, 1)
   assert.equal(screens, 1)
+  target = { id: 'fixture', title: 'Test VM' }
+  chat.targetChanged()
+  assert.equal((await chat.request({ action: 'vmUse', sessionId: target.id })).vmUse, target.id)
+  const controlled = await send('Проверь экран перед вводом и после него.')
+  assert.ok(sawVmUse, 'Missing VM Use grant in developer context')
+  assert.equal(commands, 1)
+  assert.equal(screens, 3)
+  assert.ok(hasImage(results.get(9)) && hasImage(results.get(11)))
+  assert.ok(JSON.stringify(results.get(10)).includes('Выполнено'))
+  assert.equal(controlled.vmUse, target.id)
+  assert.equal((await chat.request({ action: 'new' })).vmUse, undefined)
+  const resumedVm = await chat.request({ action: 'resume', id: state.threadId })
+  assert.equal(resumedVm.projectId, project.id)
+  assert.equal(resumedVm.vmUse, undefined)
+  checkState(resumedVm)
   console.log(
-    'Packaged Codex + MCP, image, screen capture, log search, PDF page, approval, stream and resume OK',
+    'Packaged Codex + MCP, VM Use, capture, log search, PDF, approval, stream and project resume OK',
   )
 } finally {
   chat.close()

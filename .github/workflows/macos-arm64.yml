@@ -52,6 +52,7 @@ jobs:
       - run: npm run dmg
       - run: npm run test:native
       - run: npm run test:panel
+      - run: npm run test:projects
       - name: Verify the packaged client on Apple Silicon
         timeout-minutes: 3
         run: |

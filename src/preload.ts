@@ -11,6 +11,10 @@ const api: Client = {
     ipc.on('screen-request', (_, request) => cb(request))
   },
   screenReply: (id, sessionId, url) => ipc.send('screen-reply', id, sessionId, url),
+  onVmInput: (cb) => {
+    ipc.on('vm-input', (_, request) => cb(request))
+  },
+  vmInputReply: (id, sessionId, error) => ipc.send('vm-input-reply', id, sessionId, error),
   appUpdate: (action) => ipc.invoke('app-update', action),
   onAppUpdate: (cb) => {
     ipc.on('app-update-state', (_, state) => cb(state))

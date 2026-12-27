@@ -1,7 +1,12 @@
 import type { BufferRequest, BufferState } from './buffer-api'
 import type { Session } from './vv'
 import type { ChatRequest, ChatState, ChatEvent, ChatFile, AppUpdate } from './codex-api'
-export type ScreenRequest = { id: string; sessionId: string; cancel?: boolean }
+import type { VmInput } from './vm-input'
+export type ScreenRequest = { id: string; sessionId: string; cancel?: boolean; automatic?: boolean }
+export type VmInputRequest = { id: string; sessionId: string } & (
+  | { cancel: true }
+  | { cancel?: false; input: VmInput }
+)
 export type Action =
   | 'codex'
   | 'mcp'
@@ -21,6 +26,8 @@ export interface Client {
   discardFile(id: string): void
   onScreenRequest(cb: (request: ScreenRequest) => void): void
   screenReply(id: string, sessionId: string, url?: string): void
+  onVmInput(cb: (request: VmInputRequest) => void): void
+  vmInputReply(id: string, sessionId: string, error?: string): void
   appUpdate(action: 'state' | 'check' | 'install' | 'dismiss'): Promise<AppUpdate>
   onAppUpdate(cb: (state: AppUpdate) => void): void
   buffer(request: BufferRequest): Promise<BufferState>

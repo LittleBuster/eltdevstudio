@@ -1,6 +1,6 @@
 'use strict';
 const {isUtf8}=require('node:buffer');
-const {attachmentTool,parseScreen,screenTool,validAttachmentArgs}=require('../screen.cjs');
+const {attachmentTool,parseScreen,screenTool,validAttachmentArgs,validInput,vmInputTool}=require('../screen.cjs');
 const versions=['2025-11-25','2025-06-18','2025-03-26','2024-11-05'];
 const object=x=>x!==null && typeof x==='object' && !Array.isArray(x);
 const identifier=x=>typeof x==='string' || Number.isSafeInteger(x);
@@ -42,7 +42,8 @@ function serveMcp({version,tools,call,input=process.stdin,output=process.stdout}
     const screen=params.name===screenTool.name;
     const attachment=params.name===attachmentTool.name;
     const image=screen||(attachment&&params.arguments.mode==='page');
-    let progress=0,last=-Infinity,stage=screen?'Ожидаю подтверждения снимка экрана ВМ.':
+    let progress=0,last=-Infinity,stage=screen?'Запрашиваю снимок экрана ВМ.':
+      params.name===vmInputTool.name?'Управляю виртуальной машиной.':
       attachment?'Читаю вложение чата.':'Ожидаю ответ в «Buffer512» на Ubuntu.';
     function report(message){
       if(progressToken===undefined||active!==job||signal.aborted||closed)return;
@@ -103,6 +104,7 @@ function serveMcp({version,tools,call,input=process.stdin,output=process.stdout}
     const token=params._meta?.progressToken;
     if(!tools.some(t=>t.name===params.name)||('arguments' in params&&!object(params.arguments))||
        (params.name===screenTool.name&&Object.keys(params.arguments??{}).length)||
+       (params.name===vmInputTool.name&&!validInput(params.arguments))||
        (params.name===attachmentTool.name&&!validAttachmentArgs(params.arguments))||
        Object.keys(params).some(k=>!['name','arguments','_meta'].includes(k))||
        (token!==undefined&&!identifier(token)))return invalid(id);

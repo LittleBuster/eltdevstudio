@@ -10,6 +10,9 @@ import {
   Camera,
   CircleCheck,
   CircleUserRound,
+  FolderPlus,
+  PanelLeft,
+  MousePointer2,
   GitBranch,
   History,
   LoaderCircle,
@@ -31,6 +34,9 @@ import { listbox } from './listbox'
 import { updates } from './update-view'
 import { guestImages, type Guest } from './guest-image'
 import { chatFiles, fileLabels } from './chat-files'
+import { projectSidebar, type OpenChat } from './projects'
+import { vmControl } from './vm-control'
+import { weeklyIndicator } from './weekly'
 
 export const codexIcons = {
   ArrowDown,
@@ -41,6 +47,9 @@ export const codexIcons = {
   Box,
   BrainCircuit,
   CircleUserRound,
+  FolderPlus,
+  PanelLeft,
+  MousePointer2,
   GitBranch,
   History,
   LoaderCircle,
@@ -125,6 +134,7 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
   const renderRuntime = updates(notify, () => request({ action: 'checkUpdate' }))
   let state: ChatState | undefined
   let visible = false,
+    main = false,
     history = false,
     following = true
   let animation = 0,
@@ -135,14 +145,18 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
     threadsKey = '',
     dismissed = ''
   const pending = new Set<ChatRequest['action']>()
-  const images = guestImages(guest, controls, notify)
+  const vm = vmControl(guest, request, notify)
+  const images = guestImages(guest, controls, notify, vm.allowed)
   const files = chatFiles(input, bytes, controls, error)
+  const projects = projectSidebar(request, switchChat, focus)
+  const usage = weeklyIndicator(() => request({ action: 'usage' }))
   let guestId: string | undefined
   const rows = new Map<
     string,
     { text: string; status?: string; image?: boolean; files?: string; node: HTMLElement }
   >()
   const drafts = new Map<string, string>()
+  const draftKey = (s: ChatState) => (s.threadId ? 'chat:' + s.threadId : 'new:' + (s.projectId ?? ''))
   const historyKey = 'spicebridge512.codex.history'
   let restoringView = true
   function rememberView() {
@@ -197,7 +211,20 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
     if (!state) return
     const busy = state.running || !!state.approval
     const loading = state.loading || pending.has('resume') || pending.has('new') || pending.has('logout')
-    const blocked = busy || loading || pending.has('send') || pending.has('model') || pending.has('effort')
+    const editing =
+      pending.has('createProject') ||
+      pending.has('renameProject') ||
+      pending.has('removeProject') ||
+      pending.has('renameThread') ||
+      pending.has('moveThread')
+    const blocked =
+      pending.has('vmUse') ||
+      busy ||
+      loading ||
+      editing ||
+      pending.has('send') ||
+      pending.has('model') ||
+      pending.has('effort')
     const vision = state.models.find((m) => m.id === state?.model)?.vision
     const reason =
       state.status !== 'ready' || !vision
@@ -207,6 +234,7 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
           : ''
     images.update(blocked, reason)
     const wait = blocked || images.capturing
+    vm.update(state, wait, reason)
     files.update(wait || state.status !== 'ready', !!vision)
     if (state.status === 'ready') renderSuggestions(state, !!guestId && !reason)
     button('send').disabled =
@@ -224,6 +252,7 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
     if (button('model').disabled) model.close()
     if (button('effort').disabled) effort.close()
     button('history').disabled = button('new').disabled = button('logout').disabled = wait
+    projects.update(state, wait || pending.has('history'))
     button('approve').disabled = button('deny').disabled = pending.has('approval') || pending.has('stop')
     const loggingIn = pending.has('login') || pending.has('deviceLogin')
     button('login').disabled = button('device').disabled = loggingIn
@@ -277,7 +306,7 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
     el('auth').classList.toggle('loading', s.status === 'starting' || s.status === 'idle')
   }
   function renderSuggestions(s: ChatState, canSee: boolean) {
-    const key = JSON.stringify([s.target?.id, canSee, !!images.attachment, !!files.count])
+    const key = JSON.stringify([s.target?.id, s.vmUse, canSee, !!images.attachment, !!files.count])
     if (key === suggestionKey) return
     suggestionKey = key
     set(
@@ -286,11 +315,13 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
         ? 'До отправки файлы остаются на Mac. Проверьте вложения на наличие паролей и личных данных.'
         : images.attachment
           ? 'Снимок прикреплён. Задайте вопрос или отправьте его без текста, чтобы получить описание.'
-          : canSee
-            ? 'Нажмите на камеру, чтобы прикрепить экран ВМ. Снимок можно обрезать перед отправкой.'
-            : s.target
-              ? 'Используйте MCP для работы с проектом в гостевой системе.'
-              : 'Задайте вопрос или подключите ВМ, чтобы работать с проектом через MCP.',
+          : s.vmUse
+            ? 'Опишите задачу. Codex сможет сам получать снимки ВМ, двигать мышь и вводить текст. Для остановки нажмите ⌘ и точку.'
+            : canSee
+              ? 'Нажмите на камеру, чтобы прикрепить экран ВМ. Снимок можно обрезать перед отправкой.'
+              : s.target
+                ? 'Используйте MCP для работы с проектом в гостевой системе.'
+                : 'Задайте вопрос или подключите ВМ, чтобы работать с проектом через MCP.',
     )
     const examples = files.count
       ? [
@@ -319,6 +350,14 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
               ['Объяснить фрагмент кода', 'Объясни, что делает этот код, и укажи возможные ошибки.\n\n'],
             ]
     if (!files.count && !images.attachment && canSee) {
+      if (s.vmUse) {
+        examples.splice(
+          0,
+          examples.length,
+          ['Открыть терминал', 'Открой терминал в ВМ и проверь по снимку, что он готов к вводу.'],
+          ['Проверить разрешение', 'Определи разрешение экрана ВМ. Ничего не меняй.'],
+        )
+      }
       examples.unshift([
         'Что на экране ВМ?',
         'Посмотри на экран виртуальной машины и расскажи, что на нём видно.',
@@ -431,16 +470,24 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
     else scheduleLog()
     focus()
   }
-  async function switchChat(payload: { action: 'new' } | { action: 'resume'; id: string }) {
+  async function switchChat(payload: OpenChat) {
     if (!state || button('new').disabled) return
-    const key = state.threadId || ''
+    if (
+      payload.action === 'resume'
+        ? payload.id === state.threadId
+        : !state.threadId && payload.projectId === state.projectId
+    ) {
+      viewHistory(false)
+      return
+    }
+    const key = draftKey(state)
     if (input.value) drafts.set(key, input.value)
     else drafts.delete(key)
     const result = await request(payload)
     if (result?.status !== 'ready' || result.error) return
     files.clear()
     images.clear()
-    input.value = drafts.get(result.threadId || '') || ''
+    input.value = drafts.get(draftKey(result)) || ''
     following = true
     viewHistory(false)
     resize()
@@ -457,7 +504,7 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
     viewHistory(!history)
     if (history) void request({ action: 'history' })
   }
-  button('new').onclick = () => void switchChat({ action: 'new' })
+  button('new').onclick = () => void switchChat({ action: 'new', projectId: state?.projectId })
 
   function scheduleLog() {
     if (animation || !visible || history || state?.status !== 'ready') return
@@ -528,7 +575,7 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
     const image = images.attachment
     const ids = files.ids
     const text = input.value
-    const key = state.threadId || ''
+    const key = draftKey(state)
     following = true
     input.focus()
     const next = await request({
@@ -547,7 +594,10 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
       }
     }
   }
-  button('stop').onclick = () => void request({ action: 'stop' })
+  button('stop').onclick = () => {
+    vm.cancel()
+    void request({ action: 'stop' })
+  }
   function approve(allow: boolean) {
     if (state?.approval) void request({ action: 'approval', id: state.approval.id, allow })
   }
@@ -560,7 +610,7 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
   button('cancel-login').onclick = () => void request({ action: 'cancelLogin' })
   button('reopen').onclick = () => void request({ action: 'reopenLogin' })
   button('retry').onclick = () => void request({ action: 'start' })
-  button('account').onclick = () => {
+  button('usage').onclick = button('account').onclick = () => {
     const a = state?.account
     const info = el('account-info')
     info.replaceChildren()
@@ -576,6 +626,7 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
     }
     if (!info.childElementCount) info.textContent = 'Вы вошли через ChatGPT.'
     account.showModal()
+    void usage.refresh()
   }
   button('account-close').onclick = () => account.close()
   button('logout').onclick = () => {
@@ -588,12 +639,13 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
     state = next
     renderRuntime(next.runtime)
     const ready = next.status === 'ready'
+    usage.update(ready ? next.weekly : undefined)
     if (!ready || (previous?.threadId !== next.threadId && !pending.has('send'))) files.clear()
     if (restoringView && ready && !next.loading) {
       restoringView = false
       try {
         const saved = localStorage.getItem(historyKey)
-        history = saved === (next.threadId ? 'thread' : 'empty') && !next.running && !next.error
+        history = !main && saved === (next.threadId ? 'thread' : 'empty') && !next.running && !next.error
         if (!history && saved) localStorage.removeItem(historyKey)
       } catch {
         /* Use the chat view. */
@@ -678,6 +730,11 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
   void request({ action: 'state' })
   return {
     closeMenu,
+    setMain(on: boolean) {
+      main = on
+      projects.setMain(on, on && history)
+      if (on && history) viewHistory(false)
+    },
     guestChanged() {
       const id = guest()?.sessionId
       if (id === guestId) return

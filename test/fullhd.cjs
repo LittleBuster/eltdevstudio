@@ -247,6 +247,7 @@ async function checkGuestImages({ wc, js, click, capture, until, press }) {
     models: [{ id: 'test', name: 'Vision', vision: true, efforts: ['high'], defaultEffort: 'high' }],
     model: 'test',
     effort: 'high',
+    projects: [],
     threads: [],
     items: [],
     running: false,
@@ -257,8 +258,11 @@ async function checkGuestImages({ wc, js, click, capture, until, press }) {
   ipcMain.removeHandler('codex')
   ipcMain.handle('codex', (_, cmd) => {
     if (cmd.action === 'send') sent.push(cmd)
+    if (cmd.action === 'vmUse') state.vmUse = cmd.sessionId
     return state
   })
+  const inputReplies = []
+  ipcMain.on('vm-input-reply', (_, ...reply) => inputReplies.push(reply))
   ipcMain.on('screen-reply', (_, ...reply) => replies.push(reply))
   const publish = () => wc.send('codex-event', { type: 'state', state })
   const ready =
@@ -434,6 +438,70 @@ async function checkGuestImages({ wc, js, click, capture, until, press }) {
   assert.deepEqual([...full.crop({ x: 220, y: 880, width: 1, height: 1 }).toBitmap()], [72, 72, 255, 255])
   state.running = false
   publish()
+  await until("!document.querySelector('#codex-vm-use').disabled")
+  await click('#codex-vm-use')
+  await until("!document.querySelector('#vm-use-stop').hidden")
+  assert.equal(state.vmUse, sessionId)
+  await capture('vm-use')
+  state.running = true
+  publish()
+  const replyTo = async (replies, id) => {
+    for (let n = 0; n < 100; n++) {
+      const reply = replies.find(([key]) => key === id)
+      if (reply) {
+        assert.equal(reply[1], sessionId)
+        return reply[2]
+      }
+      await wait(60)
+    }
+    throw Error('Timeout waiting for ' + id)
+  }
+  const auto = async (id) => {
+    wc.send('screen-request', { id, sessionId, automatic: true })
+    const url = await replyTo(replies, id)
+    assert.ok(await js(closed), 'VM Use must not open a preview')
+    return url
+  }
+  const perform = (id, input) => {
+    wc.send('vm-input', { id, sessionId, input })
+    return replyTo(inputReplies, id)
+  }
+  const glyph = async (id) => {
+    const frame = nativeImage.createFromDataURL(await auto(id))
+    assert.deepEqual(frame.getSize(), { width: 1920, height: 1080 })
+    return frame.crop({ x: 512, y: 548, width: 32, height: 64 }).toBitmap()
+  }
+  const before = await glyph('auto1')
+  // The guest BIOS paints one character at a time. Never assume the drawing
+  // is done just because SPICE has accepted the key event.
+  const waitGlyph = async (label, same) => {
+    for (let n = 0; n < 12; n++) {
+      await wait(300)
+      const current = await glyph(label + n)
+      if (before.equals(current) === same) return
+    }
+    assert.fail('Unexpected key glyph after ' + label)
+  }
+  assert.equal(await perform('type', { action: 'type', text: 'r' }), undefined)
+  await waitGlyph('type', false)
+  assert.equal(await perform('key', { action: 'key', keys: ['KeyB'] }), undefined)
+  await waitGlyph('key', true)
+  assert.ok(await perform('outside', { action: 'click', x: 1920, y: 500 }), 'Reject an out-of-bounds click')
+  await click('#vm-use-stop')
+  await until("document.querySelector('#vm-use-stop').hidden")
+  assert.equal(state.vmUse, undefined)
+  assert.equal(await auto('denied'), undefined)
+  assert.ok(await perform('denied', { action: 'key', keys: ['KeyV'] }), 'Reject stale input after revocation')
+  state.running = false
+  publish()
+  await until("!document.querySelector('#codex-vm-use').disabled")
+  await click('#codex-vm-use')
+  await until("!document.querySelector('#vm-use-stop').hidden")
+  wc.sendInputEvent({ type: 'keyDown', keyCode: '.', modifiers: ['meta'] })
+  wc.sendInputEvent({ type: 'keyUp', keyCode: '.', modifiers: ['meta'] })
+  await until("document.querySelector('#vm-use-stop').hidden")
+  assert.equal(state.vmUse, undefined)
+  console.log('VM Use native frames, SPICE text and key input, immediate revocation passed')
   await click('#codex-dock')
   await click('#hide')
   console.log('Full HD image capture, crop, consent and hidden guest passed')
