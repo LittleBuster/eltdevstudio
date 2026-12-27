@@ -55,6 +55,7 @@ import { createCodexPanel, codexIcons } from './codex'
 import { createConnections } from './ovirt'
 import { createTftpPage } from './tftp'
 import type { FileTransfer } from '../shared'
+import { hostName, shiftCommandKey, commandKey, fullscreenKey } from './platform.ts'
 
 const el = (id: string) => document.getElementById(id)!
 const button = (id: string) => el(id) as HTMLButtonElement
@@ -112,7 +113,7 @@ function savePreferences() {
     localStorage.setItem('display', JSON.stringify(defaults))
     localStorage.setItem('autoPanel', String(autoPanel))
   } catch {
-    notify('Не удалось сохранить настройки на Mac.')
+    notify(`Не удалось сохранить настройки на ${hostName}.`)
   }
 }
 readPreferences()
@@ -286,7 +287,7 @@ function moveCodex(main: boolean) {
   pressed('codex-dock', main)
   title('codex-dock', main ? 'Вернуть Codex в правую панель' : 'Перенести Codex в основное окно')
   button('codex-dock').replaceChildren(icon(main ? PanelRightClose : PanelRightOpen))
-  button('codex').title = main ? 'Скрыть Codex и вернуться к экрану (⇧⌘J)' : 'Чат Codex (⇧⌘J)'
+  button('codex').title = main ? `Скрыть Codex и вернуться к экрану (${shiftCommandKey}J)` : `Чат Codex (${shiftCommandKey}J)`
   if (main) {
     el('codex-main').querySelector('.panel-heading')!.append(el('codex-tools'))
     el('codex-conversation').append(el('codex-panel'))
@@ -482,7 +483,7 @@ function open(session: Session) {
   select.className = 'select-tab'
   select.append(icon(Monitor), label)
   const remove = document.createElement('button')
-  remove.title = 'Закрыть вкладку (⌘W)'
+  remove.title = `Закрыть вкладку (${commandKey}W)`
   remove.className = 'close-tab'
   remove.setAttribute('aria-label', 'Закрыть вкладку ' + session.title)
   remove.append(icon(X))
@@ -591,7 +592,7 @@ function renderFileTransfer() {
         ? 'Для передачи файлов запустите spice-vdagent в гостевой системе'
         : !s.fileTransfer
           ? 'Передача файлов отключена для этой ВМ'
-          : 'Отправить файл с Mac на ВМ «' + active?.session.title + '»',
+          : `Отправить файл с ${hostName} на ВМ «${active?.session.title}»`,
   )
   el('file-transfer').hidden = !transfer
   if (!transfer || !active) return
@@ -600,7 +601,7 @@ function renderFileTransfer() {
   const fraction = total > 0 ? sent / total : 1
   text('file-name', name)
   el('file-name').title = name
-  text('file-target', 'Mac → ' + active.session.title)
+  text('file-target', `${hostName} → ${active.session.title}`)
   button('cancel-file').disabled = phase === 'cancelling'
   progress.value = fraction
   text('file-percent', (Math.floor(fraction * 1000) / 10).toLocaleString('ru-RU') + ' %')
@@ -809,7 +810,7 @@ function renderClipboard() {
   text(
     'sync-info',
     directTarget
-      ? 'Пока открыт прямой канал MCP, синхронизация с буфером Mac недоступна.'
+      ? `Пока открыт прямой канал MCP, синхронизация с буфером ${hostName} недоступна.`
       : !connected
         ? 'Для синхронизации подключитесь к виртуальной машине.'
         : !allowed
@@ -963,12 +964,12 @@ bridge.onFullscreen((on, restored) => {
     restorePanel = panel
     restoreDefaults = editDefaults
     if (!restored && !tftpOpen && !codexMain && panel !== 'codex') showPanel(undefined, false, false)
-    title('fullscreen', 'Выйти из полноэкранного режима (⌃⌘F)')
+    title('fullscreen', `Выйти из полноэкранного режима (${fullscreenKey})`)
     button('fullscreen').replaceChildren(icon(Minimize), 'Выйти')
-    notify('Выход из полноэкранного режима — Esc или ⌃⌘F. Панель управления у верхнего края.', 4200)
+    notify(`Выход из полноэкранного режима — Esc или ${fullscreenKey}. Панель управления у верхнего края.`, 4200)
   } else {
     el('notice').hidden = true
-    title('fullscreen', 'На весь экран (⌃⌘F)')
+    title('fullscreen', `На весь экран (${fullscreenKey})`)
     button('fullscreen').replaceChildren(icon(Maximize))
     if (!codexMain && panel !== 'codex' && restorePanel !== 'codex')
       showPanel(active || restorePanel !== 'stats' ? restorePanel : undefined, restoreDefaults)

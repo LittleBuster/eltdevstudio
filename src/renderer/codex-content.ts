@@ -1,6 +1,7 @@
 import { marked, type Token, type MarkedToken } from 'marked'
 import { createElement, Check, Copy } from 'lucide'
 import { bridge } from './viewer'
+import { hostName } from './platform.ts'
 
 export function node<T extends keyof HTMLElementTagNameMap>(tag: T, className = '', text = '') {
   const n = document.createElement(tag)
@@ -20,10 +21,10 @@ export function copyButton(text: string, label: string) {
       const result = await bridge.buffer({ action: 'copy', text })
       if (result.error) throw Error()
       b.replaceChildren(createElement(Check))
-      b.title = 'Скопировано в буфер Mac'
+      b.title = `Скопировано в буфер ${hostName}`
     } catch {
       b.textContent = 'Ошибка'
-      b.title = 'Не удалось скопировать в буфер Mac'
+      b.title = `Не удалось скопировать в буфер ${hostName}`
     }
     setTimeout(() => {
       b.disabled = false

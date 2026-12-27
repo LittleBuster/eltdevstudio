@@ -26,6 +26,7 @@ interface Native {
 process.env.GST_PLUGIN_FEATURE_RANK = 'osxaudiosrc:NONE,pulsesrc:NONE,osxaudiosink:NONE,pulsesink:NONE'
 const build = join(__dirname, '../build')
 if (existsSync(join(build, 'gst'))) {
+  if (process.platform === 'win32') process.env.PATH = build + ';' + (process.env.PATH ?? '')
   Object.assign(process.env, {
     GST_PLUGIN_SYSTEM_PATH_1_0: join(build, 'gst'),
     GST_PLUGIN_PATH_1_0: '',

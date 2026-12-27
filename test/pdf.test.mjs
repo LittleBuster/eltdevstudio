@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict'
 import { before, test } from 'node:test'
+import { existsSync } from 'node:fs'
 import { buildPdfReader } from '../native/build-pdf.mjs'
 import { parseScreen } from '../src/buffer/screen.cjs'
 import { pdfPage, pdfText } from '../src/codex/pdf.ts'
 import { fixture } from './pdf-fixture.mjs'
 
-const skip = process.platform !== 'darwin' || process.arch !== 'arm64'
+const skip = process.platform === 'win32' && !existsSync('build/pdfinfo.exe')
 before(() => {
-  if (!skip) buildPdfReader()
+  if (process.platform === 'darwin') buildPdfReader()
 })
 
 test('PDF text preserves page boundaries and blank entries for graphics', { skip }, async () => {
@@ -40,7 +41,7 @@ test('invalid PDF bytes fail without disclosing their contents', { skip }, async
   })
 })
 
-test('reject invalid page and size before calling PDFKit', async () => {
+test('reject invalid page and size before calling a PDF helper', async () => {
   for (const page of [0, -1, 1.5, '2', NaN, 2001]) await assert.rejects(pdfPage(fixture(), page), /страницы/)
   await assert.rejects(pdfText(new Uint8Array(32 * 1024 * 1024 + 1)), /32 МиБ/)
   await assert.rejects(pdfText(new Uint8Array()), /повреждён/)

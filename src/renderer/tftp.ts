@@ -3,6 +3,7 @@ import type { TftpCommand, TftpEntry, TftpOperation, TftpState, TftpUpdate } fro
 import { bridge } from './viewer'
 import { listbox } from './listbox'
 import { copyButton, node } from './codex-content'
+import { compactFolder, isMac, hostName, shiftCommandKey } from './platform.ts'
 
 const el = (name: string) => document.getElementById('tftp-' + name)!
 const button = (name: string) => el(name) as HTMLButtonElement
@@ -37,7 +38,7 @@ export function createTftpPage(bytes: (n: number) => string, closeMenus: () => v
   function access() {
     const local = ip.value === '127.0.0.1'
     el('access').textContent =
-      (local ? 'Только этот Mac. ' : 'Доступ из сети без пароля. ') +
+      (local ? `Только этот ${hostName}. ` : 'Доступ из сети без пароля. ') +
       (write.checked
         ? 'Можно скачивать файлы и загружать новые до 4 ГиБ. Перезапись запрещена.'
         : 'Разрешено только скачивание файлов.')
@@ -45,7 +46,7 @@ export function createTftpPage(bytes: (n: number) => string, closeMenus: () => v
   function updateAddress() {
     if (ip.value !== currentAddress) {
       currentAddress = ip.value
-      el('copy').replaceChildren(copyButton(currentAddress, 'Копировать IP-адрес Mac'))
+      el('copy').replaceChildren(copyButton(currentAddress, `Копировать IP-адрес ${hostName}`))
     }
     access()
   }
@@ -119,7 +120,7 @@ export function createTftpPage(bytes: (n: number) => string, closeMenus: () => v
     empty.querySelector('p')!.textContent = query
       ? 'Попробуйте другое имя файла.'
       : state.folder
-        ? 'Добавьте файл в папку через Finder или примите его по TFTP.'
+        ? `Добавьте файл в папку${isMac ? ' через Finder' : ''} или примите его по TFTP.`
         : 'Здесь появятся файлы из выбранной папки. Вложенные папки и скрытые файлы недоступны.'
   }
   filter.oninput = renderFiles
@@ -128,7 +129,7 @@ export function createTftpPage(bytes: (n: number) => string, closeMenus: () => v
     el('idle').hidden = !!active.length
     el('active').hidden = !active.length
     el('idle').querySelector('p')!.textContent = state?.running
-      ? 'Укажите на устройстве IP-адрес Mac, порт и точное имя файла. Используйте двоичный режим.'
+      ? `Укажите на устройстве IP-адрес ${hostName}, порт и точное имя файла. Используйте двоичный режим.`
       : 'После запуска здесь будут видны скорость и ход каждой передачи.'
     for (const [id, row] of rows) {
       if (active.some((op) => op.id === id)) continue
@@ -222,8 +223,10 @@ export function createTftpPage(bytes: (n: number) => string, closeMenus: () => v
       el('status').textContent = running ? 'Работает' : 'Остановлен'
     }
     button('path').textContent =
-      folder.length > 58 ? '…/' + folder.split('/').at(-1) : folder || 'Папка не выбрана'
-    button('path').title = folder ? 'Показать в Finder · ' + folder : 'Папка не выбрана'
+      folder.length > 58 ? compactFolder(folder) : folder || 'Папка не выбрана'
+    button('path').title = folder
+      ? (isMac ? 'Показать в Finder · ' : 'Открыть папку · ') + folder
+      : 'Папка не выбрана'
     button('choose').textContent = folder ? 'Сменить папку' : 'Выбрать папку'
     controls()
     error(state.error)
@@ -245,7 +248,7 @@ export function createTftpPage(bytes: (n: number) => string, closeMenus: () => v
     indicator.classList.toggle('tf-alert', !update.running && !!update.error)
     tab.title = update.running
       ? 'TFTP · ' + update.address + ' · UDP ' + update.port + ' · Передачи ' + count
-      : update.error || 'Сервер TFTP (⇧⌘T)'
+      : update.error || `Сервер TFTP (${shiftCommandKey}T)`
     render()
   }
   bridge.onTftp(apply)

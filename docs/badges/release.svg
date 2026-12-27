@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="219" height="22" viewBox="0 0 219 22" role="img" aria-label="Скачать · последний выпуск">
+<title>Скачать · последний выпуск</title>
+<rect x="0" y="0" width="219" height="22" rx="5" fill="#243446"/>
+<path d="M84 0h130q5 0 5 5v12q0 5-5 5H84z" stroke="none" stroke-width="0" fill="#7fe7c5"/>
+<g font-family="Arial, Helvetica, sans-serif" stroke-linecap="round" stroke-linejoin="round">
+<g transform="translate(6 4) scale(0.5833)"><path d="M12 2v13m-5-5 5 5 5-5 M3 15v4q0 2 2 2h14q2 0 2-2v-4" stroke="#7fe7c5" stroke-width="2" fill="none"/></g>
+<text x="53.5" y="15" font-size="12" fill="#eff7ff" font-weight="600" text-anchor="middle">Скачать</text>
+<text x="151.5" y="15" font-size="12" fill="#092131" font-weight="700" text-anchor="middle">последний выпуск</text>
+</g></svg>

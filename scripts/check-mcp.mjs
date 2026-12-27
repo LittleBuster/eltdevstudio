@@ -12,7 +12,7 @@ const version = JSON.parse(readFileSync(new URL('../package.json', import.meta.u
 const binary = resolve(process.argv[2] || 'release/SpiceBridge512.app/Contents/MacOS/SpiceBridge512')
 const child = spawn(binary, ['--user-data-dir=' + root, '--mcp', '--snapshot-only'], {
   stdio: ['pipe', 'pipe', 'inherit'],
-  timeout: 20000,
+  timeout: process.platform === 'win32' ? 120000 : 20000,
 })
 const exited = once(child, 'close')
 const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]()

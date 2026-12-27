@@ -1,8 +1,9 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { chmodSync, lstatSync, mkdirSync, realpathSync, unlinkSync } from 'node:fs'
 import { createConnection, createServer, type Socket } from 'node:net'
 import { join } from 'node:path'
 import { isUtf8 } from 'node:buffer'
+import { checkPipe, readPrivate, writePrivate } from '../private-file.ts'
 import { validInput } from '../vm-input.ts'
 import core, { type Call } from './core/index.cjs'
 import { attachmentTool, maxScreenUrl, screenTool, validAttachmentArgs, vmInputTool } from './screen.cjs'
@@ -11,7 +12,10 @@ export { attachmentTool, screenTool, vmInputTool }
 
 export type Modes = { snapshotOnly: boolean; sessionEditsOnly: boolean; embedded?: boolean }
 export type Peer = { call: Call; close(): void }
-const offline = 'Откройте SpiceBridge512 на Mac и подключите канал MCP в нужной вкладке.'
+const offline = 'Откройте SpiceBridge512 и подключите канал MCP в нужной вкладке.'
+const windows = process.platform === 'win32'
+const pipePath = (name: string) => '\\\\.\\pipe\\' + name
+const record = (root: string) => join(root, 'mcp.pipe')
 const textLimit = 2 * 1024 * 1024
 const imageLimit = maxScreenUrl + Buffer.byteLength(JSON.stringify({ text: '' }))
 
@@ -80,8 +84,10 @@ export function listen(
   failed: () => void,
   authorizeEmbedded?: (token: string) => boolean,
 ) {
-  const path = endpoint(root)
-  const previous = lstatSync(path, { throwIfNoEntry: false })
+  const name = 'spicebridge512-' + randomUUID()
+  const token = windows ? randomUUID() : undefined
+  const path = windows ? pipePath(name) : endpoint(root)
+  const previous = !windows && lstatSync(path, { throwIfNoEntry: false })
   // Electron has already acquired the single-instance lock for this profile.
   if (previous) {
     if (!previous.isSocket() || previous.uid !== process.getuid?.()) throw Error(offline)
@@ -107,12 +113,13 @@ export function listen(
         if (!peer) {
           if (
             msg.type !== 'hello' ||
+            (windows && msg.token !== token) ||
             typeof msg.snapshotOnly !== 'boolean' ||
             typeof msg.sessionEditsOnly !== 'boolean'
           )
             return void socket.destroy()
           // The socket permissions alone do not distinguish another process
-          // of this Mac user from the MCP child of the current Codex server.
+          // of this user from the MCP child of the current Codex server.
           if (msg.embedded === true) {
             if (msg.snapshotOnly || msg.sessionEditsOnly || typeof msg.screenToken !== 'string')
               return void socket.destroy()
@@ -166,15 +173,22 @@ export function listen(
   })
   server.maxConnections = 32
   server.on('error', failed)
-  server.listen(path, () => {
+  server.listen(path)
+  if (server.listening) {
     try {
-      chmodSync(path, 0o600)
+      if (windows) {
+        checkPipe(name, true)
+        writePrivate(record(root), JSON.stringify({ name, token }))
+      } else chmodSync(path, 0o600)
     } catch {
       server.close()
       failed()
     }
-  })
+  }
   return () => {
+    if (windows) {
+      try { unlinkSync(record(root)) } catch {}
+    }
     for (const socket of connections) socket.destroy()
     server.close()
   }
@@ -184,7 +198,7 @@ export function listen(
 // owns the grant, the live SPICE connection and the encrypted project vault.
 // Reconnect while idle, never retry a tool call after losing a response.
 export function proxy(root: string, modes: Modes): Peer {
-  const path = endpoint(root)
+  const path = windows ? '' : endpoint(root)
   const screenToken =
     modes.embedded && !modes.snapshotOnly && !modes.sessionEditsOnly
       ? process.env.SPICEBRIDGE_SESSION
@@ -202,7 +216,23 @@ export function proxy(root: string, modes: Modes): Peer {
     | undefined
   function connect() {
     clearTimeout(retry)
-    const conn = (socket = createConnection(path))
+    let pipe = path
+    let token: string | undefined
+    if (windows) {
+      try {
+        // Re-read on reconnect. Each GUI instance publishes a new private pipe.
+        const info = JSON.parse(readPrivate(record(root), 256))
+        if (!/^spicebridge512-[0-9a-f-]{36}$/.test(info.name) || typeof info.token !== 'string')
+          throw Error(offline)
+        checkPipe(info.name, false)
+        pipe = pipePath(info.name)
+        token = info.token
+      } catch {
+        if (!closed) retry = setTimeout(connect, 2500).unref()
+        return
+      }
+    }
+    const conn = (socket = createConnection(pipe))
     conn.on('error', () => conn.destroy())
     conn.once('close', () => {
       if (socket !== conn) return
@@ -211,7 +241,7 @@ export function proxy(root: string, modes: Modes): Peer {
       pending = undefined
       if (!closed) retry = setTimeout(connect, 2500).unref()
     })
-    send(conn, { type: 'hello', ...modes, screenToken })
+    send(conn, { type: 'hello', ...modes, screenToken, token })
     messages(
       conn,
       () => (pending?.image ? imageLimit : textLimit),
@@ -240,6 +270,7 @@ export function proxy(root: string, modes: Modes): Peer {
       const image = screen || (attachment && args.mode === 'page')
       signal.throwIfAborted()
       const conn = socket && !socket.destroyed ? socket : connect()
+      if (!conn) throw Error(offline)
       const cancel = () => send(conn, { type: 'cancel' })
       signal.addEventListener('abort', cancel, { once: true })
       try {

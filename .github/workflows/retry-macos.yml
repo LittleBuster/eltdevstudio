@@ -1,0 +1,81 @@
+name: Retry macOS builds
+
+on:
+  workflow_run:
+    workflows: ['Build and release']
+    types: [completed]
+
+# A Mac can be unavailable before checkout. Run this outside the build and
+# never check out the triggering revision with a token that can re-run jobs.
+permissions:
+  actions: write
+  checks: read
+  contents: read
+
+concurrency:
+  group: retry-macos-${{ github.event.workflow_run.id }}
+
+jobs:
+  retry:
+    if: >-
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.path == '.github/workflows/macos-arm64.yml' &&
+      (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch') &&
+      (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'timed_out' || github.event.workflow_run.conclusion == 'cancelled')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+      BRANCH: ${{ github.event.workflow_run.head_branch }}
+      COMMIT: ${{ github.event.workflow_run.head_sha }}
+      RESULT: ${{ github.event.workflow_run.conclusion }}
+    steps:
+      - name: Retry the same build up to 20 times
+        shell: bash
+        run: |
+          set -euo pipefail
+          skip() { echo "$1"; exit 0; }
+
+          # Attempt 1 is the initial build. Attempt 21 is the last retry.
+          (( ATTEMPT >= 1 && ATTEMPT <= 20 )) || skip "Retry limit reached."
+          repo="repos/$GITHUB_REPOSITORY"
+          run="$repo/actions/runs/$RUN_ID"
+          jobs="$(gh api "$run/attempts/$ATTEMPT/jobs")"
+          retry=()
+          while read -r job; do
+            case "$(jq -r .conclusion <<<"$job")" in
+              failure|timed_out) ;;
+              cancelled)
+                # Hosted capacity failures and user cancellations both say cancelled.
+                check="$(jq -er '.check_run_url | split("/") | last | tonumber' <<<"$job")"
+                notes="$(gh api "$repo/check-runs/$check/annotations")"
+                jq -e 'any(.[]; .annotation_level == "failure" and
+                  (.message | test("job was not acquired by runner"; "i")))' <<<"$notes" >/dev/null ||
+                  skip "Cancelled without a runner allocation error."
+                allocation_failed=true
+                ;;
+              *) continue ;;
+            esac
+            retry+=("$(jq -er '.id | tonumber' <<<"$job")")
+          done < <(jq -c '.jobs[] | select(.name == "build-mac-arm64" or .name == "build-mac-intel")' <<<"$jobs")
+          (( ${#retry[@]} )) || skip "No failed Mac build in this attempt."
+          [[ "$RESULT" != cancelled || "${allocation_failed:-false}" == true ]] || skip "Cancelled by user."
+
+          # Avoid retrying a superseded commit or racing a manual re-run.
+          branch="$(jq -rn --arg name "$BRANCH" '$name | @uri')"
+          [[ "$(gh api "$repo/branches/$branch" --jq .commit.sha)" == "$COMMIT" ]] ||
+            skip "The branch has advanced."
+          latest="$(gh api "$run" --jq '[.status, .run_attempt] | @tsv')"
+          [[ "$latest" == $'completed\t'"$ATTEMPT" ]] || skip "A newer attempt already exists."
+
+          echo "Retry $ATTEMPT/20 for run $RUN_ID ($COMMIT)"
+          if (( ${#retry[@]} == 1 )); then
+            gh api --method POST "$repo/actions/jobs/${retry[0]}/rerun"
+          elif [[ "${allocation_failed:-false}" == true ]]; then
+            # A cancelled job is not necessarily included in rerun-failed-jobs.
+            gh api --method POST "$run/rerun"
+          else
+            gh api --method POST "$run/rerun-failed-jobs"
+          fi

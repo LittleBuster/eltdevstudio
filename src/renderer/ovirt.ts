@@ -1,6 +1,7 @@
 import { createElement as icon, Monitor, Server } from 'lucide'
 import type { CertificatePrompt, OvirtProfile, OvirtRequest, OvirtState, OvirtVm } from '../ovirt-api'
 import { bridge } from './viewer'
+import { isMac, hostName } from './platform.ts'
 
 const el = (id: string) => document.getElementById('ovirt-' + id)!
 const field = (id: string) => el(id) as HTMLInputElement
@@ -99,7 +100,9 @@ export function createConnections(closeMenus: () => void) {
       selected?.autoConnect.length && (changed || !remember.checked)
         ? 'Смена адреса, логина или отключение сохранения пароля сбросит выбор машин для автоподключения.'
         : remember.checked
-          ? 'Пароль защищён связкой ключей macOS. Доступно автоподключение.'
+          ? isMac
+            ? 'Пароль защищён связкой ключей macOS. Доступно автоподключение.'
+            : 'Для автоподключения используется системное хранилище паролей.'
           : 'Без сохранения пароля при следующем запуске потребуется войти заново.'
   }
 
@@ -112,7 +115,7 @@ export function createConnections(closeMenus: () => void) {
       : 'Доверять сертификату сервера?'
     el('trust-reason').textContent = cert.previous
       ? 'Сервер предъявил другой сертификат. Проверьте его, прежде чем отправлять пароль.'
-      : 'macOS не доверяет издателю сертификата. Имя сервера и срок действия проверены.'
+      : `${isMac ? 'macOS' : 'Система'} не доверяет издателю сертификата. Имя сервера и срок действия проверены.`
     el('trust-address').textContent = cert.address
     el('issuer').textContent = cert.issuer
     el('expires').textContent = new Date(cert.expires).toLocaleDateString('ru-RU', { dateStyle: 'long' })
@@ -192,7 +195,7 @@ export function createConnections(closeMenus: () => void) {
     el('vms').replaceChildren(rows)
     el('auto-note').textContent = p.saved
       ? 'При запуске SpiceBridge512 подключится только к отмеченным работающим ВМ. Выключенные машины останутся выключенными.'
-      : 'Для автоподключения нажмите «Настроить» и сохраните пароль на этом Mac.'
+      : `Для автоподключения нажмите «Настроить» и сохраните пароль на этом ${hostName}.`
   }
 
   function machineRow(p: OvirtProfile, vm: OvirtVm) {
@@ -337,7 +340,7 @@ export function createConnections(closeMenus: () => void) {
     el('removing-text').textContent =
       'Профиль «' +
       selected!.name +
-      '», пароль и настройки автоподключения будут удалены с этого Mac. Открытые сеансы продолжат работу.'
+      `», пароль и настройки автоподключения будут удалены с этого ${hostName}. Открытые сеансы продолжат работу.`
     button('keep').focus()
   }
   button('keep').onclick = () => edit(selected)

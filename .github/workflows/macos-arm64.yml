@@ -1,4 +1,4 @@
-name: macOS ARM64 DMG
+name: Build and release
 
 on:
   push:
@@ -11,20 +11,18 @@ on:
         default: false
 
 concurrency:
-  group: macos-arm64-${{ github.ref }}
+  group: release-${{ github.ref }}
   queue: max
 
 permissions:
   contents: read
 
 jobs:
-  dmg:
-    runs-on: macos-15
+  version:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     outputs:
       version: ${{ steps.version.outputs.version }}
-    timeout-minutes: 45
-    env:
-      HOMEBREW_NO_INSTALL_CLEANUP: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -33,74 +31,181 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
-          cache: npm
-      - name: Check CPU and install SPICE
+      - id: version
+        env:
+          PUBLISH: ${{ inputs.publish }}
         run: |
-          test "$(uname -m)" = arm64
-          test "$(node -p process.arch)" = arm64
+          version="$(node -p "require('./package.json').version")"
+          if [[ "$GITHUB_REF" == refs/heads/main && ( "$GITHUB_EVENT_NAME" == push || "$PUBLISH" == true ) ]]; then
+            version="$(node scripts/release-version.mjs)"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: version
+    name: build-${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: mac-arm64, os: macos-15, arch: arm64, cpu: arm64, file: arm64.dmg }
+          - { target: mac-intel, os: macos-15-intel, arch: x64, cpu: x86_64, file: x64.dmg }
+          - { target: linux, os: ubuntu-24.04, arch: x64, file: linux-x86_64.AppImage }
+          - { target: windows, os: windows-2025, arch: x64, file: windows-x64.exe }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    env:
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          architecture: ${{ matrix.arch }}
+          cache: npm
+      - run: npm ci
+      - shell: bash
+        run: npm version "$VERSION" --no-git-tag-version --ignore-scripts --allow-same-version
+
+      - name: Build and test the macOS DMG
+        if: runner.os == 'macOS'
+        run: |
+          test "$(uname -m)" = "${{ matrix.cpu }}"
+          test "$(node -p process.arch)" = "${{ matrix.arch }}"
           brew install pkgconf meson ninja spice-protocol glib glib-networking json-glib pixman openssl opus lz4 jpeg-turbo gstreamer gettext ca-certificates
           pkg-config --modversion spice-protocol gio-2.0 gstreamer-1.0
-      - run: npm ci
-      - name: Choose the release version
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.publish)
-        id: version
-        run: |
-          version="$(node scripts/release-version.mjs)"
-          npm version "$version" --no-git-tag-version --ignore-scripts --allow-same-version
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-      - run: npm test
-      - run: npm run dmg
-      - run: npm run test:native
-      - run: npm run test:panel
-      - run: npm run test:ovirt
-      - run: npm run test:projects
-      - run: npm run test:tftp
-      - name: Verify the packaged client on Apple Silicon
+          npm test
+          npm run dmg
+          npm run test:native
+          npm run test:panel
+          npm run test:ovirt
+          npm run test:projects
+          npm run test:tftp
+      - name: Verify the packaged Mac client
+        if: runner.os == 'macOS'
         timeout-minutes: 3
         run: |
           app=release/SpiceBridge512.app
           bin="$app/Contents/MacOS/SpiceBridge512"
-          test "$(lipo -archs "$bin")" = arm64
-          test "$(lipo -archs "$app/Contents/Resources/app/build/spice.node")" = arm64
+          test "$(lipo -archs "$bin")" = "${{ matrix.cpu }}"
+          test "$(lipo -archs "$app/Contents/Resources/app/build/spice.node")" = "${{ matrix.cpu }}"
           codesign --verify --deep --strict "$app"
           "$bin" --smoke-test
           node scripts/check-mcp.mjs "$bin"
           node scripts/check-chat.mjs "$app"
-          cd release
-          shasum -a 256 SpiceBridge512-*-arm64.dmg > SHA256SUMS
+
+      - name: Build and test the AppImage on Ubuntu 24.04
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libspice-client-glib-2.0-dev \
+            libspice-protocol-dev libglib2.0-dev libuv1-dev libsdl2-dev glib-networking ca-certificates xvfb xauth \
+            libgtk-3-0t64 libnss3 libasound2t64 libgbm1 libxss1 libxkbcommon0 libx11-xcb1 xz-utils libnotify4 \
+            libxtst6 libgstreamer1.0-dev gstreamer1.0-plugins-base gstreamer1.0-plugins-good poppler-utils \
+            squashfs-tools gsettings-desktop-schemas patchelf
+          npm run appimage
+          npm run test:native
+          node --test test/pdf.test.mjs
+          xvfb-run -a ./release/*.AppImage --appimage-extract-and-run --no-sandbox --smoke-test
+      - name: Test the same AppImage on Arch Linux
+        if: runner.os == 'Linux'
+        run: |
+          docker run --rm -v "$PWD/release:/artifacts:ro" archlinux:base bash -ec '
+            pacman -Syu --noconfirm --needed gtk3 nss alsa-lib libxss libxtst mesa xorg-server-xvfb \
+              xorg-xauth xorg-xdpyinfo ttf-dejavu libnotify libxkbcommon ca-certificates
+            xvfb-run -a /artifacts/*.AppImage --appimage-extract-and-run --no-sandbox --smoke-test
+          '
+
+      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2
+        if: runner.os == 'Windows'
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-binutils
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-libuv
+            mingw-w64-ucrt-x86_64-glib2
+            mingw-w64-ucrt-x86_64-spice-gtk
+            mingw-w64-ucrt-x86_64-spice-protocol
+            mingw-w64-ucrt-x86_64-sdl2-compat
+            mingw-w64-ucrt-x86_64-glib-networking
+            mingw-w64-ucrt-x86_64-ca-certificates
+            mingw-w64-ucrt-x86_64-openssl
+            mingw-w64-ucrt-x86_64-gstreamer
+            mingw-w64-ucrt-x86_64-gst-plugins-base
+            mingw-w64-ucrt-x86_64-gst-plugins-good
+            mingw-w64-ucrt-x86_64-gst-plugins-bad
+            mingw-w64-ucrt-x86_64-poppler
+            mingw-w64-ucrt-x86_64-nsis
+            mingw-w64-ucrt-x86_64-imagemagick
+            mingw-w64-ucrt-x86_64-rcedit
+      - name: Locate UCRT64
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: echo "UCRT_ROOT=$(cygpath -w /ucrt64)" >> "$GITHUB_ENV"
+      - name: Build the portable Windows executable
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:UCRT_ROOT\bin;$env:PATH"
+          npx --yes node-gyp@11 install --ensure --target=$(node -p process.versions.node)
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node --test test/ovirt-profiles.test.mjs test/tftp-files.test.mjs test/buffer-link.test.mjs test/screen-mcp.test.mjs
+      - name: Verify the portable EXE outside MSYS2
+        if: runner.os == 'Windows'
+        shell: pwsh
+        timeout-minutes: 6
+        run: |
+          $exe = (Get-Item release/SpiceBridge512-*-windows-x64.exe).FullName
+          $node = (Get-Command node.exe).Source
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          $check = Start-Process -FilePath $exe -ArgumentList '--smoke-test' -Wait -PassThru
+          if ($check.ExitCode -ne 0) { throw "EXE smoke test failed: $($check.ExitCode)" }
+          & $node scripts/check-mcp.mjs $exe
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: SpiceBridge512-macOS-arm64
-          path: |
-            release/SpiceBridge512-*-arm64.dmg
-            release/SHA256SUMS
+          name: SpiceBridge512-${{ matrix.target }}
+          path: release/SpiceBridge512-${{ env.VERSION }}-${{ matrix.file }}
           overwrite: true
           if-no-files-found: error
           compression-level: 0
 
   publish:
-    needs: dmg
+    needs: [version, build]
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.publish)
-    runs-on: ubuntu-latest
-    timeout-minutes: 12
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     permissions:
       actions: read
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      VERSION: ${{ needs.dmg.outputs.version }}
+      VERSION: ${{ needs.version.outputs.version }}
     steps:
-      - name: Publish the verified image once per main commit
+      - name: Publish all verified packages once per main commit
         shell: bash
         run: |
           set -euo pipefail
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           tag="v$VERSION"
-          dmg="SpiceBridge512-$VERSION-arm64.dmg"
-          gh run download "$GITHUB_RUN_ID" --name SpiceBridge512-macOS-arm64
-          test -s "$dmg"
-          sha256sum --check SHA256SUMS
+          gh run download "$GITHUB_RUN_ID" --pattern 'SpiceBridge512-*' --dir artifacts
+          packages=()
+          for suffix in arm64.dmg x64.dmg linux-x86_64.AppImage windows-x64.exe; do
+            file="SpiceBridge512-$VERSION-$suffix"
+            mv artifacts/*/"$file" .
+            test -s "$file"
+            packages+=("$file")
+          done
+          sha256sum "${packages[@]}" > SHA256SUMS
           if existing="$(gh release view "$tag" --json isDraft,targetCommitish)"; then
             if [[ "$(jq -r .isDraft <<<"$existing")" == false ]]; then
               echo "$tag has already been published."
@@ -110,7 +215,10 @@ jobs:
           else
             gh release create "$tag" --draft --target "$GITHUB_SHA" --title "SpiceBridge512 $VERSION" --generate-notes
           fi
-          gh release upload "$tag" "$dmg" SHA256SUMS --clobber
-          actual="$(gh release view "$tag" --json assets | jq -r --arg file "$dmg" '.assets[] | select(.name==$file) | .digest')"
-          test "$actual" = "sha256:$(sha256sum "$dmg" | cut -d' ' -f1)"
+          gh release upload "$tag" "${packages[@]}" SHA256SUMS --clobber
+          assets="$(gh release view "$tag" --json assets)"
+          for file in "${packages[@]}" SHA256SUMS; do
+            actual="$(jq -r --arg file "$file" '.assets[] | select(.name==$file) | .digest' <<<"$assets")"
+            test "$actual" = "sha256:$(sha256sum "$file" | cut -d' ' -f1)"
+          done
           gh release edit "$tag" --draft=false --latest

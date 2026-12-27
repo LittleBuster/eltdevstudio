@@ -1,6 +1,7 @@
 import type { ChatState, ChatRequest } from '../codex-api'
 import type { Guest } from './guest-image'
 import { bridge } from './viewer'
+import { isMac, commandKey } from './platform.ts'
 
 const button = (id: string) => document.getElementById(id) as HTMLButtonElement
 
@@ -48,7 +49,7 @@ export function vmControl(
   window.addEventListener(
     'keydown',
     (event) => {
-      if (!state?.vmUse || !event.metaKey || event.code !== 'Period') return
+      if (!state?.vmUse || !(isMac ? event.metaKey : event.ctrlKey) || event.code !== 'Period') return
       event.preventDefault()
       event.stopPropagation()
       if (!event.repeat) revoke()
@@ -91,7 +92,7 @@ export function vmControl(
       toggle.setAttribute('aria-pressed', String(on))
       toggle.disabled = !on && (!source || wait || !!reason)
       toggle.title = on
-        ? 'Остановить VM Use (⌘.)'
+        ? `Остановить VM Use (${commandKey}.)`
         : !source
           ? 'Для VM Use подключите ВМ'
           : reason ||
@@ -101,7 +102,7 @@ export function vmControl(
                 source.title +
                 '» без дополнительных подтверждений')
       toggle.setAttribute('aria-label', on ? 'Остановить VM Use' : 'VM Use · ' + toggle.title)
-      if (on) toggle.setAttribute('aria-keyshortcuts', 'Meta+.')
+      if (on) toggle.setAttribute('aria-keyshortcuts', isMac ? 'Meta+.' : 'Control+.')
       else toggle.removeAttribute('aria-keyshortcuts')
       status.hidden = !on
       const title = on ? source?.title || 'Виртуальная машина' : ''

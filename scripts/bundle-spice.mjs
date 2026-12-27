@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, realpathSync } from 'node:fs'
 import { basename, dirname, join, relative } from 'node:path'
+import { macArch } from '../native/macos-arch.mjs'
 
 function run(tool, ...args) {
   return execFileSync(tool, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
@@ -28,6 +29,7 @@ const plugins = [
 ]
 
 export function bundleSpice(build, notices) {
+  if (!macArch) throw new Error('Expected native macOS dependencies')
   const prefix = run('brew', '--prefix')
   const cellar = run('brew', '--cellar')
   const gst = run('pkg-config', '--variable=pluginsdir', 'gstreamer-1.0')
@@ -66,7 +68,8 @@ export function bundleSpice(build, notices) {
     mkdirSync(dirname(output), { recursive: true })
     copyFileSync(source, output)
     chmodSync(output, 0o755)
-    const commands = run('otool', '-arch', 'arm64', '-l', output)
+    run('lipo', '-verify_arch', macArch, output)
+    const commands = run('otool', '-arch', macArch, '-l', output)
     const minOS = commands.match(/\bminos (\d+(?:\.\d+)*)/)?.[1]
     if (minOS && minimum.localeCompare(minOS, 'en', { numeric: true }) < 0) minimum = minOS
     const changes = []
@@ -111,13 +114,13 @@ export function bundleSpice(build, notices) {
   copyFileSync(roots, join(build, 'cacert.pem'))
 
   const files = Array.from(copied.keys())
-  const refs = run('otool', '-L', ...files).split('\n')
+  const refs = run('otool', '-arch', macArch, '-L', ...files).split('\n')
   for (const line of refs) {
     const ref = /^\s+(.+) \(compatibility version/.exec(line)?.[1]
     if (ref && !/^(?:@loader_path\/|\/usr\/lib\/|\/System\/Library\/)/.test(ref)) {
       throw new Error('External dependency: ' + ref)
     }
   }
-  console.log('Bundled ' + files.length + ' native binaries for macOS ' + minimum + '+')
+  console.log('Bundled ' + files.length + ' native ' + macArch + ' binaries for macOS ' + minimum + '+')
   return minimum
 }

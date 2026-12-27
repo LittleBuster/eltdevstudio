@@ -323,7 +323,7 @@ test('a paired MCP grant is exclusive and is revoked before switching tabs', asy
   assert.match(await second('project_status'), /SPICE/)
 })
 
-test('stdio calls and cancellation traverse a private Unix socket with the requested modes', async (t) => {
+test('stdio calls and cancellation traverse private local IPC with the requested modes', async (t) => {
   const { host, root, request, frames, cleanup } = fixture(t)
   await request('connect', { id: 'alpha' })
   const id = createHash('sha256').update(realpathSync(root)).digest('hex').slice(0, 32)
@@ -340,11 +340,15 @@ test('stdio calls and cancellation traverse a private Unix socket with the reque
   )
   cleanup.push(() => {
     stop()
-    if (existsSync(dir)) rmdirSync(dir)
+    if (process.platform !== 'win32' && existsSync(dir)) rmdirSync(dir)
   })
-  await until(() => existsSync(socket) && (lstatSync(socket).mode & 0o777) === 0o600)
-  assert.equal(lstatSync(dir).mode & 0o777, 0o700)
-  assert.ok(lstatSync(socket).isSocket())
+  if (process.platform === 'win32') {
+    assert.ok(existsSync(join(root, 'mcp.pipe')))
+  } else {
+    await until(() => existsSync(socket) && (lstatSync(socket).mode & 0o777) === 0o600)
+    assert.equal(lstatSync(dir).mode & 0o777, 0o700)
+    assert.ok(lstatSync(socket).isSocket())
+  }
 
   const flags = { snapshotOnly: true, sessionEditsOnly: true }
   const client = proxy(root, flags)

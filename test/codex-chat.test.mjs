@@ -2,13 +2,14 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { setImmediate as tick } from 'node:timers/promises'
 import { groups } from '../src/buffer-config.ts'
 import { createChat, loginUrl } from '../src/codex/chat.ts'
 import { preferences } from '../src/codex/preferences.ts'
 import { checkPolicy, initialize, profile, startServer } from '../src/codex/server.ts'
 
+const hostSystem = process.platform === 'darwin' ? 'Mac' : process.platform === 'win32' ? 'Windows' : 'Linux'
 const scope = {
   sandbox: { type: 'dangerFullAccess' },
   activePermissionProfile: { id: ':danger-full-access' },
@@ -383,10 +384,10 @@ test('history and resume remain scoped to the current account and workspace and 
   })
   const rejected = await f.request('resume', { id: 'prev' })
   assert.equal(rejected.threadId, undefined)
-  assert.match(rejected.error, /Mac/)
+  assert.match(rejected.error, /полный доступ/)
 })
 
-test('new and restored chats request full Mac access and refresh the current instructions', async (t) => {
+test('new and restored chats request full host access and refresh the current instructions', async (t) => {
   const f = fixture(t)
   await f.ask()
   f.turn('turn/completed', { turn: { id: 'turn', status: 'completed' } })
@@ -406,7 +407,7 @@ test('new and restored chats request full Mac access and refresh the current ins
     assert.doesNotMatch(params.developerInstructions, /off limits|Do not try to access local files/)
   }
   for (const { additionalContext } of turns) {
-    assert.match(additionalContext.access.value, /full Mac access/)
+    assert.ok(additionalContext.access.value.includes(`full ${hostSystem} access`))
     assert.match(additionalContext.vmUse.value, /disabled/)
   }
 })
@@ -416,8 +417,8 @@ test('the chat shows search and local tool activity without exposing raw inputs 
   await f.ask()
   for (const [type, text, status] of [
     ['webSearch', 'Поиск в интернете', 'completed'],
-    ['commandExecution', 'Команда на Mac', 'failed'],
-    ['fileChange', 'Изменение файлов на Mac', 'completed'],
+    ['commandExecution', `Команда на ${hostSystem}`, 'failed'],
+    ['fileChange', `Изменение файлов на ${hostSystem}`, 'completed'],
   ]) {
     const item = { type, id: type, query: 'secret-query', command: 'secret-cmd', changes: ['secret-path'] }
     f.turn('item/started', { item })
@@ -486,7 +487,7 @@ test('VM image input uses the app-server image type and only a marker returns to
   assert.ok(!JSON.stringify(f.events).includes('data:image/'))
 })
 
-test('only sent attachments can be read, with no VM or general access to Mac files', async (t) => {
+test('only sent attachments can be read, with no VM or general access to host files', async (t) => {
   const f = fixture(t)
   f.setVm(undefined)
   await f.request('start')
@@ -925,7 +926,7 @@ test('server exits drop grants, old callbacks cannot update the new chat, and er
   assert.equal((await f.request('state')).status, 'signedOut')
 })
 
-test('App Server verifies full Mac access, isolated history and local command approvals', async (t) => {
+test('App Server verifies full host access, isolated history and local command approvals', async (t) => {
   checkPolicy(scope)
   for (const delta of [
     { sandbox: { type: 'workspaceWrite', networkAccess: false } },
@@ -944,7 +945,7 @@ test('App Server verifies full Mac access, isolated history and local command ap
   assert.equal(paths.config, isolated.config)
   assert.equal(paths.cwd, isolated.cwd)
   const config = join(paths.config, 'config.toml')
-  assert.equal(statSync(config).mode & 0o777, 0o600)
+  if (process.platform !== 'win32') assert.equal(statSync(config).mode & 0o777, 0o600)
   const text = readFileSync(config, 'utf8')
   for (const rule of [
     'forced_login_method = "chatgpt"',
@@ -957,9 +958,10 @@ test('App Server verifies full Mac access, isolated history and local command ap
     assert.ok(text.includes(rule))
   assert.doesNotMatch(text, /\[permissions\.vm|shell_tool = false|web_search = "disabled"/)
   // Use only an echo child. It never invokes a shell, a CLI, or any external service.
-  const binary = join(root, 'fake-app-server.cjs')
+  // Node consumes its first argument as the script on all hosts. Avoid a
+  // shebang, which CreateProcess does not support on Windows.
+  const script = join(paths.cwd, 'app-server')
   const source = [
-    '#!' + process.execPath,
     'const send = data => console.log(JSON.stringify(data))',
     "require('node:readline').createInterface({input:process.stdin}).on('line',line=>{",
     '  const m=JSON.parse(line)',
@@ -967,12 +969,12 @@ test('App Server verifies full Mac access, isolated history and local command ap
     "  if(m.method==='initialize')send({id:m.id,result:{userAgent:'mock'}})",
     "  else if(m.method==='initialized') ['item/commandExecution/requestApproval','item/fileChange/requestApproval','item/permissions/requestApproval','execCommandApproval','applyPatchApproval'].forEach((method,i)=>send({id:9001+i,method,params:{permissions:{network:{enabled:true}}}}))",
     "  else if(m.id>=9001)send({method:'approval',params:m.result})",
-    '  else send({id:m.id,result:{home:process.env.HOME,config:process.env.CODEX_HOME,args:process.argv.slice(2)}})',
+    '  else send({id:m.id,result:{home:process.env.HOME,config:process.env.CODEX_HOME,args:process.argv.slice(1)}})',
     '})',
   ]
-  writeFileSync(binary, source.join('\n'), { mode: 0o700 })
+  writeFileSync(script, source.join('\n'))
   const notifications = []
-  const server = startServer(binary, paths, {
+  const server = startServer(process.execPath, paths, {
     message: (method, params) => notifications.push({ method, params }),
     end() {},
   })
@@ -981,7 +983,7 @@ test('App Server verifies full Mac access, isolated history and local command ap
   const env = await server.rpc('inspect')
   assert.equal(env.home, paths.home)
   assert.equal(env.config, paths.config)
-  assert.deepEqual(env.args, ['app-server', '--strict-config'])
+  assert.deepEqual([basename(env.args[0]), ...env.args.slice(1)], ['app-server', '--strict-config'])
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const timeout = assert.rejects(server.rpc('account/rateLimits/read'), /вовремя/)
   t.mock.timers.tick(12_000)

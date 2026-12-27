@@ -2,7 +2,7 @@ import { execFile, spawn } from 'node:child_process'
 import { mkdirSync, lstatSync, writeFileSync, mkdtempSync, renameSync, rmSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { delimiter, dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { createInterface } from 'node:readline'
 
@@ -16,10 +16,14 @@ export type Callbacks = {
   end: () => void
 }
 export type Profile = { home: string; cwd: string; config: string; sqliteHome?: string }
+const windows = process.platform === 'win32'
+
 function directory(path: string) {
   mkdirSync(path, { recursive: true, mode: 0o700 })
   const stat = lstatSync(path)
-  if (!stat.isDirectory() || stat.uid !== process.getuid?.() || stat.mode & 0o077)
+  // Windows inherits the ACL of the user's AppData directory. Its synthetic
+  // POSIX mode and uid cannot indicate ownership. Reject links everywhere.
+  if (!stat.isDirectory() || (!windows && (stat.uid !== process.getuid?.() || stat.mode & 0o077)))
     throw Error('Для профиля Codex нужен закрытый каталог пользователя.')
   return path
 }
@@ -33,7 +37,7 @@ export const threadAccess = {
 } as const
 
 // Keep accounts and thread history in the app's CODEX_HOME. Interactive
-// sessions use the Mac user's HOME, while probes and tests use a scratch home.
+// sessions use the user's HOME, while probes and tests use a scratch home.
 export function profile(root: string, mcp?: { command: string; args: string[] }, userHome?: string): Profile {
   const chat = directory(join(root, 'Chat'))
   const cwd = directory(join(chat, 'workspace'))
@@ -67,22 +71,45 @@ default_tools_approval_mode = "approve"
   return { home: userHome ?? chat, cwd, config }
 }
 
+// Forward only host variables required for native child processes. In particular,
+// never inherit Electron switches, unrelated tokens or a system CODEX_HOME.
+function serverEnv(paths: Profile, screenToken?: string): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {
+    HOME: paths.home,
+    CODEX_HOME: paths.config,
+    ...(paths.sqliteHome ? { CODEX_SQLITE_HOME: paths.sqliteHome } : {}),
+    ...(screenToken ? { SPICEBRIDGE_SESSION: screenToken } : {}),
+    LANG: 'en_US.UTF-8',
+  }
+  if (windows) {
+    for (const key of ['SystemRoot', 'WINDIR', 'COMSPEC', 'PATH', 'PATHEXT', 'TEMP', 'TMP',
+      'ProgramFiles', 'ProgramFiles(x86)', 'ProgramData', 'PSModulePath', 'USERNAME']) {
+      if (process.env[key]) env[key] = process.env[key]
+    }
+    env.USERPROFILE = paths.home
+    env.APPDATA = join(paths.home, 'AppData', 'Roaming')
+    env.LOCALAPPDATA = join(paths.home, 'AppData', 'Local')
+  } else {
+    const mac = process.platform === 'darwin'
+    const defaults = '/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin'
+    env.PATH = [process.env.PATH, mac ? '/opt/homebrew/bin' : '', defaults].filter(Boolean).join(delimiter)
+    env.SHELL = process.env.SHELL || (mac ? '/bin/zsh' : '/bin/bash')
+    if (!mac) {
+      for (const key of ['DISPLAY', 'WAYLAND_DISPLAY', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS']) {
+        if (process.env[key]) env[key] = process.env[key]
+      }
+    }
+  }
+  return env
+}
+
 // The renderer never receives the server's raw JSON-RPC, login URL, local
 // environment, account tokens or an interface for launching programs.
 export function startServer(binary: string, paths: Profile, cb: Callbacks, screenToken?: string): Server {
   const child = spawn(binary, ['app-server', '--strict-config'], {
     cwd: paths.cwd,
-    env: {
-      HOME: paths.home,
-      CODEX_HOME: paths.config,
-      ...(paths.sqliteHome ? { CODEX_SQLITE_HOME: paths.sqliteHome } : {}),
-      ...(screenToken ? { SPICEBRIDGE_SESSION: screenToken } : {}),
-      PATH: [process.env.PATH, '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin']
-        .filter(Boolean)
-        .join(':'),
-      SHELL: process.env.SHELL || '/bin/zsh',
-      LANG: 'en_US.UTF-8',
-    },
+    env: serverEnv(paths, screenToken),
+    windowsHide: true,
     stdio: ['pipe', 'pipe', 'ignore'],
   })
   let sequence = 0,
@@ -217,9 +244,11 @@ export async function probe(binary: string, version: string) {
     const paths = profile(scratch)
     // The App Server can start even when the companion cannot run on this OS.
     // Check both in isolation before publishing the staged update.
-    await promisify(execFile)(join(dirname(binary), 'codex-code-mode-host'), ['--help'], {
+    const host = join(dirname(binary), windows ? 'codex-code-mode-host.exe' : 'codex-code-mode-host')
+    await promisify(execFile)(host, ['--help'], {
       cwd: paths.cwd,
-      env: { HOME: paths.home, CODEX_HOME: paths.config, PATH: '/usr/bin:/bin' },
+      env: serverEnv(paths),
+      windowsHide: true,
       timeout: 10000,
       maxBuffer: 64 * 1024,
     })
@@ -241,5 +270,5 @@ export function checkPolicy(reply: Json) {
     reply.approvalsReviewer !== threadAccess.approvalsReviewer ||
     reply.activePermissionProfile?.id !== threadAccess.permissions
   )
-    throw Error('Codex не подтвердил полный доступ к Mac. Проверьте версию CLI и политику организации.')
+    throw Error('Codex не подтвердил полный доступ к компьютеру. Проверьте версию CLI и политику организации.')
 }
