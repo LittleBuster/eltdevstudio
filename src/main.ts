@@ -15,11 +15,12 @@ import {
 import type { UtilityProcess, MenuItemConstructorOptions } from 'electron'
 import { createHost } from './buffer/host.ts'
 import { createChat } from './codex/chat.ts'
+import { createScreenRequests } from './codex/screen.ts'
 import { preferences } from './codex/preferences.ts'
 import { startServer, profile, probe } from './codex/server.ts'
 import { createRuntime } from './codex/runtime.ts'
 import { createAppUpdater } from './app-update.ts'
-import { listen, proxy } from './buffer/transport.ts'
+import { listen, proxy, screenTool } from './buffer/transport.ts'
 import core from './buffer/core/index.cjs'
 import { mkdtempSync, rmSync, mkdirSync } from 'node:fs'
 import { open, writeFile } from 'node:fs/promises'
@@ -56,6 +57,12 @@ let chat: ReturnType<typeof createChat> | undefined
 let appUpdater: ReturnType<typeof createAppUpdater> | undefined
 let checkAtStartup: (() => void) | undefined
 let directId = ''
+// Pass this only to our private Codex child, never in argv or the saved profile.
+let screenToken = ''
+function screenSession() {
+  return active && tabs.get(active)?.child && (!directId || directId === active) ? active : undefined
+}
+const screens = createScreenRequests(screenSession, (request) => emit('screen-request', request))
 function setupChat() {
   const root = app.getPath('userData'),
     version = app.getVersion()
@@ -80,7 +87,8 @@ function setupChat() {
     async launch(cb) {
       await init
       const paths = profile(root, { command: process.execPath, args: embeddedArgs })
-      return startServer(runtime.binary(), paths, cb)
+      screenToken = randomUUID()
+      return startServer(runtime.binary(), paths, cb, screenToken)
     },
     runtime: () => runtime.state(),
     checkUpdate: async () => {
@@ -90,6 +98,8 @@ function setupChat() {
     open: (url) => shell.openExternal(url),
     notify: (event) => emit('codex-event', event),
     target: () => bufferHost?.target ?? undefined,
+    screenSession,
+    requestScreen: screens.request,
   }))
   const updater = (appUpdater = createAppUpdater({
     version,
@@ -169,6 +179,7 @@ function setupBuffer() {
           return peer
         },
         host.unavailable,
+        (token) => !!screenToken && token === screenToken,
       )
     } catch {
       host.unavailable()
@@ -194,6 +205,7 @@ function stop(tab: Entry) {
   if (tab.direct) bufferHost?.lost(directId)
   const child = tab.child
   tab.child = undefined
+  if (tabs.get(active) === tab) chat?.targetChanged()
   tab.agent = tab.enabled = false
   tab.last = ''
   if (!child) return
@@ -283,6 +295,7 @@ function start(id: string) {
     if (m.type === 'done') {
       bufferHost?.lost(id)
       t.child = undefined
+      chat?.targetChanged()
       t.enabled = t.agent = false
       t.last = ''
     }
@@ -291,6 +304,7 @@ function start(id: string) {
     if (t.child !== child) return
     bufferHost?.lost(id)
     t.child = undefined
+    chat?.targetChanged()
     t.enabled = t.agent = false
     t.last = ''
     emit('ended', id, 'Сеанс SPICE завершился неожиданно. Попробуйте подключиться заново.')
@@ -533,8 +547,10 @@ on('active', (id: string, value: boolean) => {
   if (!tabs.has(id)) return
   if (value) active = id
   else if (active === id) active = ''
+  chat?.targetChanged()
   updateClipboard()
 })
+on('screen-reply', screens.reply)
 on('clipboard', (id: string, value: boolean) => {
   const t = tabs.get(id)
   if (t) {
@@ -663,7 +679,11 @@ if (rpc) {
         embedded: flags.includes('--embedded'),
       })
       try {
-        await core.serveMcp({ tools: core.allTools, call: link.call, version: app.getVersion() })
+        const tools =
+          flags.length === 1 && flags[0] === '--embedded' && process.env.SPICEBRIDGE_SESSION
+            ? [...core.allTools, screenTool]
+            : core.allTools
+        await core.serveMcp({ tools, call: link.call, version: app.getVersion() })
       } finally {
         link.close()
       }

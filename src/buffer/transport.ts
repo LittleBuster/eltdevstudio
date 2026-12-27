@@ -4,10 +4,15 @@ import { createConnection, createServer, type Socket } from 'node:net'
 import { join } from 'node:path'
 import { isUtf8 } from 'node:buffer'
 import core, { type Call } from './core/index.cjs'
+import { screenTool, maxScreenUrl } from './screen.cjs'
+
+export { screenTool }
 
 export type Modes = { snapshotOnly: boolean; sessionEditsOnly: boolean; embedded?: boolean }
 export type Peer = { call: Call; close(): void }
 const offline = 'Откройте SpiceBridge512 на Mac и подключите канал MCP в нужной вкладке.'
+const textLimit = 2 * 1024 * 1024
+const screenLimit = maxScreenUrl + Buffer.byteLength(JSON.stringify({ text: '' }))
 
 // No TCP listener, no shared clipboard and no project credentials on the command
 // line. macOS limits socket paths to 104 bytes, even in a long userData path.
@@ -30,16 +35,23 @@ const object = (m: unknown): m is Message => !!m && typeof m === 'object' && !Ar
 function send(socket: Socket, value: Message) {
   if (!socket.destroyed) socket.write(JSON.stringify(value) + '\n')
 }
-function messages(socket: Socket, limit: number, consume: (item: Message) => void) {
-  const line = Buffer.alloc(limit)
+function messages(socket: Socket, limit: () => number, consume: (item: Message) => void) {
+  let line = Buffer.alloc(limit())
   let used = 0
   socket.on('data', (chunk: Buffer) => {
     for (let i = 0; i < chunk.length && !socket.destroyed; ) {
       const offset = chunk.indexOf(10, i)
       const end = offset < 0 ? chunk.length : offset
-      if (used + end - i > limit) {
+      const max = limit()
+      if (used + end - i > max) {
         socket.destroy()
         return
+      }
+      if (used + end - i > line.length) {
+        const larger = Buffer.alloc(max)
+        line.copy(larger, 0, 0, used)
+        line.fill(0, 0, used)
+        line = larger
       }
       used += chunk.copy(line, used, i, end)
       if (offset < 0) return
@@ -61,7 +73,12 @@ function messages(socket: Socket, limit: number, consume: (item: Message) => voi
   })
 }
 
-export function listen(root: string, createPeer: (m: Modes) => Peer, failed: () => void) {
+export function listen(
+  root: string,
+  createPeer: (m: Modes) => Peer,
+  failed: () => void,
+  authorizeScreen?: (token: string) => boolean,
+) {
   const path = endpoint(root)
   const previous = lstatSync(path, { throwIfNoEntry: false })
   // Electron has already acquired the single-instance lock for this profile.
@@ -74,50 +91,70 @@ export function listen(root: string, createPeer: (m: Modes) => Peer, failed: () 
     connections.add(socket)
     let peer: Peer | undefined
     let current: AbortController | undefined
+    let screenToken: string | undefined
+    const canCapture = () => !!screenToken && authorizeScreen?.(screenToken) === true
     socket.on('error', () => socket.destroy())
     socket.once('close', () => {
       connections.delete(socket)
       current?.abort()
       peer?.close()
     })
-    messages(socket, 128 * 1024, (msg) => {
-      if (!peer) {
+    messages(
+      socket,
+      () => 128 * 1024,
+      (msg) => {
+        if (!peer) {
+          if (
+            msg.type !== 'hello' ||
+            typeof msg.snapshotOnly !== 'boolean' ||
+            typeof msg.sessionEditsOnly !== 'boolean'
+          )
+            return void socket.destroy()
+          // The socket permissions alone do not distinguish another process
+          // of this Mac user from the MCP child of the current Codex server.
+          if (
+            msg.embedded === true &&
+            !msg.snapshotOnly &&
+            !msg.sessionEditsOnly &&
+            typeof msg.screenToken === 'string'
+          )
+            screenToken = msg.screenToken
+          peer = createPeer({
+            snapshotOnly: msg.snapshotOnly,
+            sessionEditsOnly: msg.sessionEditsOnly,
+            ...(msg.embedded === true ? { embedded: true } : {}),
+          })
+          return
+        }
+        if (msg.type === 'cancel') {
+          current?.abort()
+          return
+        }
+        const screen = msg.name === screenTool.name
         if (
-          msg.type !== 'hello' ||
-          typeof msg.snapshotOnly !== 'boolean' ||
-          typeof msg.sessionEditsOnly !== 'boolean'
+          current ||
+          msg.type !== 'call' ||
+          typeof msg.name !== 'string' ||
+          !object(msg.args) ||
+          (screen
+            ? Object.keys(msg.args).length > 0 || !canCapture()
+            : !core.allTools.some((t) => t.name === msg.name))
         )
           return void socket.destroy()
-        peer = createPeer({
-          snapshotOnly: msg.snapshotOnly,
-          sessionEditsOnly: msg.sessionEditsOnly,
-          ...(msg.embedded === true ? { embedded: true } : {}),
-        })
-        return
-      }
-      if (msg.type === 'cancel') {
-        current?.abort()
-        return
-      }
-      if (
-        current ||
-        msg.type !== 'call' ||
-        typeof msg.name !== 'string' ||
-        !object(msg.args) ||
-        !core.allTools.some((t) => t.name === msg.name)
-      )
-        return void socket.destroy()
-      current = new AbortController()
-      const progress = (progress: string) => send(socket, { progress })
-      const done = (msg: Message) => {
-        current = undefined
-        send(socket, msg)
-      }
-      peer.call(msg.name, msg.args, current.signal, progress).then(
-        (text) => done({ text }),
-        (e) => done({ error: e instanceof Error ? e.message : 'Ошибка операции MCP.' }),
-      )
-    })
+        current = new AbortController()
+        const progress = (progress: string) => send(socket, { progress })
+        const done = (msg: Message) => {
+          if (screen && (current?.signal.aborted || !canCapture()))
+            msg = { error: 'Запрос снимка экрана ВМ отменён.' }
+          current = undefined
+          send(socket, msg)
+        }
+        peer.call(msg.name, msg.args, current.signal, progress).then(
+          (text) => done({ text }),
+          (e) => done({ error: e instanceof Error ? e.message : 'Ошибка операции MCP.' }),
+        )
+      },
+    )
   })
   server.maxConnections = 32
   server.on('error', failed)
@@ -140,11 +177,20 @@ export function listen(root: string, createPeer: (m: Modes) => Peer, failed: () 
 // Reconnect while idle, never retry a tool call after losing a response.
 export function proxy(root: string, modes: Modes): Peer {
   const path = endpoint(root)
+  const screenToken =
+    modes.embedded && !modes.snapshotOnly && !modes.sessionEditsOnly
+      ? process.env.SPICEBRIDGE_SESSION
+      : undefined
   let socket: Socket | undefined
   let retry: NodeJS.Timeout | undefined
   let closed = false
   let pending:
-    | { resolve: (s: string) => void; reject: (e: Error) => void; report: (s: string) => void }
+    | {
+        resolve: (s: string) => void
+        reject: (e: Error) => void
+        report: (s: string) => void
+        screen: boolean
+      }
     | undefined
   function connect() {
     clearTimeout(retry)
@@ -157,27 +203,34 @@ export function proxy(root: string, modes: Modes): Peer {
       pending = undefined
       if (!closed) retry = setTimeout(connect, 2500).unref()
     })
-    send(conn, { type: 'hello', ...modes })
-    messages(conn, 2 * 1024 * 1024, (msg) => {
-      if (!pending) return
-      if (typeof msg.progress === 'string') return pending.report(msg.progress)
-      if (typeof msg.text === 'string') pending.resolve(msg.text)
-      else pending.reject(Error(typeof msg.error === 'string' ? msg.error : offline))
-      pending = undefined
-    })
+    send(conn, { type: 'hello', ...modes, screenToken })
+    messages(
+      conn,
+      () => (pending?.screen ? screenLimit : textLimit),
+      (msg) => {
+        if (!pending) return
+        if (typeof msg.progress === 'string') return pending.report(msg.progress)
+        if (typeof msg.text === 'string') pending.resolve(msg.text)
+        else pending.reject(Error(typeof msg.error === 'string' ? msg.error : offline))
+        pending = undefined
+      },
+    )
     return conn
   }
   connect()
   return {
     async call(name, args, signal, report) {
       if (closed || pending) throw Error(offline)
+      const screen = name === screenTool.name
+      if (screen && (!screenToken || !object(args) || Object.keys(args).length))
+        throw Error('Запрос снимка экрана ВМ недоступен.')
       signal.throwIfAborted()
       const conn = socket && !socket.destroyed ? socket : connect()
       const cancel = () => send(conn, { type: 'cancel' })
       signal.addEventListener('abort', cancel, { once: true })
       try {
         return await new Promise<string>((resolve, reject) => {
-          pending = { resolve, reject, report }
+          pending = { resolve, reject, report, screen }
           send(conn, { type: 'call', name, args })
         })
       } finally {

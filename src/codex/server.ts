@@ -64,6 +64,7 @@ in_app_browser = false
 [mcp_servers.spicebridge512]
 command = ${JSON.stringify(mcp.command)}
 args = ${JSON.stringify(mcp.args)}
+env_vars = ["SPICEBRIDGE_SESSION"]
 tool_timeout_sec = 360
 default_tools_approval_mode = "approve"
 `
@@ -76,12 +77,13 @@ default_tools_approval_mode = "approve"
 
 // The renderer never receives the server's raw JSON-RPC, login URL, local
 // environment, account tokens or an interface for launching programs.
-export function startServer(binary: string, paths: Profile, cb: Callbacks): Server {
+export function startServer(binary: string, paths: Profile, cb: Callbacks, screenToken?: string): Server {
   const child = spawn(binary, ['app-server', '--strict-config'], {
     cwd: paths.cwd,
     env: {
       HOME: paths.home,
       CODEX_HOME: paths.config,
+      ...(screenToken ? { SPICEBRIDGE_SESSION: screenToken } : {}),
       PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
       LANG: 'en_US.UTF-8',
     },

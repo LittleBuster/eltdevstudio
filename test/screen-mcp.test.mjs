@@ -1,0 +1,176 @@
+import assert from 'node:assert/strict'
+import { createHash, randomUUID } from 'node:crypto'
+import { once } from 'node:events'
+import { mkdtempSync, realpathSync, rmdirSync } from 'node:fs'
+import { createConnection } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { PassThrough } from 'node:stream'
+import test from 'node:test'
+import { crc32 } from 'node:zlib'
+import core from '../src/buffer/core/index.cjs'
+import { listen, proxy, screenTool } from '../src/buffer/transport.ts'
+
+// Synthetic 2 × 2 black frames, no real VM or clipboard.
+const png =
+  'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAACXBIWXMAAAABAAAAAQBPJcTWAAAADklEQVR4nGNkAAMWCAUAADgABkRoBWYAAAAASUVORK5CYII='
+const jpeg =
+  '/9j/4AAQSkZJRgABAgAAAQABAAD//gAPTGF2YzYzLjEuMTAyAP/bAEMACAQEBAQEBQUFBQUFBgYGBgYGBgYGBgYGBgcHBwgICAcHBwYGBwcICAgICQkJCAgICAkJCgoKDAwLCw4ODhERFP/EAEsAAQEAAAAAAAAAAAAAAAAAAAAIAQEAAAAAAAAAAAAAAAAAAAAAEAEAAAAAAAAAAAAAAAAAAAAAEQEAAAAAAAAAAAAAAAAAAAAA/8AAEQgAAgACAwEiAAIRAAMRAP/aAAwDAQACEQMRAD8An8AH/9k='
+const url = 'data:image/png;base64,' + png
+const name = 'capture_vm_screen'
+const modes = { embedded: true, snapshotOnly: false, sessionEditsOnly: false }
+
+async function stdio(t, call, tools = [...core.allTools, screenTool]) {
+  const input = new PassThrough()
+  const output = new PassThrough()
+  const server = core.serveMcp({ version: 'test', tools, call, input, output })
+  t.after(() => {
+    input.end()
+    return server
+  })
+  let id = 0
+  const send = (msg) => input.write(JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\n')
+  async function ask(method, params = {}) {
+    const reply = once(output, 'data')
+    send({ id: ++id, method, params })
+    return JSON.parse((await reply)[0])
+  }
+  await ask('initialize', {
+    protocolVersion: '2025-11-25',
+    capabilities: {},
+    clientInfo: { name: 'test', version: '1' },
+  })
+  send({ method: 'notifications/initialized' })
+  return ask
+}
+
+function host(t, call) {
+  const root = mkdtempSync(join(tmpdir(), 'screen-mcp-'))
+  const id = createHash('sha256').update(realpathSync(root)).digest('hex').slice(0, 32)
+  const dir = join('/tmp', 'spicebridge512-' + id)
+  const session = { token: randomUUID() }
+  const stop = listen(
+    root,
+    () => ({ call, close() {} }),
+    assert.fail,
+    (token) => token === session.token,
+  )
+  const previous = process.env.SPICEBRIDGE_SESSION
+  process.env.SPICEBRIDGE_SESSION = session.token
+  const client = proxy(root, modes)
+  if (previous === undefined) delete process.env.SPICEBRIDGE_SESSION
+  else process.env.SPICEBRIDGE_SESSION = previous
+  t.after(() => {
+    client.close()
+    stop()
+    rmdirSync(dir)
+    rmdirSync(root)
+  })
+  return { client, session, path: join(dir, 'host.sock') }
+}
+
+test('only the additional embedded tool can emit an MCP image block, with no arguments', async (t) => {
+  const external = await stdio(t, assert.fail, core.allTools)
+  assert.ok(!(await external('tools/list')).result.tools.some((tool) => tool.name === name))
+  assert.equal((await external('tools/call', { name })).error.code, -32602)
+  let calls = 0
+  let response = url
+  const ask = await stdio(t, async () => {
+    calls++
+    return response
+  })
+  const spec = (await ask('tools/list')).result.tools.find((tool) => tool.name === name)
+  assert.deepEqual(spec.inputSchema, { type: 'object', properties: {}, additionalProperties: false })
+  for (const args of [null, [], { sessionId: 'other' }])
+    assert.equal((await ask('tools/call', { name, arguments: args })).error.code, -32602)
+  assert.equal(calls, 0)
+  assert.deepEqual((await ask('tools/call', { name: 'project_status' })).result.content, [
+    { type: 'text', text: url },
+  ])
+  for (const [mimeType, data] of [
+    ['image/png', png],
+    ['image/jpeg', jpeg],
+  ]) {
+    response = 'data:' + mimeType + ';base64,' + data
+    assert.deepEqual((await ask('tools/call', { name })).result, {
+      isError: false,
+      content: [{ type: 'image', data, mimeType }],
+    })
+  }
+})
+
+test('malformed, mislabeled and oversized images produce a tool error without echoing any payload', async (t) => {
+  let response
+  const ask = await stdio(t, async () => response)
+  for (response of [
+    null,
+    'https://example.invalid/screen.png',
+    'data:image/png;base64,',
+    'data:image/jpeg;base64,' + png,
+    'data:image/png;base64,' + jpeg,
+    'data:image/gif;base64,' + png,
+    url.slice(0, -4),
+    url + '\n',
+    url + '====',
+    'data:image/png;base64,' + 'A'.repeat(8 * 1024 * 1024 + 4),
+  ]) {
+    const { result } = await ask('tools/call', { name, arguments: {} })
+    assert.equal(result.isError, true)
+    assert.equal(result.content[0].type, 'text')
+    assert.match(result.content[0].text, /^Неверный формат [^:]+\.$/)
+  }
+})
+
+test('a 6 MiB PNG crosses the local socket, preserving the 2 MiB limit for normal calls', async (t) => {
+  const frame = Buffer.from(png, 'base64')
+  const chunk = Buffer.alloc(6 * 1024 * 1024 - frame.length, 65)
+  chunk.writeUInt32BE(chunk.length - 12)
+  chunk.write('tEXtTest\0', 4)
+  chunk.writeUInt32BE(crc32(chunk.subarray(4, -4)), chunk.length - 4)
+  const data = Buffer.concat([frame.subarray(0, -12), chunk, frame.subarray(-12)]).toString('base64')
+  const { client } = host(t, async () => 'data:image/png;base64,' + data)
+  const ask = await stdio(t, client.call)
+  const { result } = await ask('tools/call', { name })
+  assert.equal(result.isError, false)
+  assert.equal(result.content[0].type, 'image')
+  assert.equal(result.content[0].data, data)
+  assert.equal((await ask('tools/call', { name: 'project_status' })).result.isError, true)
+})
+
+test(
+  'the socket rejects forged embedded clients, restricted modes and extra arguments',
+  { timeout: 5000 },
+  async (t) => {
+    let calls = 0
+    const { path, session } = host(t, async () => {
+      calls++
+      return url
+    })
+    for (const [overrides, args = {}] of [
+      [{ embedded: false }],
+      [{ screenToken: null }],
+      [{ screenToken: randomUUID() }],
+      [{ snapshotOnly: true }],
+      [{ sessionEditsOnly: true }],
+      [{}, { sessionId: 'other' }],
+    ]) {
+      const socket = createConnection(path)
+      const hello = { type: 'hello', ...modes, screenToken: session.token, ...overrides }
+      socket.on('data', () => assert.fail('Unexpected screen data'))
+      socket.write(JSON.stringify(hello) + '\n' + JSON.stringify({ type: 'call', name, args }) + '\n')
+      await once(socket, 'close')
+    }
+    assert.equal(calls, 0)
+  },
+)
+
+test('a session change during a preview withholds even a late successful screenshot', async (t) => {
+  const { client, session } = host(t, async () => {
+    session.token = randomUUID()
+    return url
+  })
+  const ask = await stdio(t, client.call)
+  const { result } = await ask('tools/call', { name })
+  assert.equal(result.isError, true)
+  assert.match(result.content[0].text, /отменён/)
+})

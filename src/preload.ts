@@ -5,6 +5,10 @@ const api: Client = {
   onCodex: (cb) => {
     ipc.on('codex-event', (_, event) => cb(event))
   },
+  onScreenRequest: (cb) => {
+    ipc.on('screen-request', (_, request) => cb(request))
+  },
+  screenReply: (id, sessionId, url) => ipc.send('screen-reply', id, sessionId, url),
   appUpdate: (action) => ipc.invoke('app-update', action),
   onAppUpdate: (cb) => {
     ipc.on('app-update-state', (_, state) => cb(state))

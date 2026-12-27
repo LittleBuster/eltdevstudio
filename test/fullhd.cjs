@@ -1,5 +1,5 @@
 // Optional end-to-end test. Start test/fullhd.sh separately and pass its .vv path.
-const { app } = require('electron')
+const { app, ipcMain, nativeImage } = require('electron')
 const { writeFileSync, mkdtempSync, readFileSync } = require('node:fs')
 const { join, resolve } = require('node:path')
 const { tmpdir } = require('node:os')
@@ -70,6 +70,12 @@ app.once('browser-window-created', (_, win) => {
         )
       }
       await click('#display-panel [data-zoom="fill"]')
+      // The two antialiased modes deliberately share their minification
+      // kernel. Compare enlarged text even on a non-Retina test display.
+      const needsZoom = await js(
+        "devicePixelRatio * parseFloat(document.querySelector('#zoom-value').textContent) <= 102",
+      )
+      if (needsZoom) await click('#zoom-menu [data-zoom="125"]')
       const samples = []
       for (const value of ['sharp', 'smooth', 'pixel']) {
         await click('#filter')
@@ -80,7 +86,7 @@ app.once('browser-window-created', (_, win) => {
         )
         assert.equal(await js("document.querySelector('#filter-menu').hidden"), true)
         await wait(300)
-        const area = await wc.capturePage({ x: 125, y: 170, width: 500, height: 160 })
+        const area = await wc.capturePage({ x: 125, y: needsZoom ? 400 : 170, width: 500, height: 160 })
         samples.push(area.toBitmap())
         writeFileSync(join(user, value + '.png'), area.toPNG())
       }
@@ -207,6 +213,7 @@ app.once('browser-window-created', (_, win) => {
       assert.ok(second.equals(await keyRegion()), 'Typing in the main chat must not change the guest')
       await js("document.querySelector('canvas').focus()")
       assert.ok(!second.equals(await sendKey('B')), 'Guest input resumes after restoring the desktop')
+      await checkGuestImages({ wc, js, click, capture, until, press })
       await click('#fullscreen')
       await until("document.body.classList.contains('fullscreen')")
       await wait(500)
@@ -230,4 +237,107 @@ app.once('browser-window-created', (_, win) => {
     }
   })
 })
+// Exercise the real SPICE frame and both renderer flows without sending any
+// guest data off this Mac. The actual CLI is tested in scripts/check-chat.mjs.
+async function checkGuestImages({ wc, js, click, capture, until, press }) {
+  const state = {
+    status: 'ready',
+    runtime: { phase: 'ready', version: '0.180.0' },
+    account: {},
+    models: [{ id: 'test', name: 'Vision', vision: true, efforts: ['high'], defaultEffort: 'high' }],
+    model: 'test',
+    effort: 'high',
+    threads: [],
+    items: [],
+    running: false,
+    loading: false,
+  }
+  const sent = [],
+    replies = []
+  ipcMain.removeHandler('codex')
+  ipcMain.handle('codex', (_, cmd) => {
+    if (cmd.action === 'send') sent.push(cmd)
+    return state
+  })
+  ipcMain.on('screen-reply', (_, ...reply) => replies.push(reply))
+  const publish = () => wc.send('codex-event', { type: 'state', state })
+  const ready =
+    "document.querySelector('#guest-image-window').open && !document.querySelector('#guest-image-accept').disabled"
+  const closed = "!document.querySelector('#guest-image-window').open"
+  publish()
+  await click('#codex')
+  await until("!document.querySelector('#codex-screen').disabled")
+  await click('#codex-screen')
+  await until(ready)
+  assert.deepEqual(
+    await js(`(() => {
+    const c = document.querySelector('#guest-image-frame canvas')
+    const pixel = (x,y) => [...c.getContext('2d').getImageData(x,y,1,1).data]
+    return [c.width,c.height,pixel(40,1),pixel(40,1078),pixel(220,880)]
+  })()`),
+    [1920, 1080, [97, 245, 194, 255], [69, 207, 250, 255], [255, 72, 72, 255]],
+  )
+  const rect = await js("document.querySelector('#guest-image-frame').getBoundingClientRect().toJSON()")
+  for (const [type, x, y] of [
+    ['mouseDown', 0.06, 0.1],
+    ['mouseMove', 0.74, 0.6],
+    ['mouseUp', 0.74, 0.6],
+  ]) {
+    wc.sendInputEvent({
+      type,
+      button: 'left',
+      clickCount: 1,
+      x: Math.round(rect.x + x * rect.width),
+      y: Math.round(rect.y + y * rect.height),
+      modifiers: type === 'mouseMove' ? ['leftbuttondown'] : [],
+    })
+    await wait(50)
+  }
+  const size = await js("document.querySelector('#guest-image-size').textContent")
+  const [w, h] = size.split(' × ').map(Number)
+  assert.ok(Math.abs(w - 1920 * 0.68) < 5 && Math.abs(h - 540) < 5, size)
+  await capture('guest-selection')
+  await click('#guest-image-accept')
+  await until("document.querySelector('#codex-attachment img').naturalWidth > 0")
+  await capture('guest-attachment')
+  assert.equal(await js("document.querySelector('#codex-suggestions button').textContent"), 'Прочитать текст')
+  assert.equal(sent.length, 0)
+  await click('#codex-send')
+  await until("document.querySelector('#codex-attachment').hidden")
+  assert.equal(sent.length, 1)
+  const { sessionId, url } = sent[0].image
+  const { width, height } = nativeImage.createFromDataURL(url).getSize()
+  assert.equal(width + ' × ' + height, size)
+  await click('#codex-dock')
+  await until("document.body.classList.contains('codex-main')")
+  state.running = true
+  publish()
+  wc.send('screen-request', { id: 'deny', sessionId })
+  await until(ready)
+  await press('Escape')
+  await until(closed)
+  await wait(100)
+  assert.deepEqual(replies, [['deny', sessionId, undefined]])
+  wc.send('screen-request', { id: 'allow', sessionId })
+  await until(ready)
+  await click('#guest-image-retake')
+  await until(ready)
+  assert.equal(await js("document.querySelector('#guest-image-size').textContent"), '1920 × 1080')
+  await capture('guest-request')
+  assert.equal(replies.length, 1)
+  await click('#guest-image-accept')
+  await until(closed)
+  await wait(100)
+  assert.equal(replies.length, 2)
+  assert.equal(replies[1][0], 'allow')
+  assert.equal(replies[1][1], sessionId)
+  const full = nativeImage.createFromDataURL(replies[1][2])
+  assert.deepEqual(full.getSize(), { width: 1920, height: 1080 })
+  assert.deepEqual([...full.crop({ x: 220, y: 880, width: 1, height: 1 }).toBitmap()], [72, 72, 255, 255])
+  state.running = false
+  publish()
+  await click('#codex-dock')
+  await click('#hide')
+  console.log('Full HD image capture, crop, consent and hidden guest passed')
+}
 require('../dist/main.cjs')

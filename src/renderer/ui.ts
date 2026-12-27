@@ -172,6 +172,15 @@ el('notice').querySelector('button')!.onclick = () => {
 let directTarget: string | undefined
 const activity = createActivityPanel(bytes)
 const codex = createCodexPanel({
+  guest() {
+    const tab = active
+    if (!tab?.stats?.width || tab.stats.state !== 'connected') return
+    return {
+      sessionId: tab.session.id,
+      title: tab.session.title,
+      capture: () => tab.viewer.captureGuest(),
+    }
+  },
   openMcp: () => {
     if (panel !== 'mcp') togglePanel('mcp')
     if (!button('mcp-connect').disabled) button('mcp-connect').focus()
@@ -695,6 +704,7 @@ window.setInterval(() => {
 
 function render() {
   const s = active?.stats
+  codex.guestChanged()
   const state = s?.state ?? (active ? 'connecting' : '')
   const connected = state === 'connected'
   el('welcome').hidden = codexMain || !!active

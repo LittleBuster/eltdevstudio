@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
+import { frameStream } from './frame-stream'
 import type { Options } from './vv'
 import type { Input, ServerEvent } from './shared'
 type EngineEvent = ServerEvent | { type: 'clipboard'; text: string; epoch: number }
@@ -52,23 +53,22 @@ parent.on('message', ({ data, ports }) => {
   running = true
   const port = ports[0],
     options: Options = data.options
-  let visible = true,
-    pending = 0,
-    firstFrame = true
-  // Bound IPC latency. Invalidations accumulate in the native surface while
-  // the renderer is drawing or when another tab owns the display.
+  const frames = frameStream(engine)
   port.on('message', ({ data: m }) => {
     if (!Array.isArray(m)) return
     const input = m as Input
     switch (input[0]) {
       case 'ack':
-        pending = Math.max(0, pending - 1)
-        if (visible && pending < 2) engine.pauseFrames(false)
+        frames.ack()
         break
       case 'visible':
-        visible = !!input[1]
-        engine.pauseFrames((!visible && !firstFrame) || pending >= 2)
-        if (visible) engine.refresh()
+        frames.setVisible(!!input[1])
+        break
+      case 'capture':
+        frames.capture(input[1])
+        break
+      case 'cancelCapture':
+        frames.cancel(input[1])
         break
       case 'refresh':
         engine.refresh()
@@ -118,11 +118,7 @@ parent.on('message', ({ data, ports }) => {
       return
     }
     if (ev.type === 'agent') parent.postMessage(ev)
-    if (ev.type === 'frame') {
-      firstFrame = false
-      pending++
-      if (!visible || pending >= 2) engine.pauseFrames(true)
-    }
+    if (ev.type === 'frame') frames.prepare(ev)
     port.postMessage(ev)
     if (ev.type === 'error' || ev.type === 'disconnected') {
       ended = true

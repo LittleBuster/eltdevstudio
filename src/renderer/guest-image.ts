@@ -1,0 +1,238 @@
+import type { ChatImage } from '../codex-api'
+import type { ScreenRequest } from '../shared'
+import { bridge } from './viewer'
+
+export type Guest = {
+  sessionId: string
+  title: string
+  capture(): Promise<HTMLCanvasElement>
+}
+type Bounds = { x: number; y: number; width: number; height: number }
+const element = (id: string) => document.getElementById('guest-image-' + id)!
+const button = (id: string) => element(id) as HTMLButtonElement
+const dimensions = ({ width, height }: Bounds | HTMLCanvasElement) => width + ' × ' + height
+
+async function encode(source: HTMLCanvasElement, bounds: Bounds) {
+  // Crop at native resolution before any scaling, so pixels outside the
+  // selected rectangle cannot influence the image sent to Codex.
+  const { x, y, width, height } = bounds
+  let canvas = source
+  if (width !== source.width || height !== source.height) {
+    canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    canvas.getContext('2d')!.drawImage(source, x, y, width, height, 0, 0, width, height)
+  }
+  function blob(type: string) {
+    return new Promise<Blob>((resolve, reject) =>
+      canvas.toBlob((b) => (b ? resolve(b) : reject(Error('Не удалось подготовить снимок.'))), type, 0.92),
+    )
+  }
+  const limit = 6 * 1024 * 1024
+  let data = await blob('image/png')
+  if (data.size > limit) data = await blob('image/jpeg')
+  while (data.size > limit) {
+    const smaller = document.createElement('canvas')
+    smaller.width = Math.max(1, Math.floor(canvas.width * 0.75))
+    smaller.height = Math.max(1, Math.floor(canvas.height * 0.75))
+    const ctx = smaller.getContext('2d')!
+    ctx.imageSmoothingQuality = 'high'
+    ctx.drawImage(canvas, 0, 0, smaller.width, smaller.height)
+    canvas = smaller
+    data = await blob('image/jpeg')
+  }
+  const url = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result))
+    reader.onerror = () => reject(Error('Не удалось прочитать снимок.'))
+    reader.readAsDataURL(data)
+  })
+  return { url, size: dimensions(canvas) }
+}
+
+export function guestImages(guest: () => Guest | undefined, changed: () => void) {
+  const dialog = element('window') as HTMLDialogElement
+  const frame = element('frame')
+  const selection = element('selection')
+  const status = element('status')
+  const accept = button('accept')
+  const retake = button('retake')
+  const reset = button('reset')
+  const strip = document.getElementById('codex-attachment')!
+  const thumbnail = strip.querySelector('img')!
+  const camera = document.getElementById('codex-screen') as HTMLButtonElement
+  const remove = document.getElementById('codex-remove') as HTMLButtonElement
+  let pending: { guest: Guest; request?: ScreenRequest } | undefined
+  let attachment: ChatImage | undefined
+  let canvas: HTMLCanvasElement | undefined
+  let crop: Bounds | undefined
+  let drag: { id: number; x: number; y: number } | undefined
+
+  function clear() {
+    attachment = undefined
+    thumbnail.removeAttribute('src')
+    strip.hidden = true
+    changed()
+  }
+  function release() {
+    drag = crop = undefined
+    if (canvas) {
+      canvas.remove()
+      canvas.width = canvas.height = 0
+      canvas = undefined
+    }
+    selection.hidden = frame.hidden = true
+    element('size').textContent = ''
+  }
+  function finish(result?: { url: string; size: string }) {
+    if (!pending) return
+    const { guest: source, request } = pending
+    pending = undefined
+    release()
+    dialog.close()
+    const { sessionId } = source
+    if (guest()?.sessionId !== sessionId) result = undefined
+    if (request) bridge.screenReply(request.id, sessionId, result?.url)
+    else if (result) {
+      attachment = { sessionId, url: result.url }
+      thumbnail.src = result.url
+      strip.querySelector('strong')!.textContent = source.title
+      strip.querySelector('small')!.textContent = 'Снимок ВМ · ' + result.size
+      strip.hidden = false
+      changed()
+      document.getElementById('codex-input')!.focus()
+    }
+  }
+  function draw() {
+    if (!canvas) return
+    reset.disabled = !crop
+    selection.hidden = !crop
+    if (crop) {
+      const { x, y, width, height } = crop
+      selection.style.left = (100 * x) / canvas.width + '%'
+      selection.style.top = (100 * y) / canvas.height + '%'
+      selection.style.width = (100 * width) / canvas.width + '%'
+      selection.style.height = (100 * height) / canvas.height + '%'
+    }
+    element('size').textContent = dimensions(crop || canvas)
+    accept.disabled = !!drag || !!(crop && (!crop.width || !crop.height))
+  }
+  function point(e: PointerEvent) {
+    const rect = frame.getBoundingClientRect()
+    const clamp = (n: number) => Math.min(1, Math.max(0, n))
+    return {
+      x: Math.round(clamp((e.clientX - rect.x) / rect.width) * canvas!.width),
+      y: Math.round(clamp((e.clientY - rect.y) / rect.height) * canvas!.height),
+    }
+  }
+  frame.onpointerdown = (e) => {
+    if (!canvas || retake.disabled || drag || e.button !== 0) return
+    e.preventDefault()
+    frame.setPointerCapture(e.pointerId)
+    drag = { id: e.pointerId, ...point(e) }
+    draw()
+  }
+  frame.onpointermove = frame.onpointerup = (e) => {
+    if (!drag || drag.id !== e.pointerId) return
+    const { x, y } = point(e)
+    crop = {
+      x: Math.min(x, drag.x),
+      y: Math.min(y, drag.y),
+      width: Math.abs(x - drag.x),
+      height: Math.abs(y - drag.y),
+    }
+    if (e.type === 'pointerup') drag = undefined
+    draw()
+  }
+  frame.onlostpointercapture = () => {
+    if (drag) {
+      drag = undefined
+      draw()
+    }
+  }
+  reset.onclick = () => {
+    crop = undefined
+    draw()
+  }
+  async function capture() {
+    const job = pending
+    if (!job) return
+    release()
+    status.textContent = 'Получаем кадр ВМ…'
+    accept.disabled = retake.disabled = reset.disabled = true
+    try {
+      const next = await job.guest.capture()
+      if (job !== pending || !dialog.open) return
+      canvas = next
+      frame.prepend(next)
+      frame.hidden = false
+      status.textContent = ''
+      draw()
+    } catch (error) {
+      if (job === pending) status.textContent = error instanceof Error ? error.message : 'Нет кадра ВМ.'
+    } finally {
+      if (job === pending) retake.disabled = false
+    }
+  }
+  accept.onclick = async () => {
+    const job = pending
+    if (!job || !canvas || accept.disabled) return
+    accept.disabled = retake.disabled = reset.disabled = true
+    try {
+      const result = await encode(canvas, crop || { x: 0, y: 0, width: canvas.width, height: canvas.height })
+      if (job === pending && dialog.open) finish(result)
+    } catch {
+      if (job !== pending) return
+      release()
+      status.textContent = 'Не удалось подготовить снимок. Попробуйте ещё раз.'
+      retake.disabled = false
+    }
+  }
+  retake.onclick = capture
+  button('cancel').onclick = () => finish()
+  dialog.onclose = () => {
+    if (!dialog.open) finish()
+  }
+  function preview(request?: ScreenRequest) {
+    const source = guest()
+    if (
+      !source ||
+      pending ||
+      document.querySelector('dialog[open]') ||
+      (request && source.sessionId !== request.sessionId)
+    ) {
+      if (request) bridge.screenReply(request.id, request.sessionId)
+      return
+    }
+    pending = { guest: source, request }
+    element('title').textContent = request ? 'Codex запрашивает снимок ВМ' : 'Снимок для Codex'
+    element('source').textContent = source.title
+    accept.textContent = request ? 'Передать один раз' : 'Прикрепить'
+    dialog.showModal()
+    void capture()
+  }
+  remove.onclick = clear
+  camera.onclick = () => preview()
+  bridge.onScreenRequest((request) => {
+    if (request.cancel) {
+      if (pending?.request?.id === request.id) finish()
+    } else preview(request)
+  })
+  return {
+    clear,
+    get attachment() {
+      return attachment
+    },
+    update(wait: boolean, reason: string) {
+      const source = guest()
+      if (pending && (reason || source?.sessionId !== pending.guest.sessionId)) finish()
+      if (attachment && (reason || source?.sessionId !== attachment.sessionId)) clear()
+      camera.disabled = wait || !!reason || !source
+      camera.title = !source
+        ? 'Подключите ВМ, чтобы приложить снимок'
+        : reason || (attachment ? 'Заменить снимок ВМ' : 'Прикрепить снимок ВМ')
+      camera.setAttribute('aria-label', camera.title)
+      remove.disabled = wait
+    },
+  }
+}

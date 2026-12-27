@@ -1,6 +1,7 @@
 import type { BufferRequest, BufferState } from './buffer-api'
 import type { Session } from './vv'
 import type { ChatRequest, ChatState, ChatEvent, AppUpdate } from './codex-api'
+export type ScreenRequest = { id: string; sessionId: string; cancel?: boolean }
 export type Action =
   | 'codex'
   | 'mcp'
@@ -16,6 +17,8 @@ export type Action =
 export interface Client {
   codex(request: ChatRequest): Promise<ChatState>
   onCodex(cb: (event: ChatEvent) => void): void
+  onScreenRequest(cb: (request: ScreenRequest) => void): void
+  screenReply(id: string, sessionId: string, url?: string): void
   appUpdate(action: 'state' | 'check' | 'install' | 'dismiss'): Promise<AppUpdate>
   onAppUpdate(cb: (state: AppUpdate) => void): void
   buffer(request: BufferRequest): Promise<BufferState>
@@ -40,6 +43,7 @@ export interface Client {
 }
 export type Frame = {
   type: 'frame'
+  captureId?: number
   width: number
   height: number
   x: number
@@ -72,5 +76,6 @@ export type Input =
   | ['button', number, boolean, number]
   | ['key', number, boolean]
   | ['resize', number, number]
+  | ['capture' | 'cancelCapture', number]
   | ['mute' | 'visible', boolean]
   | ['ack' | 'refresh']

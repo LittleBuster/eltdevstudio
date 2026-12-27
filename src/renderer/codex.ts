@@ -7,6 +7,7 @@ import {
   ArrowUpRight,
   Box,
   BrainCircuit,
+  Camera,
   CircleCheck,
   CircleUserRound,
   GitBranch,
@@ -27,6 +28,7 @@ import type { ChatState, ChatItem, ChatRequest } from '../codex-api'
 import { copyButton, markdown, node } from './codex-content'
 import { listbox } from './listbox'
 import { updates } from './update-view'
+import { guestImages, type Guest } from './guest-image'
 
 export const codexIcons = {
   ArrowDown,
@@ -86,17 +88,25 @@ function message(item: ChatItem) {
             ? Square
             : CircleCheck
     row.append(icon(Wrench), node('span', '', item.text), icon(stateIcon))
-  } else row.textContent = item.text
+  } else {
+    if (item.image) {
+      const label = node('div', 'cx-image-label')
+      label.append(icon(Camera), 'Снимок ВМ')
+      row.append(label)
+    }
+    row.append(item.text)
+  }
   return row
 }
 
 type Options = {
+  guest(): Guest | undefined
   openMcp(): void
   closeMenus(): void
   notify(text: string): void
 }
 
-export function createCodexPanel({ openMcp, closeMenus, notify }: Options) {
+export function createCodexPanel({ guest, openMcp, closeMenus, notify }: Options) {
   const input = el('input') as HTMLTextAreaElement
   const search = el('search') as HTMLInputElement
   const account = el('account-window') as HTMLDialogElement
@@ -120,7 +130,9 @@ export function createCodexPanel({ openMcp, closeMenus, notify }: Options) {
     threadsKey = '',
     dismissed = ''
   const pending = new Set<ChatRequest['action']>()
-  const rows = new Map<string, { text: string; status?: string; node: HTMLElement }>()
+  const images = guestImages(guest, controls)
+  let guestId: string | undefined
+  const rows = new Map<string, { text: string; status?: string; image?: boolean; node: HTMLElement }>()
   const drafts = new Map<string, string>()
   const historyKey = 'spicebridge512.codex.history'
   let restoringView = true
@@ -177,7 +189,17 @@ export function createCodexPanel({ openMcp, closeMenus, notify }: Options) {
     const busy = state.running || !!state.approval
     const loading = state.loading || pending.has('resume') || pending.has('new') || pending.has('logout')
     const wait = busy || loading || pending.has('send') || pending.has('model') || pending.has('effort')
-    button('send').disabled = wait || !input.value.trim()
+    const vision = state.models.find((m) => m.id === state?.model)?.vision
+    const reason =
+      state.status !== 'ready' || !vision
+        ? 'Выберите модель с поддержкой изображений'
+        : state.target && state.target.id !== guest()?.sessionId
+          ? 'Откройте вкладку ВМ, подключённой к MCP'
+          : ''
+    images.update(wait, reason)
+    if (state.status === 'ready') renderSuggestions(state, !!guestId && !reason)
+    button('send').disabled = wait || (!input.value.trim() && !images.attachment)
+    input.placeholder = images.attachment ? 'Что видно на снимке?' : 'Задайте вопрос Codex…'
     button('send').hidden = busy
     button('stop').hidden = !busy
     button('stop').disabled = pending.has('stop')
@@ -238,29 +260,44 @@ export function createCodexPanel({ openMcp, closeMenus, notify }: Options) {
     button('retry').hidden = !failed
     el('auth').classList.toggle('loading', s.status === 'starting' || s.status === 'idle')
   }
-  function renderSuggestions(s: ChatState) {
-    const key = s.target?.id || 'chat'
+  function renderSuggestions(s: ChatState, canSee: boolean) {
+    const key = JSON.stringify([s.target?.id, canSee, !!images.attachment])
     if (key === suggestionKey) return
     suggestionKey = key
     set(
       'hint',
-      s.target
-        ? 'Используйте MCP для работы с проектом в гостевой системе.'
-        : 'Задайте вопрос или подключите ВМ, чтобы работать с проектом через MCP.',
+      images.attachment
+        ? 'Снимок готов. Задайте вопрос или отправьте его без текста, чтобы получить описание.'
+        : canSee
+          ? 'Покажите Codex весь экран ВМ или выделите нужную область на снимке.'
+          : s.target
+            ? 'Используйте MCP для работы с проектом в гостевой системе.'
+            : 'Задайте вопрос или подключите ВМ, чтобы работать с проектом через MCP.',
     )
-    const examples = s.target
+    const examples = images.attachment
       ? [
-          [
-            'Открыть сессию MCP',
-            'Вызови start_edit_session и покажи код для сверки с Buffer512 на гостевой машине.',
-          ],
-          ['Изучить проект', 'Вызови project_summary и расскажи, как устроен проект.'],
-          ['Проверить изменения', 'Проверь git_status и объясни, какие файлы изменились.'],
+          ['Прочитать текст', 'Прочитай текст со снимка, сохрани переносы строк.'],
+          ['Разобрать ошибку', 'Объясни ошибку на снимке и подскажи, как её исправить.'],
         ]
-      : [
-          ['Подключить ВМ к чату', ''],
-          ['Объяснить фрагмент кода', 'Объясни, что делает этот код, и укажи возможные ошибки.\n\n'],
-        ]
+      : s.target
+        ? [
+            [
+              'Открыть сессию MCP',
+              'Вызови start_edit_session и покажи код для сверки с Buffer512 на гостевой машине.',
+            ],
+            ['Изучить проект', 'Вызови project_summary и расскажи, как устроен проект.'],
+            ['Проверить изменения', 'Проверь git_status и объясни, какие файлы изменились.'],
+          ]
+        : [
+            ['Подключить ВМ к чату', ''],
+            ['Объяснить фрагмент кода', 'Объясни, что делает этот код, и укажи возможные ошибки.\n\n'],
+          ]
+    if (!images.attachment && canSee) {
+      examples.unshift([
+        'Что на экране ВМ?',
+        'Посмотри на экран виртуальной машины и расскажи, что на нём видно.',
+      ])
+    }
     el('suggestions').replaceChildren(
       ...examples.map(([label, prompt]) => {
         const b = node('button', '', label)
@@ -375,6 +412,7 @@ export function createCodexPanel({ openMcp, closeMenus, notify }: Options) {
     else drafts.delete(key)
     const result = await request(payload)
     if (result?.status !== 'ready' || result.error) return
+    images.clear()
     input.value = drafts.get(result.threadId || '') || ''
     following = true
     viewHistory(false)
@@ -406,10 +444,15 @@ export function createCodexPanel({ openMcp, closeMenus, notify }: Options) {
         const key = item.role + ':' + item.id
         live.add(key)
         let entry = rows.get(key)
-        if (!entry || entry.text !== item.text || entry.status !== item.status) {
+        if (
+          !entry ||
+          entry.text !== item.text ||
+          entry.status !== item.status ||
+          entry.image !== item.image
+        ) {
           const rendered = message(item)
           if (entry) entry.node.replaceWith(rendered)
-          entry = { text: item.text, status: item.status, node: rendered }
+          entry = { text: item.text, status: item.status, image: item.image, node: rendered }
           rows.set(key, entry)
         }
         const current = container.children.item(index)
@@ -452,13 +495,15 @@ export function createCodexPanel({ openMcp, closeMenus, notify }: Options) {
     }
   }
   button('send').onclick = async () => {
-    if (!state || !input.value.trim() || state.running) return
+    if (!state || button('send').disabled) return
+    const image = images.attachment
     const text = input.value
     const key = state.threadId || ''
     following = true
     input.focus()
-    const next = await request({ action: 'send', text })
+    const next = await request({ action: 'send', text, ...(image ? { image } : {}) })
     if (next && !next.error) {
+      if (image) images.clear()
       drafts.delete(key)
       if (input.value === text) {
         input.value = ''
@@ -566,7 +611,6 @@ export function createCodexPanel({ openMcp, closeMenus, notify }: Options) {
       set('login-code', '')
       el('empty').hidden = !!next.items.length || next.loading || next.running
       if (previous?.threadId !== next.threadId) following = true
-      renderSuggestions(next)
       renderModels(next)
       renderThreads()
       scheduleLog()
@@ -597,6 +641,12 @@ export function createCodexPanel({ openMcp, closeMenus, notify }: Options) {
   void request({ action: 'state' })
   return {
     closeMenu,
+    guestChanged() {
+      const id = guest()?.sessionId
+      if (id === guestId) return
+      guestId = id
+      controls()
+    },
     focus,
     show(on: boolean) {
       visible = on

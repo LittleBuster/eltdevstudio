@@ -131,6 +131,33 @@ export class Display {
   }
 }
 
+// The SPICE surface is tightly packed, top-down BGRX. Its last byte is
+// padding on some guests, not the opacity of the screenshot.
+function paint(ctx: CanvasRenderingContext2D, { x, y, w, h, data }: Frame) {
+  const block = ctx.createImageData(w, h)
+  const dest = block.data
+  for (let i = 0; i < dest.length; i += 4) {
+    dest[i] = data[i + 2]
+    dest[i + 1] = data[i + 1]
+    dest[i + 2] = data[i]
+    dest[i + 3] = 255
+  }
+  ctx.putImageData(block, x, y)
+}
+
+export function guestCanvas(frame: Frame) {
+  const { width, height, x, y, w, h, data } = frame
+  if (!width || !height || x || y || w !== width || h !== height || data.byteLength !== width * height * 4)
+    throw Error('Получен неполный кадр виртуальной машины.')
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  const ctx = canvas.getContext('2d', { alpha: false })
+  if (!ctx) throw Error('Не удалось создать снимок экрана виртуальной машины.')
+  paint(ctx, frame)
+  return canvas
+}
+
 // On a virtualized Mac without Metal/WebGL2 keep the session accessible.
 // Only the dirty rectangle is converted to RGBA on this path.
 class SoftwareDisplay {
@@ -140,20 +167,13 @@ class SoftwareDisplay {
     private canvas: HTMLCanvasElement,
     private ctx: CanvasRenderingContext2D,
   ) {}
-  update({ width, height, x, y, w, h, data }: Frame) {
+  update(frame: Frame) {
+    const { width, height } = frame
     if (this.surface.width !== width || this.surface.height !== height) {
       this.surface.width = width
       this.surface.height = height
     }
-    const block = this.buffer.createImageData(w, h)
-    const dest = block.data
-    for (let i = 0; i < dest.length; i += 4) {
-      dest[i] = data[i + 2]
-      dest[i + 1] = data[i + 1]
-      dest[i + 2] = data[i]
-      dest[i + 3] = 255
-    }
-    this.buffer.putImageData(block, x, y)
+    paint(this.buffer, frame)
   }
   draw(view: Layout, filter: Filter) {
     const c = this.canvas,

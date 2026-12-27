@@ -14,9 +14,17 @@ import { listen } from '../src/buffer/transport.ts'
 
 const app = resolve(process.argv[2] || 'release/SpiceBridge512.app')
 const binary = resolve(process.argv[3] || join(app, 'Contents/Resources/codex/codex'))
+const screenToken = randomUUID()
 const version = JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version
 const root = mkdtempSync(join(tmpdir(), 'spicebridge-chat-'))
+// Synthetic 2 × 2 PNG. No real VM or host screen is accessed by this test.
+const imageUrl =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGNgFdHdJ8LA8P//f6F9KQAcVQVKAExZ5QAAAABJRU5ErkJggg=='
+const hasImage = (blocks) =>
+  Array.isArray(blocks) && blocks.some((p) => p.type === 'input_image' && p.image_url === imageUrl)
 let count = 0,
+  sawImage = false,
+  sawScreen = false,
   sawReply = false,
   offeredDelegation = false
 const provider = createServer(async (req, res) => {
@@ -28,7 +36,10 @@ const provider = createServer(async (req, res) => {
   const data = []
   for await (const part of req) data.push(part)
   const body = JSON.parse(Buffer.concat(data))
-  if (!count) offeredDelegation = JSON.stringify(body).includes('spawn_agent')
+  if (!count) {
+    offeredDelegation = JSON.stringify(body).includes('spawn_agent')
+    sawImage = body.input?.some((row) => row.role === 'user' && hasImage(row.content))
+  }
   if (
     body.input?.some(
       (row) => row.type === 'function_call_output' && JSON.stringify(row.output).includes('guest-smoke'),
@@ -36,19 +47,24 @@ const provider = createServer(async (req, res) => {
   )
     sawReply = true
   const n = ++count
+  if (n === 4) {
+    sawScreen = body.input?.some(
+      (row) => row.type === 'function_call_output' && row.call_id === 'test-3' && hasImage(row.output),
+    )
+  }
   const id = 'smoke-' + n
   res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' })
   const event = (obj) => res.write('event: ' + obj.type + '\ndata: ' + JSON.stringify(obj) + '\n\n')
   event({ type: 'response.created', response: { id } })
-  if (n === 1) {
+  if (n === 1 || n === 3) {
     event({
       type: 'response.output_item.done',
       item: {
         type: 'function_call',
         namespace: 'mcp__spicebridge512',
-        name: 'start_edit_session',
+        name: n === 1 ? 'start_edit_session' : 'capture_vm_screen',
         arguments: '{}',
-        call_id: 'test-1',
+        call_id: 'test-' + n,
       },
     })
   } else {
@@ -97,12 +113,20 @@ appendFileSync(
 )
 let active,
   calls = 0,
+  screens = 0,
   deltas = 0
 const target = { id: 'fixture', title: 'Test VM' }
 const chat = createChat({
   version,
   cwd: paths.cwd,
   target: () => target,
+  screenSession: () => target.id,
+  async requestScreen(id, signal) {
+    assert.equal(id, target.id)
+    signal.throwIfAborted()
+    screens++
+    return imageUrl
+  },
   runtime: () => ({ version: 'test', phase: 'idle' }),
   checkUpdate: async () => {},
   open: async () => assert.fail('Unexpected login URL'),
@@ -110,7 +134,7 @@ const chat = createChat({
     if (event.type === 'delta') deltas++
   },
   async launch(callbacks) {
-    active = startServer(binary, paths, callbacks)
+    active = startServer(binary, paths, callbacks, screenToken)
     return {
       async rpc(method, params) {
         const result = await active.rpc(method, params)
@@ -138,16 +162,11 @@ const shutdown = listen(
     })
   },
   () => assert.fail('MCP listener failed'),
+  (token) => screenToken === token,
 )
-try {
-  const start = await chat.request({ action: 'start' })
-  assert.equal(start.status, 'ready', start.error)
-  assert.ok(start.models.length)
-  const ultra = start.models.find((m) => m.efforts.includes('ultra'))
-  assert.ok(ultra, 'Expected ultra support in the packaged model catalog')
-  await chat.request({ action: 'model', id: ultra.id })
-  assert.equal((await chat.request({ action: 'effort', id: 'ultra' })).effort, 'ultra')
-  await chat.request({ action: 'send', text: 'Проверка' })
+async function send(text, image) {
+  const sent = await chat.request({ action: 'send', text, image })
+  assert.ok(!sent.error, sent.error)
   const until = Date.now() + 25000
   while (Date.now() < until) {
     const state = await chat.request({ action: 'state' })
@@ -164,8 +183,22 @@ try {
     state.items.filter((i) => i.role === 'error'),
     [],
   )
-  assert.equal(state.items.filter((i) => i.role === 'user').length, 1)
+  assert.ok(!JSON.stringify(state).includes('data:image/'))
   assert.equal(state.items.at(-1)?.text, 'Привет, SpiceBridge512!')
+  return state
+}
+try {
+  const start = await chat.request({ action: 'start' })
+  assert.equal(start.status, 'ready', start.error)
+  assert.ok(start.models.length)
+  const ultra = start.models.find((m) => m.vision && m.efforts.includes('ultra'))
+  assert.ok(ultra, 'Expected a model with image and ultra support in the packaged model catalog')
+  await chat.request({ action: 'model', id: ultra.id })
+  assert.equal((await chat.request({ action: 'effort', id: 'ultra' })).effort, 'ultra')
+  const state = await send('Проверка', { url: imageUrl, sessionId: target.id })
+  assert.equal(state.items.filter((i) => i.role === 'user').length, 1)
+  assert.ok(sawImage, 'Responses did not receive the PNG attachment')
+  assert.equal(state.items.find((i) => i.role === 'user')?.image, true)
   assert.equal(calls, 1)
   assert.ok(sawReply)
   // Ultra is a CLI preset. Codex uses a model-specific wire effort plus
@@ -182,8 +215,16 @@ try {
   const resumed = await chat.request({ action: 'resume', id: state.threadId })
   assert.equal(resumed.threadId, state.threadId, resumed.error)
   assert.equal(resumed.effort, 'ultra')
+  const user = resumed.items.find((i) => i.role === 'user')
+  assert.equal(user?.image, true)
+  assert.equal(user?.text, 'Проверка')
+  assert.ok(!JSON.stringify(resumed).includes('data:image/'))
   assert.equal(resumed.items.at(-1)?.text, 'Привет, SpiceBridge512!')
-  console.log('Packaged Codex App Server + MCP, approval, stream, history and resume OK')
+  assert.equal(screens, 0)
+  await send('Посмотри на экран виртуальной машины.')
+  assert.equal(screens, 1)
+  assert.ok(sawScreen, 'Responses did not receive an image block from capture_vm_screen')
+  console.log('Packaged Codex + MCP, image attachment, screen tool, approval, stream, history and resume OK')
 } finally {
   chat.close()
   await active?.close()

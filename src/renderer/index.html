@@ -253,7 +253,13 @@
               <button id="codex-approve" class="primary">Разрешить один раз</button>
             </div>
           </div>
+          <div id="codex-attachment" hidden>
+            <img alt="Прикреплённый снимок ВМ" draggable="false">
+            <div><strong></strong><small></small></div>
+            <button id="codex-remove" title="Убрать снимок"><i data-lucide="x"></i></button>
+          </div>
           <div id="codex-compose">
+            <button id="codex-screen" title="Прикрепить снимок ВМ" disabled><i data-lucide="camera"></i></button>
             <textarea id="codex-input" rows="1" placeholder="Задайте вопрос Codex…" aria-label="Сообщение для Codex" spellcheck="false" aria-describedby="codex-howto"></textarea>
             <button class="primary" id="codex-send" title="Отправить (Enter)"><i data-lucide="arrow-up"></i></button>
             <button class="secondary" id="codex-stop" title="Остановить ответ" hidden><i data-lucide="square"></i></button>
@@ -533,6 +539,26 @@
     </button>
   </footer>
 
+  <dialog class="mcp-dialog" id="guest-image-window" aria-labelledby="guest-image-title" aria-describedby="guest-image-note">
+    <div class="mcp-line mcp-dialog-head">
+      <i data-lucide="camera"></i><h2 id="guest-image-title"></h2>
+      <div class="space"></div><bdi id="guest-image-source"></bdi>
+    </div>
+    <div id="guest-image-view">
+      <div id="guest-image-frame" hidden><div id="guest-image-selection" hidden></div></div>
+      <span id="guest-image-status" role="status"></span>
+    </div>
+    <div class="mcp-line" id="guest-image-tools">
+      <button id="guest-image-reset"><i data-lucide="crop"></i>Весь кадр</button>
+      <button id="guest-image-retake"><i data-lucide="refresh-cw"></i>Переснять</button>
+      <div class="space"></div><output id="guest-image-size"></output>
+    </div>
+    <div class="mcp-line mcp-dialog-foot">
+      <p id="guest-image-note">Выделите нужную область мышью или оставьте весь кадр. Отправленный снимок может сохраниться в истории Codex.</p>
+      <button class="secondary" id="guest-image-cancel" autofocus>Отмена</button>
+      <button class="primary" id="guest-image-accept" disabled>Прикрепить</button>
+    </div>
+  </dialog>
   <dialog class="mcp-dialog" id="codex-account-window" aria-labelledby="codex-account-title">
     <div class="mcp-line mcp-dialog-head">
       <i data-lucide="circle-user-round"></i><h2 id="codex-account-title">Аккаунт ChatGPT</h2>

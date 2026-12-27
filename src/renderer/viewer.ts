@@ -1,7 +1,7 @@
-import type { Client, Input, ServerEvent } from '../shared'
+import type { Client, Frame, Input, ServerEvent } from '../shared'
 import type { Session } from '../vv'
 import type { SessionDisplay } from './session-display'
-import { Display, createDisplay, type Filter } from './display'
+import { Display, createDisplay, guestCanvas, type Filter } from './display'
 import {
   layout,
   clamp,
@@ -95,6 +95,8 @@ export class Viewer {
   private pointer = document.createElement('canvas')
   private display: ReturnType<typeof createDisplay>
   private port?: MessagePort
+  private capture?: PromiseWithResolvers<Frame>
+  private captureId = 0
   private observer: ResizeObserver
   private cleanup = new AbortController()
   private active = false
@@ -184,9 +186,12 @@ export class Viewer {
     this.onStats?.({ ...this.stats })
   }
   attach(port: MessagePort) {
+    this.capture?.reject(Error('Подключение к виртуальной машине изменилось.'))
     this.port?.close()
     this.port = port
-    port.onmessage = (e) => this.receive(e.data)
+    port.onmessage = (e) => {
+      if (this.port === port) this.receive(e.data)
+    }
     this.send(['visible', this.visible])
     this.send(['mute', this.stats.muted || !this.active])
   }
@@ -204,6 +209,7 @@ export class Viewer {
         break
       case 'error':
       case 'disconnected':
+        this.capture?.reject(Error('Соединение с виртуальной машиной прервано.'))
         window.clearTimeout(this.timeout)
         this.release()
         s.state = ev.type
@@ -263,12 +269,13 @@ export class Viewer {
         s.state = 'connected'
         this.display.update(ev)
         this.send(['ack'])
+        if (ev.captureId === this.captureId) this.capture?.resolve(ev)
         if (changed) {
           this.publish()
           this.layout()
           // A guest resize (including auto-fit while opening a panel) must
           // never redirect typing from the local composer into the VM.
-          if (this.visible && !document.activeElement?.closest('aside, dialog')) this.focus()
+          if (!this.capture && this.visible && !document.activeElement?.closest('aside, dialog')) this.focus()
           if (location.search === '?smoke') {
             this.display.draw(this.view, this.filter)
             bridge.smoke('frame:' + s.width + 'x' + s.height)
@@ -351,6 +358,7 @@ export class Viewer {
     this.publish()
   }
   activate(on: boolean, visible = on) {
+    if (!on) this.capture?.reject(Error('Вкладка виртуальной машины сменилась.'))
     this.active = on
     this.send(['mute', !on || this.stats.muted])
     bridge.active(this.session.id, on)
@@ -368,6 +376,7 @@ export class Viewer {
     this.resizeGuest()
   }
   reconnect() {
+    this.capture?.reject(Error('Виртуальная машина переподключается.'))
     clearTimeout(this.timeout)
     this.release()
     this.port?.close()
@@ -391,8 +400,10 @@ export class Viewer {
     }, 45000)
   }
   destroy() {
+    this.capture?.reject(Error('Вкладка виртуальной машины закрыта.'))
     this.release()
     this.port?.close()
+    this.port = undefined
     this.cleanup.abort()
     this.observer.disconnect()
     clearInterval(this.tick)
@@ -461,6 +472,30 @@ export class Viewer {
         400,
       ),
     )
+  }
+  async captureGuest(): Promise<HTMLCanvasElement> {
+    const port = this.port
+    if (!this.active || !port || this.stats.state !== 'connected')
+      throw Error('Для снимка экрана подключитесь к виртуальной машине.')
+    if (this.capture) throw Error('Снимок экрана уже запрошен.')
+    const id = ++this.captureId
+    const capture = (this.capture = Promise.withResolvers<Frame>())
+    const timer = window.setTimeout(
+      () => capture.reject(Error('Виртуальная машина не прислала полный кадр за 5 секунд.')),
+      5000,
+    )
+    try {
+      this.send(['capture', id])
+      const frame = await capture.promise
+      if (!this.active || this.port !== port) throw Error('Подключение к виртуальной машине изменилось.')
+      return guestCanvas(frame)
+    } catch (error) {
+      if (this.port === port) this.send(['cancelCapture', id])
+      throw error
+    } finally {
+      clearTimeout(timer)
+      this.capture = undefined
+    }
   }
   async screenshot() {
     this.display.draw(this.view, this.filter)

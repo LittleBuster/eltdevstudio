@@ -20,9 +20,14 @@ const cwd = '/fixture/workspace'
 const authUrl = 'https://auth.openai.com/oauth/authorize?state=mock-login'
 const verificationUrl = 'https://auth.openai.com/codex/device'
 const user = (text) => ({ id: 'u', type: 'userMessage', content: [{ type: 'text', text }] })
+const image = {
+  sessionId: vm.id,
+  url: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGNgFdHdJ8LA8P//f6F9KQAcVQVKAExZ5QAAAABJRU5ErkJggg==',
+}
+const capture = 'capture_vm_screen'
 
 // In-memory App Server and MCP peer. No external login, VM, clipboard or user profile.
-function fixture(t, initial = account, settings) {
+function fixture(t, initial = account, settings, screens = {}) {
   let target = vm
   const calls = [],
     events = [],
@@ -43,7 +48,7 @@ function fixture(t, initial = account, settings) {
       data: [
         { model: 'hidden', hidden: true },
         { model: 'one' },
-        { model: 'two', displayName: 'Two', isDefault: true },
+        { model: 'two', displayName: 'Two', isDefault: true, inputModalities: ['text', 'image'] },
       ],
     }),
     'thread/list': () => ({ data: [{ id: 'prev', preview: 'Earlier', updatedAt: 10 }] }),
@@ -51,6 +56,7 @@ function fixture(t, initial = account, settings) {
     'turn/start': () => ({ turn: { id: 'turn' } }),
   }
   const chat = createChat({
+    ...screens,
     preferences: settings,
     version: '0.3.0',
     cwd,
@@ -407,6 +413,157 @@ test('turn events replace placeholders, isolate other threads and turns, stream 
   assert.equal(done.items.at(-1).status, 'stopped')
   assert.equal(done.items.at(-1).text, 'Привет')
   assert.equal(f.chat.busy, false)
+})
+
+test('VM image input uses the app-server image type and only a marker returns to chat or history', async (t) => {
+  const f = fixture(t, account, undefined, { screenSession: () => vm.id })
+  const text = 'Что изображено на экране виртуальной машины?'
+  assert.deepEqual(
+    (await f.request('start')).models.map((m) => m.vision),
+    [false, true],
+  )
+  const sent = await f.request('send', { text: ' ', image })
+  assert.equal(sent.items[0].image, true)
+  const content = [
+    { type: 'text', text, text_elements: [] },
+    { type: 'image', url: image.url },
+  ]
+  assert.deepEqual(f.calls('turn/start')[0].input, content)
+  const item = { id: 'u', type: 'userMessage', content }
+  f.turn('item/completed', { item })
+  f.turn('turn/completed', {
+    turn: { id: 'turn', status: 'failed', error: { message: 'Bad image ' + image.url } },
+  })
+  const expected = [{ id: 'u', role: 'user', image: true, text }]
+  assert.deepEqual((await f.request('state')).items.slice(0, 1), expected)
+  f.handlers['thread/resume'] = () => ({ ...scope, thread: { id: 'prev', turns: [{ items: [item] }] } })
+  assert.deepEqual((await f.request('resume', { id: 'prev' })).items, expected)
+  assert.ok(!JSON.stringify(f.events).includes('data:image/'))
+})
+
+test('invalid images and unsupported models are rejected before creating a thread', async (t) => {
+  const f = fixture(t, account, undefined, { screenSession: () => vm.id })
+  await f.request('start')
+  for (const bad of [
+    null,
+    {},
+    { ...image, sessionId: 'other' },
+    { ...image, url: 'https://example.invalid/screen.png' },
+    { ...image, url: 'data:image/jpeg;base64,aA==' },
+    { ...image, url: 'data:image/png;base64,' + 'A'.repeat(8 * 1024 * 1024 + 4) },
+  ]) {
+    assert.ok((await f.request('send', { text: 'Hello', image: bad })).error)
+  }
+  await f.request('model', { id: 'one' })
+  const rejected = await f.request('send', { text: 'Hello', image })
+  assert.match(rejected.error, /не поддерживает/)
+  assert.equal(rejected.running, false)
+  assert.deepEqual(rejected.items, [])
+  assert.equal(f.calls('thread/start').length, 0)
+  assert.equal(f.calls('turn/start').length, 0)
+})
+
+test('switching tabs during thread creation cancels an attachment even after returning', async (t) => {
+  let active = vm.id
+  const f = fixture(t, account, undefined, { screenSession: () => active })
+  const reply = Promise.withResolvers()
+  f.handlers['thread/start'] = () => reply.promise
+  await f.request('start')
+  const sending = f.request('send', { text: 'Hi', image })
+  active = 'other'
+  f.chat.targetChanged()
+  active = vm.id
+  f.chat.targetChanged()
+  reply.resolve({ ...scope, thread: { id: 'current' } })
+  assert.equal((await sending).items.at(-1).role, 'error')
+  assert.deepEqual(f.calls('turn/start'), [])
+})
+
+test('screen requests require a vision turn and the original VM, but no project channel', async (t) => {
+  let active = vm.id
+  let requests = 0
+  const f = fixture(t, account, undefined, {
+    screenSession: () => active,
+    async requestScreen(id) {
+      assert.equal(id, vm.id)
+      requests++
+      return image.url
+    },
+  })
+  f.setVm(undefined)
+  await assert.rejects(f.invoke(capture))
+  await f.ask()
+  await assert.rejects(f.invoke(capture, { id: 'other' }))
+  await assert.rejects(f.invoke('git_status'))
+  assert.equal(await f.invoke(capture), image.url)
+  await assert.rejects(f.invoke(capture))
+  active = 'other'
+  await assert.rejects(f.invoke(capture))
+  f.turn('turn/completed', { turn: { id: 'turn', status: 'completed' } })
+  active = vm.id
+  f.setVm({ id: 'other', title: 'Other' })
+  await f.request('send', { text: 'Different MCP target' })
+  await assert.rejects(f.invoke(capture))
+  f.turn('turn/completed', { turn: { id: 'turn', status: 'completed' } })
+  f.setVm(vm)
+  await f.request('model', { id: 'one' })
+  await f.request('send', { text: 'Text only' })
+  await assert.rejects(f.invoke(capture))
+  assert.equal(requests, 1)
+  assert.deepEqual(f.operations, [])
+})
+
+test('a refusal or a manual attachment prevents a repeated screen request in that turn', async (t) => {
+  let requests = 0
+  const f = fixture(t, account, undefined, {
+    screenSession: () => vm.id,
+    async requestScreen() {
+      requests++
+      throw Error('declined')
+    },
+  })
+  await f.ask()
+  await assert.rejects(f.invoke(capture), /declined/)
+  await assert.rejects(f.invoke(capture))
+  f.turn('turn/completed', { turn: { id: 'turn', status: 'completed' } })
+  await f.request('send', { text: 'Question', image })
+  await assert.rejects(f.invoke(capture))
+  assert.equal(requests, 1)
+})
+
+test('only one screen preview can be pending and late results cannot cross turns or VMs', async (t) => {
+  for (const reason of ['stop', 'complete', 'target', 'tab', 'cancel', 'stale', 'close']) {
+    const reply = Promise.withResolvers()
+    const caller = new AbortController()
+    let active = vm.id
+    let pending
+    const f = fixture(t, account, undefined, {
+      screenSession: () => active,
+      requestScreen(id, signal) {
+        assert.equal(id, vm.id)
+        pending = signal
+        return reply.promise
+      },
+    })
+    await f.ask()
+    const result = f.invoke(capture, {}, caller.signal)
+    assert.equal(pending.aborted, false)
+    await assert.rejects(f.invoke(capture))
+    if (reason === 'stop') await f.request('stop')
+    if (reason === 'complete') {
+      f.turn('turn/completed', { turn: { id: 'turn', status: 'completed' } })
+      await f.request('send', { text: 'Next message' })
+    }
+    if (reason === 'target') f.setVm(undefined)
+    if (reason === 'tab' || reason === 'stale') active = 'other'
+    if (reason === 'tab') f.chat.targetChanged()
+    if (reason === 'cancel') caller.abort()
+    if (reason === 'close') f.chat.close()
+    assert.equal(pending.aborted, reason !== 'stale', reason)
+    reply.resolve(image.url)
+    await assert.rejects(result, /отменён/, reason)
+    assert.deepEqual(f.operations, [])
+  }
 })
 
 test('a stop requested before turn/start replies is sent with the correct turn ID', async (t) => {

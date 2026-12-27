@@ -17,10 +17,12 @@ export type RuntimeState = {
   total?: number
   message?: string
 }
+export type ChatImage = { sessionId: string; url: string }
 export type ChatItem = {
   id: string
   role: 'user' | 'assistant' | 'tool' | 'error' | 'info'
   text: string
+  image?: boolean
   status?: 'running' | 'done' | 'error' | 'stopped'
 }
 export type ChatThread = { id: string; title: string; updatedAt: number }
@@ -29,7 +31,7 @@ export type ChatState = {
   status: 'idle' | 'starting' | 'signedOut' | 'signingIn' | 'ready' | 'error'
   account?: { email?: string; plan?: string; workspace?: string }
   loginCode?: string
-  models: { id: string; name: string; efforts: string[]; defaultEffort: string }[]
+  models: { id: string; name: string; efforts: string[]; defaultEffort: string; vision: boolean }[]
   model: string
   effort: string
   threadId?: string
@@ -57,6 +59,6 @@ export type ChatRequest =
         | 'history'
         | 'checkUpdate'
     }
-  | { action: 'send'; text: string }
+  | { action: 'send'; text: string; image?: ChatImage }
   | { action: 'resume' | 'model' | 'effort'; id: string }
   | { action: 'approval'; id: string; allow: boolean }
