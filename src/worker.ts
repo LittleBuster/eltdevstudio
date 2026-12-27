@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Options } from './vv'
 import type { Input, ServerEvent } from './shared'
-type EngineEvent = ServerEvent | { type: 'clipboard'; text: string }
+type EngineEvent = ServerEvent | { type: 'clipboard'; text: string; epoch: number }
 interface Native {
   connect(o: Options, fn: (event: EngineEvent) => void): void
   disconnect(): void
@@ -11,7 +11,7 @@ interface Native {
   button(b: number, on: boolean, buttons: number): void
   key(scan: number, down: boolean): void
   resize(w: number, h: number): void
-  clipboardEnabled(on: boolean): void
+  clipboardEnabled(on: boolean, direct: boolean, epoch: number): void
   sendClipboard(text: string): void
   refresh(): void
   pauseFrames(on: boolean): void
@@ -41,7 +41,7 @@ parent.on('message', ({ data, ports }) => {
     process.exit(0)
   }
   if (data.kind === 'clipboard') {
-    engine.clipboardEnabled(data.enabled)
+    engine.clipboardEnabled(data.enabled, data.direct, data.epoch)
     return
   }
   if (data.kind === 'send') {

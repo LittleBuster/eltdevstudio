@@ -8,14 +8,21 @@ import {
   clipboard,
   utilityProcess,
   nativeImage,
+  safeStorage,
+  shell,
 } from 'electron'
 import type { UtilityProcess, MenuItemConstructorOptions } from 'electron'
+import { createHost } from './buffer/host.ts'
+import { listen, proxy } from './buffer/transport.ts'
+import core from './buffer/core/index.cjs'
+import { mkdtempSync, rmSync, mkdirSync } from 'node:fs'
 import { open, writeFile } from 'node:fs/promises'
 import { join, extname, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { MAX_VV, parseVV } from './vv'
 import type { Action } from './shared'
 
+const rpc = process.argv.includes('--mcp')
 const smoke = process.argv.includes('--smoke-test')
 const fromArgs = (args: string[]) =>
   args.filter((s) => !s.startsWith('-') && /\.vv$/i.test(s)).map((s) => resolve(s))
@@ -30,10 +37,71 @@ type Entry = ReturnType<typeof parseVV> & {
   child?: UtilityProcess
   sync: boolean
   enabled: boolean
+  direct: boolean
+  epoch: number
   agent: boolean
   last: string | null
 }
 const tabs = new Map<string, Entry>()
+let bufferHost: ReturnType<typeof createHost> | undefined
+let directId = ''
+function setupBuffer() {
+  const root = app.getPath('userData')
+  mkdirSync(root, { recursive: true, mode: 0o700 })
+  const host = (bufferHost = createHost({
+    root,
+    storage: safeStorage,
+    version: app.getVersion(),
+    path: process.execPath,
+    args: app.isPackaged ? ['--mcp'] : [app.getAppPath(), '--mcp'],
+    bind(id) {
+      const t = tabs.get(id)
+      if (!t?.child || active !== id) throw Error('Для подключения выберите открытую вкладку SPICE.')
+      if (!t.clipboardAllowed) throw Error('Передача через буфер запрещена в файле .vv.')
+      if (!t.agent) throw Error('Для обмена нужен работающий spice-vdagent в гостевой системе.')
+      // Never restore a previous Mac clipboard subscription when unbinding.
+      for (const entry of tabs.values()) entry.sync = false
+      directId = id
+      updateClipboard()
+      return { id, title: t.title }
+    },
+    unbind() {
+      directId = ''
+      updateClipboard()
+    },
+    send(id, text) {
+      const t = tabs.get(id)
+      if (!t?.child || !t.agent || !t.direct || directId !== id) throw Error('Канал SPICE закрыт.')
+      t.child.postMessage({ kind: 'send', text })
+      emit('transfer', id, 0, Buffer.byteLength(text))
+    },
+    async copy(text) {
+      // Only a user-initiated Copy button can write the editor or TOML to macOS.
+      const tab = tabs.get(active)
+      if (tab?.enabled) tab.last = text
+      try {
+        await clipboard.writeText(text)
+      } catch {
+        throw Error('macOS не разрешила запись в буфер обмена.')
+      }
+    },
+    releases: () => shell.openExternal('https://github.com/LittleBuster/spicebridge512/releases'),
+    notify: (state) => emit('buffer-state', state),
+  }))
+  let shutdown: (() => void) | undefined
+  if (!smoke) {
+    try {
+      shutdown = listen(root, host.createPeer, host.unavailable)
+    } catch {
+      host.unavailable()
+    }
+  }
+  app.once('before-quit', () => {
+    host.close()
+    shutdown?.()
+  })
+}
+
 function emit(name: string, ...args: unknown[]) {
   if (ready && win && !win.isDestroyed()) win.webContents.send(name, ...args)
 }
@@ -45,6 +113,7 @@ function launch() {
   })
 }
 function stop(tab: Entry) {
+  if (tab.direct) bufferHost?.lost(directId)
   const child = tab.child
   tab.child = undefined
   tab.agent = tab.enabled = false
@@ -64,12 +133,15 @@ function clear() {
 const MAX_TEXT = 16 * 1024 * 1024
 function updateClipboard() {
   for (const [id, t] of tabs) {
-    const enabled = !!(id === active && t.sync && t.clipboardAllowed && t.child)
-    if (t.enabled === enabled) continue
+    const direct = !!(id === directId && t.child && t.agent && t.clipboardAllowed)
+    const enabled = !!(!directId && id === active && t.sync && t.clipboardAllowed && t.child)
+    if (t.enabled === enabled && t.direct === direct) continue
+    t.direct = direct
+    t.epoch++
     t.enabled = enabled
     // Do not export pre-existing clipboard contents on connect or tab switch.
     t.last = null
-    t.child?.postMessage({ kind: 'clipboard', enabled })
+    t.child?.postMessage({ kind: 'clipboard', enabled: enabled || direct, direct, epoch: t.epoch })
   }
 }
 let polling = false
@@ -79,7 +151,8 @@ async function poll() {
   if (polling) return
   polling = true
   let text: string
-  const base = t.last
+  const base = t.last,
+    epoch = t.epoch
   try {
     text = await clipboard.readText()
   } catch {
@@ -87,7 +160,7 @@ async function poll() {
   } finally {
     polling = false
   }
-  if (!t.enabled || t !== tabs.get(active) || t.last !== base || !t.child) return
+  if (!t.enabled || t.epoch !== epoch || t !== tabs.get(active) || t.last !== base || !t.child) return
   if (base === null) {
     t.last = text
     return
@@ -109,9 +182,18 @@ function start(id: string) {
   const { port1, port2 } = new MessageChannelMain()
   child.on('message', (m) => {
     if (child !== t.child) return
-    if (m.type === 'agent') t.agent = !!m.connected
-    if (m.type === 'clipboard' && t.enabled && id === active && typeof m.text === 'string') {
+    if (m.type === 'agent') {
+      t.agent = !!m.connected
+      if (!t.agent) bufferHost?.lost(id)
+    }
+    if (m.type === 'clipboard' && t.epoch === m.epoch && typeof m.text === 'string') {
       const length = Buffer.byteLength(m.text)
+      if (t.direct && directId === id) {
+        bufferHost?.receive(id, m.text)
+        emit('transfer', id, length, 0)
+        return
+      }
+      if (!t.enabled || id !== active) return
       if (length > 0 && length <= MAX_TEXT && t.last !== m.text) {
         t.last = m.text
         void clipboard
@@ -121,6 +203,7 @@ function start(id: string) {
       }
     }
     if (m.type === 'done') {
+      bufferHost?.lost(id)
       t.child = undefined
       t.enabled = t.agent = false
       t.last = ''
@@ -128,6 +211,7 @@ function start(id: string) {
   })
   child.once('exit', () => {
     if (t.child !== child) return
+    bufferHost?.lost(id)
     t.child = undefined
     t.enabled = t.agent = false
     t.last = ''
@@ -162,7 +246,7 @@ async function load(path: string) {
     const session = parseVV(input)
     if (!win || !ready) return
     const id = randomUUID()
-    tabs.set(id, { ...session, sync: false, agent: false, enabled: false, last: '' })
+    tabs.set(id, { ...session, sync: false, agent: false, enabled: false, direct: false, epoch: 0, last: '' })
     emit('session', {
       id,
       title: session.title,
@@ -258,6 +342,7 @@ function menu() {
           item('Уменьшить', 'Cmd+-', 'zoom-out'),
           item('Вписать в окно', 'Cmd+0', 'zoom-fit'),
           { type: 'separator' },
+          item('Buffer512 и MCP', 'Cmd+Shift+M', 'mcp'),
           item('Буфер обмена', 'Cmd+Shift+C', 'clipboard'),
           { label: 'Полноэкранный режим', accelerator: 'Ctrl+Cmd+F', click: toggle },
         ],
@@ -358,11 +443,23 @@ on('active', (id: string, value: boolean) => {
 on('clipboard', (id: string, value: boolean) => {
   const t = tabs.get(id)
   if (t) {
-    t.sync = value === true
+    t.sync = !directId && value === true
     updateClipboard()
   }
 })
 on('fullscreen', toggle)
+ipcMain.handle('buffer', (event, request) => {
+  if (
+    !bufferHost ||
+    !win ||
+    event.sender !== win.webContents ||
+    event.senderFrame !== event.sender.mainFrame ||
+    !request ||
+    typeof request.action !== 'string'
+  )
+    throw Error('Некорректный запрос.')
+  return bufferHost.request(request)
+})
 ipcMain.handle('screenshot', async (evt, bytes: ArrayBuffer) => {
   if (
     !win ||
@@ -420,10 +517,43 @@ function verify() {
     app.exit(1)
   }, 60000).unref()
 }
-if (!smoke && !app.requestSingleInstanceLock()) {
+app.setName('SpiceBridge512')
+if (rpc || smoke) {
+  // A Codex stdio process must never acquire the GUI's Chromium profile locks.
+  const sandbox = mkdtempSync(join(app.getPath('temp'), 'spicebridge-run-'))
+  if (smoke) app.setPath('userData', sandbox)
+  app.setPath('sessionData', sandbox)
+  app.once('quit', () => {
+    try {
+      rmSync(sandbox, { recursive: true, force: true })
+    } catch {}
+  })
+}
+if (rpc) {
+  app.disableHardwareAcceleration()
+  app.dock?.hide()
+  app
+    .whenReady()
+    .then(async () => {
+      const flags = process.argv.slice(process.argv.indexOf('--mcp') + 1)
+      if (flags.some((f) => !['--snapshot-only', '--session-edits'].includes(f))) return app.exit(64)
+      const root = app.getPath('userData')
+      mkdirSync(root, { recursive: true, mode: 0o700 })
+      const link = proxy(root, {
+        snapshotOnly: flags.includes('--snapshot-only'),
+        sessionEditsOnly: flags.includes('--session-edits'),
+      })
+      try {
+        await core.serveMcp({ tools: core.allTools, call: link.call, version: app.getVersion() })
+      } finally {
+        link.close()
+      }
+      app.exit(0)
+    })
+    .catch(() => app.exit(1))
+} else if (!smoke && !app.requestSingleInstanceLock()) {
   app.exit(0)
 } else {
-  app.setName('SpiceBridge512')
   app.on('open-file', (event, path) => {
     event.preventDefault()
     void enqueue([path])
@@ -442,6 +572,7 @@ if (!smoke && !app.requestSingleInstanceLock()) {
   app.whenReady().then(() => {
     if (!app.isPackaged) app.dock?.setIcon(nativeImage.createFromPath(join(__dirname, '../assets/icon.png')))
     menu()
+    setupBuffer()
     if (smoke) verify()
     create()
     setInterval(poll, 350).unref()

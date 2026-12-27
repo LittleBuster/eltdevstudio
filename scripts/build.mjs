@@ -13,5 +13,5 @@ await Promise.all([
     outExtension: { '.js': '.cjs' },
   }),
   build({ ...shared, entryPoints: ['src/renderer/ui.ts'], platform: 'browser', target: 'chrome135' }),
-  ...['index.html', 'style.css'].map((name) => copyFile('src/renderer/' + name, 'dist/' + name)),
+  ...['index.html', 'style.css', 'buffer.css'].map((name) => copyFile('src/renderer/' + name, 'dist/' + name)),
 ])

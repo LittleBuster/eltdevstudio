@@ -1,0 +1,189 @@
+import { createHash } from 'node:crypto'
+import { chmodSync, lstatSync, mkdirSync, realpathSync, unlinkSync } from 'node:fs'
+import { createConnection, createServer, type Socket } from 'node:net'
+import { join } from 'node:path'
+import { isUtf8 } from 'node:buffer'
+import core, { type Call } from './core/index.cjs'
+
+export type Modes = { snapshotOnly: boolean; sessionEditsOnly: boolean }
+export type Peer = { call: Call; close(): void }
+const offline = 'Откройте SpiceBridge512 на Mac и подключите канал MCP в нужной вкладке.'
+
+// No TCP listener, no shared clipboard and no project credentials on the command
+// line. macOS limits socket paths to 104 bytes, even in a long userData path.
+function endpoint(root: string) {
+  const id = createHash('sha256').update(realpathSync(root)).digest('hex').slice(0, 32)
+  const dir = join('/tmp', 'spicebridge512-' + id)
+  try {
+    mkdirSync(dir, { mode: 0o700 })
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e
+  }
+  const stat = lstatSync(dir)
+  if (!stat.isDirectory() || stat.uid !== process.getuid?.() || stat.mode & 0o077)
+    throw Error('Нет доступа к локальному каналу MCP.')
+  return join(dir, 'host.sock')
+}
+
+type Message = Record<string, unknown>
+const object = (m: unknown): m is Message => !!m && typeof m === 'object' && !Array.isArray(m)
+function send(socket: Socket, value: Message) {
+  if (!socket.destroyed) socket.write(JSON.stringify(value) + '\n')
+}
+function messages(socket: Socket, limit: number, consume: (item: Message) => void) {
+  const line = Buffer.alloc(limit)
+  let used = 0
+  socket.on('data', (chunk: Buffer) => {
+    for (let i = 0; i < chunk.length && !socket.destroyed; ) {
+      const offset = chunk.indexOf(10, i)
+      const end = offset < 0 ? chunk.length : offset
+      if (used + end - i > limit) {
+        socket.destroy()
+        return
+      }
+      used += chunk.copy(line, used, i, end)
+      if (offset < 0) return
+      try {
+        const data = line.subarray(0, used)
+        if (!isUtf8(data)) throw Error()
+        const msg = JSON.parse(data.toString('utf8'))
+        if (!object(msg)) throw Error()
+        consume(msg)
+      } catch {
+        socket.destroy()
+        return
+      } finally {
+        line.fill(0, 0, used)
+        used = 0
+      }
+      i = end + 1
+    }
+  })
+}
+
+export function listen(root: string, createPeer: (m: Modes) => Peer, failed: () => void) {
+  const path = endpoint(root)
+  const previous = lstatSync(path, { throwIfNoEntry: false })
+  // Electron has already acquired the single-instance lock for this profile.
+  if (previous) {
+    if (!previous.isSocket() || previous.uid !== process.getuid?.()) throw Error(offline)
+    unlinkSync(path)
+  }
+  const connections = new Set<Socket>()
+  const server = createServer((socket) => {
+    connections.add(socket)
+    let peer: Peer | undefined
+    let current: AbortController | undefined
+    socket.on('error', () => socket.destroy())
+    socket.once('close', () => {
+      connections.delete(socket)
+      current?.abort()
+      peer?.close()
+    })
+    messages(socket, 128 * 1024, (msg) => {
+      if (!peer) {
+        if (
+          msg.type !== 'hello' ||
+          typeof msg.snapshotOnly !== 'boolean' ||
+          typeof msg.sessionEditsOnly !== 'boolean'
+        )
+          return void socket.destroy()
+        peer = createPeer({ snapshotOnly: msg.snapshotOnly, sessionEditsOnly: msg.sessionEditsOnly })
+        return
+      }
+      if (msg.type === 'cancel') {
+        current?.abort()
+        return
+      }
+      if (
+        current ||
+        msg.type !== 'call' ||
+        typeof msg.name !== 'string' ||
+        !object(msg.args) ||
+        !core.allTools.some((t) => t.name === msg.name)
+      )
+        return void socket.destroy()
+      current = new AbortController()
+      const progress = (progress: string) => send(socket, { progress })
+      const done = (msg: Message) => {
+        current = undefined
+        send(socket, msg)
+      }
+      peer.call(msg.name, msg.args, current.signal, progress).then(
+        (text) => done({ text }),
+        (e) => done({ error: e instanceof Error ? e.message : 'Ошибка операции MCP.' }),
+      )
+    })
+  })
+  server.maxConnections = 32
+  server.on('error', failed)
+  server.listen(path, () => {
+    try {
+      chmodSync(path, 0o600)
+    } catch {
+      server.close()
+      failed()
+    }
+  })
+  return () => {
+    for (const socket of connections) socket.destroy()
+    server.close()
+  }
+}
+
+// The stdio child only negotiates MCP and forwards explicit tool calls. The GUI
+// owns the grant, the live SPICE connection and the encrypted project vault.
+// Reconnect while idle, never retry a tool call after losing a response.
+export function proxy(root: string, modes: Modes): Peer {
+  const path = endpoint(root)
+  let socket: Socket | undefined
+  let retry: NodeJS.Timeout | undefined
+  let closed = false
+  let pending:
+    | { resolve: (s: string) => void; reject: (e: Error) => void; report: (s: string) => void }
+    | undefined
+  function connect() {
+    clearTimeout(retry)
+    const conn = (socket = createConnection(path))
+    conn.on('error', () => conn.destroy())
+    conn.once('close', () => {
+      if (socket !== conn) return
+      socket = undefined
+      pending?.reject(Error(offline))
+      pending = undefined
+      if (!closed) retry = setTimeout(connect, 2500).unref()
+    })
+    send(conn, { type: 'hello', ...modes })
+    messages(conn, 2 * 1024 * 1024, (msg) => {
+      if (!pending) return
+      if (typeof msg.progress === 'string') return pending.report(msg.progress)
+      if (typeof msg.text === 'string') pending.resolve(msg.text)
+      else pending.reject(Error(typeof msg.error === 'string' ? msg.error : offline))
+      pending = undefined
+    })
+    return conn
+  }
+  connect()
+  return {
+    async call(name, args, signal, report) {
+      if (closed || pending) throw Error(offline)
+      signal.throwIfAborted()
+      const conn = socket && !socket.destroyed ? socket : connect()
+      const cancel = () => send(conn, { type: 'cancel' })
+      signal.addEventListener('abort', cancel, { once: true })
+      try {
+        return await new Promise<string>((resolve, reject) => {
+          pending = { resolve, reject, report }
+          send(conn, { type: 'call', name, args })
+        })
+      } finally {
+        signal.removeEventListener('abort', cancel)
+      }
+    },
+    close() {
+      closed = true
+      clearTimeout(retry)
+      socket?.destroy()
+    },
+  }
+}

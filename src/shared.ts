@@ -1,5 +1,7 @@
+import type { BufferRequest, BufferState } from './buffer-api'
 import type { Session } from './vv'
 export type Action =
+  | 'mcp'
   | 'clipboard'
   | 'close'
   | 'screenshot'
@@ -10,6 +12,8 @@ export type Action =
   | 'zoom-out'
   | 'zoom-fit'
 export interface Client {
+  buffer(request: BufferRequest): Promise<BufferState>
+  onBuffer(cb: (state: BufferState) => void): void
   ready(): void
   open(): void
   drop(files: File[]): void

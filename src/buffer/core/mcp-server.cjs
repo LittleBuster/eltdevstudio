@@ -1,0 +1,134 @@
+'use strict';
+const {isUtf8}=require('node:buffer');
+const versions=['2025-11-25','2025-06-18','2025-03-26','2024-11-05'];
+const object=x=>x!==null && typeof x==='object' && !Array.isArray(x);
+const identifier=x=>typeof x==='string' || Number.isSafeInteger(x);
+const toolResult=(text,isError=false)=>({content:[{type:'text',text}],isError});
+
+// Each stdio session owns one transport. Keep reading during a call so the
+// client can cancel it or ping the server while waiting for approval.
+function serveMcp({version,tools,call,input=process.stdin,output=process.stdout}) {
+  let phase='new',active,closed=false;
+  const {promise,resolve}=Promise.withResolvers();
+  function cancel(){
+    if(!active)return;
+    clearInterval(active.timer);
+    active.controller.abort();
+  }
+  function close(){
+    if(closed)return;
+    closed=true;
+    cancel();
+    input.pause();
+    input.off('data',consume);
+    input.unref?.();
+    output.off('drain',resume);
+    resolve();
+  }
+  function resume(){if(!closed)input.resume()}
+  function send(msg){
+    if(closed)return;
+    try {
+      if(!output.write(JSON.stringify({jsonrpc:'2.0',...msg})+'\n'))input.pause();
+    }catch{close()}
+  }
+  const fail=(id,code,message)=>send({id,error:{code,message}});
+  const invalid=id=>fail(id,-32602,'Некорректные параметры запроса.');
+
+  async function invoke(id,params,progressToken){
+    const job=active={id,controller:new AbortController()};
+    const signal=job.controller.signal;
+    let progress=0,last=-Infinity,stage='Ожидаю ответ в «Buffer512» на Ubuntu.';
+    function report(message){
+      if(progressToken===undefined||active!==job||signal.aborted||closed)return;
+      if(typeof message==='string' && message)stage=message.slice(0,240);
+      if(performance.now()-last<250 || output.writableNeedDrain)return;
+      last=performance.now();
+      send({method:'notifications/progress',params:{progressToken,progress:++progress,message:stage}});
+    }
+    if(progressToken!==undefined){
+      job.timer=setInterval(report,10000);
+      report();
+    }
+    let result;
+    try{
+      signal.throwIfAborted();
+      const text=await call(params.name,params.arguments??{},signal,report);
+      if(typeof text!=='string')throw Error('Неверный формат ответа.');
+      result=toolResult(text);
+    }catch(e){
+      result=toolResult(e instanceof Error && e.message || 'Запрос не выполнен.',true);
+    }finally{
+      clearInterval(job.timer);
+      active=null;
+    }
+    if(!signal.aborted)send({id,result});
+  }
+
+  function dispatch(msg){
+    if(!object(msg)||msg.jsonrpc!=='2.0'||typeof msg.method!=='string'||
+       'result' in msg||'error' in msg||('id' in msg&&!identifier(msg.id)))
+      return fail(null,-32600,'Invalid Request');
+    const {id,method,params={}}=msg;
+    if(id===undefined){
+      if(!object(params))return;
+      if(method==='notifications/initialized' && phase==='negotiated')phase='ready';
+      if(method==='notifications/cancelled' && active && params.requestId===active.id &&
+         (params.reason===undefined||typeof params.reason==='string'))cancel();
+      return;
+    }
+    if(active?.id===id)return fail(id,-32600,'Duplicate request ID');
+    if(!object(params)||('_meta' in params&&!object(params._meta)))return invalid(id);
+    if(method==='ping')return send({id,result:{}});
+    if(method==='initialize'){
+      if(phase!=='new')return fail(id,-32600,'Already initialized');
+      const {protocolVersion,capabilities,clientInfo}=params;
+      if(typeof protocolVersion!=='string'||!protocolVersion||!object(capabilities)||
+         !object(clientInfo)||typeof clientInfo.name!=='string'||typeof clientInfo.version!=='string')
+        return invalid(id);
+      phase='negotiated';
+      return send({id,result:{
+        protocolVersion:versions.includes(protocolVersion)?protocolVersion:versions[0],
+        capabilities:{tools:{listChanged:false}},serverInfo:{name:'spicebridge512',version}
+      }});
+    }
+    if(phase!=='ready')return fail(id,-32002,'Server not initialized');
+    if(method==='tools/list')return 'cursor' in params?invalid(id):send({id,result:{tools}});
+    if(method!=='tools/call')return fail(id,-32601,'Method not found');
+    const token=params._meta?.progressToken;
+    if(!tools.some(t=>t.name===params.name)||('arguments' in params&&!object(params.arguments))||
+       Object.keys(params).some(k=>!['name','arguments','_meta'].includes(k))||
+       (token!==undefined&&!identifier(token)))return invalid(id);
+    if(active)return send({id,result:toolResult('Дождись завершения предыдущего запроса.',true)});
+    void invoke(id,params,token);
+  }
+
+  // Limit in bytes before decoding. Discard any oversized frame through LF,
+  // even when it arrives one byte at a time, then resume at the next frame.
+  const line=Buffer.alloc(64*1024);
+  let used=0,oversized=false;
+  function consume(chunk){
+    if(typeof chunk==='string')chunk=Buffer.from(chunk);
+    for(let start=0;!closed && start<chunk.length;){
+      const newline=chunk.indexOf(10,start);
+      const end=newline===-1?chunk.length:newline;
+      if(used+end-start>line.length)oversized=true;
+      if(!oversized)used+=chunk.copy(line,used,start,end);
+      if(newline===-1)return;
+      const frame=line.subarray(0,used),tooLong=oversized;
+      used=0;oversized=false;start=newline+1;
+      if(tooLong){fail(null,-32600,'Request too large');continue}
+      if(!frame.length)continue;
+      let msg;
+      try{
+        if(!isUtf8(frame))throw Error();
+        msg=JSON.parse(frame.toString('utf8'));
+      }catch{fail(null,-32700,'Parse error');continue}
+      dispatch(msg);
+    }
+  }
+  output.on('drain',resume).once('error',close).once('close',close);
+  input.once('end',close).once('error',close).once('close',close).on('data',consume);
+  return promise;
+}
+module.exports={serveMcp};

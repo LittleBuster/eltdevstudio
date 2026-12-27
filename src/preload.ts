@@ -1,6 +1,10 @@
 import { contextBridge, ipcRenderer as ipc, webUtils } from 'electron'
 import type { Client } from './shared'
 const api: Client = {
+  buffer: (request) => ipc.invoke('buffer', request),
+  onBuffer: (cb) => {
+    ipc.on('buffer-state', (_, state) => cb(state))
+  },
   ready: () => ipc.send('ready'),
   open: () => ipc.send('open'),
   drop: (files) =>

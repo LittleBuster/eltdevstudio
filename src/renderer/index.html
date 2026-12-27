@@ -5,6 +5,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; base-uri 'none'; form-action 'none'">
   <title>SpiceBridge512</title>
   <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./buffer.css">
   <script defer src="./ui.js"></script>
 </head>
 <body>
@@ -65,6 +66,7 @@
     <button id="stats" title="Статистика сеанса" aria-controls="stats-panel" disabled><i data-lucide="activity"></i></button>
     <span class="divider"></span>
     <button id="clipboard" title="Буфер обмена (⇧⌘C)" aria-controls="clipboard-panel"><i data-lucide="clipboard"></i>Буфер</button>
+    <button id="mcp" title="MCP и передача кода (⇧⌘M)" aria-controls="mcp-panel"><i data-lucide="cable"></i>MCP</button>
     <button id="settings" title="Настройки (⌘,)" aria-controls="settings-panel"><i data-lucide="settings"></i></button>
   </nav>
 
@@ -114,6 +116,8 @@
     <aside hidden>
       <div class="panel-heading">
         <h2></h2>
+        <div class="space"></div>
+        <button id="mcp-help" title="Как работает Buffer512" hidden><i data-lucide="circle-question-mark"></i></button>
         <button id="hide" title="Закрыть панель"><i data-lucide="x"></i></button>
       </div>
       <section id="display-panel" hidden>
@@ -199,7 +203,127 @@
           </svg>
           <p class="hint">За последние 30 секунд</p>
         </div>
+        <div id="mcp-shortcuts">
+          <button class="secondary" id="mcp-open-code"><i data-lucide="code-xml"></i>Передать код</button>
+          <button class="secondary" id="mcp-open-link"><i data-lucide="activity"></i>Связь</button>
+        </div>
         <p class="hint">При синхронизации Mac и активная виртуальная машина получают доступ к тексту в буфере обмена друг друга.</p>
+      </section>
+
+      <section id="mcp-panel" hidden>
+        <div class="mcp-top">
+          <div class="mcp-target">
+            <i data-lucide="monitor"></i>
+            <div class="mcp-identity">
+              <strong id="mcp-vm">Нет подключения</strong>
+              <span id="mcp-link-status">Ожидание SPICE</span>
+            </div>
+            <button id="mcp-connect" class="secondary" disabled>Подключить</button>
+          </div>
+          <p id="mcp-link-note">Для прямого обмена откройте файл .vv.</p>
+        </div>
+
+        <div id="mcp-tabs" role="tablist" aria-label="Инструменты Buffer512">
+          <button role="tab" id="mcp-log" aria-controls="mcp-log-page" aria-selected="true">Журнал</button>
+          <button role="tab" id="mcp-index" aria-controls="mcp-index-page" tabindex="-1" aria-selected="false">Индекс</button>
+          <button role="tab" id="mcp-code" aria-controls="mcp-code-page" tabindex="-1" aria-selected="false">Код</button>
+          <button role="tab" id="mcp-link" aria-controls="mcp-link-page" tabindex="-1" aria-selected="false">Связь</button>
+        </div>
+        <div id="mcp-error" role="alert" hidden></div>
+
+        <div id="mcp-log-page" class="mcp-page" role="tabpanel" aria-labelledby="mcp-log">
+          <div class="mcp-line mcp-server">
+            <div class="mcp-identity">
+              <strong><i class="dot" id="mcp-server-led"></i><span id="mcp-clients">Сервер MCP</span></strong>
+              <span id="mcp-session">Ожидание Codex</span>
+            </div>
+            <button class="secondary" id="mcp-setup"><i data-lucide="settings-2"></i>Настроить Codex</button>
+          </div>
+          <div class="mcp-line">
+            <h3>Операции</h3><span id="mcp-log-count"></span><div class="space"></div>
+            <button id="mcp-refresh" title="Обновить журнал"><i data-lucide="refresh-cw"></i></button>
+            <button id="mcp-clear-log" title="Очистить журнал" disabled><i data-lucide="trash-2"></i></button>
+          </div>
+          <div class="mcp-empty" id="mcp-no-log">
+            <i data-lucide="scroll-text"></i>
+            <strong>Операций пока нет</strong>
+            <p>Здесь появятся последние 100 действий с их статусом и длительностью.</p>
+            <button class="mcp-text" id="mcp-get-started">Как начать работу<i data-lucide="chevron-right"></i></button>
+          </div>
+          <div id="mcp-log-list" tabindex="0" hidden>
+            <table aria-label="Журнал операций">
+              <thead><tr><th>Время</th><th>Действие</th><th>Статус</th><th>Длит.</th></tr></thead>
+              <tbody id="mcp-log-rows"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="mcp-index-page" class="mcp-page" role="tabpanel" aria-labelledby="mcp-index" hidden>
+          <div class="mcp-line"><h3>Индекс на Ubuntu</h3><div class="space"></div><span id="mcp-index-percent"></span></div>
+          <p id="mcp-index-phase" role="status"></p>
+          <div id="mcp-index-info" hidden>
+            <progress id="mcp-index-progress" aria-label="Индексация"></progress>
+            <div class="mcp-line"><span id="mcp-index-count"></span><span class="space"></span><span id="mcp-skipped"></span></div>
+            <dl class="mcp-metrics" id="mcp-index-stats"></dl>
+            <p class="hint" id="mcp-index-date"></p>
+          </div>
+          <p class="helper" id="mcp-index-hint">Запустите сессию MCP с доступом к индексу в Buffer512 на Ubuntu. В Codex вызовите <code>project_summary</code>.</p>
+          <div class="block">
+            <div class="mcp-line"><h3>Снимок на Mac</h3><div class="space"></div>
+              <button id="mcp-forget" class="mcp-danger" hidden><i data-lucide="trash-2"></i>Удалить</button></div>
+            <p class="helper" id="mcp-snapshot"></p>
+            <p class="hint">Для чтения локальной копии поделитесь снимком в Buffer512 на Ubuntu и вызовите <code>open_project</code> в Codex.</p>
+          </div>
+        </div>
+
+        <div id="mcp-code-page" class="mcp-page" role="tabpanel" aria-labelledby="mcp-code" hidden>
+          <div id="mcp-edit">
+            <div class="mcp-line">
+              <span id="mcp-size" aria-live="off"></span><div class="space"></div>
+              <button id="mcp-wrap" title="Переносить длинные строки" aria-pressed="true"><i data-lucide="wrap-text"></i></button>
+              <button id="mcp-copy" title="Копировать код в буфер Mac"><i data-lucide="copy"></i></button>
+              <button id="mcp-clear" title="Очистить редактор"><i data-lucide="trash-2"></i></button>
+              <button id="mcp-expand" title="Развернуть редактор"><i data-lucide="maximize-2"></i></button>
+            </div>
+            <textarea id="mcp-editor" aria-label="Код для обмена" placeholder="Вставьте код для отправки или нажмите «Принимать»" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" wrap="soft"></textarea>
+            <p class="hint" id="mcp-editor-hint">До 256 КиБ в UTF-8. Сначала нажмите «Принимать» на стороне получателя, затем «Передать» у отправителя.</p>
+            <div class="mcp-buttons">
+              <button id="mcp-receive" class="secondary"><i data-lucide="arrow-down-left"></i>Принимать</button>
+              <button id="mcp-send" class="primary"><i data-lucide="arrow-up-right"></i>Передать</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="mcp-link-page" class="mcp-page" role="tabpanel" aria-labelledby="mcp-link" hidden>
+          <div class="mcp-line">
+            <h3>Связь с Buffer512</h3><div class="space"></div>
+            <button id="mcp-probe" class="secondary"><i data-lucide="activity"></i>Проверить связь</button>
+          </div>
+          <p id="mcp-probe-hint" class="helper">На Ubuntu нажмите «MCP → Проверить связь», затем проверьте связь здесь или вызовите <code>check_connection</code> в Codex.</p>
+          <p id="mcp-probe-result" role="status" hidden></p>
+          <div class="block">
+            <div class="mcp-line"><h3>Тест буфера</h3><div class="space"></div>
+              <button id="mcp-test" class="secondary"><i data-lucide="arrow-right-left"></i>Ждать тест</button></div>
+            <p class="helper">Начните ожидание здесь, затем на Ubuntu откройте «Тест буфера» и нажмите «Начать тест».</p>
+            <table class="mcp-packets" aria-label="Измеренные пределы передачи">
+              <thead><tr><th>Направление</th><th>Максимум за тест</th><th>Пакет</th></tr></thead>
+              <tbody>
+                <tr><td>Ubuntu → Mac</td><td id="mcp-up-max">—</td><td id="mcp-up-size">—</td></tr>
+                <tr><td>Mac → Ubuntu</td><td id="mcp-down-max">—</td><td id="mcp-down-size">—</td></tr>
+              </tbody>
+            </table>
+            <dl class="mcp-metrics" id="mcp-profile"></dl>
+            <p class="hint" id="mcp-profile-note"></p>
+            <div class="mcp-line"><span id="mcp-profile-date"></span><div class="space"></div>
+              <button id="mcp-reset" hidden><i data-lucide="rotate-ccw"></i>Сбросить</button></div>
+          </div>
+        </div>
+        <div id="mcp-progress" role="status" hidden>
+          <progress aria-label="Обмен данными"></progress>
+          <div class="mcp-line"><span id="mcp-message"></span><div class="space"></div>
+            <button id="mcp-cancel" class="mcp-danger"><i data-lucide="circle-stop"></i>Остановить</button>
+          </div>
+        </div>
       </section>
       <section id="stats-panel" hidden>
         <div class="block">
@@ -223,7 +347,13 @@
           <button id="open-defaults" class="secondary"><i data-lucide="monitor-cog"></i>Настройки нового экрана</button>
         </div>
         <div class="block">
+          <h3>Приложение</h3>
+          <button id="mcp-settings" class="mcp-settings"><i data-lucide="square-terminal"></i>Настроить MCP в Codex<i data-lucide="chevron-right"></i></button>
+          <button id="mcp-updates" class="mcp-settings"><i data-lucide="refresh-cw"></i>Обновления<span id="mcp-version"></span><i data-lucide="chevron-right"></i></button>
+        </div>
+        <div class="block">
           <h3>Сочетания клавиш</h3>
+          <div class="row">MCP и код <kbd>⇧ ⌘ M</kbd></div>
           <div class="row">Открыть файл <kbd>⌘ O</kbd></div>
           <div class="row">Снимок экрана <kbd>⇧ ⌘ S</kbd></div>
           <div class="row">Буфер обмена <kbd>⇧ ⌘ C</kbd></div>
@@ -240,11 +370,101 @@
     <span class="dot" id="spice-led"></span>SPICE
     <span class="divider"></span>
     <span class="dot" id="clipboard-led"></span>Буфер
+    <span class="divider"></span>
+    <button id="mcp-brief" title="MCP и передача кода" aria-controls="mcp-panel"><span class="dot" id="mcp-led"></span>MCP<span id="mcp-task" hidden></span></button>
     <div class="space"></div>
     <span id="session-state" aria-live="polite">Нет подключения</span>
     <button id="brief" title="Статистика сеанса" hidden>
       <span id="brief-size"></span><span id="brief-fps"></span><span id="brief-rtt"></span>
     </button>
   </footer>
+
+  <dialog class="mcp-dialog" id="mcp-config-window" aria-labelledby="mcp-config-title">
+    <div class="mcp-line mcp-dialog-head">
+      <i data-lucide="square-terminal"></i>
+      <h2 id="mcp-config-title">Настройка MCP в Codex</h2>
+      <div class="space"></div><button data-dismiss title="Закрыть"><i data-lucide="x"></i></button>
+    </div>
+    <p>Добавьте блок в <code>~/.codex/config.toml</code> и перезапустите Codex. Если раздел <code>spicebridge512</code> уже есть, замените его вместе с подразделами.</p>
+    <div class="mcp-setup-grid">
+      <div>
+        <h3>Без подтверждений в Codex</h3>
+        <div id="mcp-permissions"></div>
+        <p id="mcp-permission-note"></p>
+      </div>
+      <div class="mcp-preview">
+        <h3>config.toml</h3>
+        <pre id="mcp-config" tabindex="0" aria-label="Конфигурация MCP"></pre>
+      </div>
+    </div>
+    <div class="mcp-line mcp-dialog-foot">
+      <span id="mcp-config-info">После перемещения приложения обновите путь в Codex.</span>
+      <div class="space"></div>
+      <button id="mcp-copy-config" class="primary"><i data-lucide="copy"></i>Копировать настройки</button>
+    </div>
+  </dialog>
+  <dialog class="mcp-dialog" id="mcp-editor-window" aria-label="Редактор кода"></dialog>
+  <dialog class="mcp-dialog" id="mcp-confirm" aria-labelledby="mcp-question">
+    <h2 id="mcp-question"></h2>
+    <p id="mcp-detail"></p>
+    <div class="mcp-line mcp-dialog-foot">
+      <div class="space"></div>
+      <button data-dismiss autofocus>Отмена</button>
+      <button id="mcp-yes" class="primary"></button>
+    </div>
+  </dialog>
+  <dialog class="mcp-dialog" id="mcp-help-window" aria-labelledby="mcp-help-title">
+    <div class="mcp-line mcp-dialog-head">
+      <i data-lucide="book-open"></i>
+      <h2 id="mcp-help-title">Как работает Buffer512</h2>
+      <div class="space"></div><button data-dismiss title="Закрыть"><i data-lucide="x"></i></button>
+    </div>
+    <ol>
+      <li>Откройте <b>.vv</b> и запустите Buffer512 на Ubuntu. Для обмена нужен работающий <code>spice-vdagent</code> и разрешение на передачу текста.</li>
+      <li>Нажмите «Подключить» в панели MCP. Прямой канал SPICE привяжется к этой машине, даже если вы перейдёте в другую вкладку. Системный буфер Mac в обмене не участвует.</li>
+      <li>Если работаете с Codex, скопируйте настройки MCP и перезапустите Codex. Для передачи кода вручную достаточно вкладки «Код».</li>
+    </ol>
+    <details open>
+      <summary>Сессия MCP, индекс и Git</summary>
+      <p>На Ubuntu выберите папку проекта и нажмите «Сессия MCP». В Codex вызовите <code>start_edit_session</code>. Сверьте восемь цифр, путь и права в обоих окнах. Разрешайте доступ только при совпадении.</p>
+      <p>Для чтения выберите «Только индекс». Доступ к правкам позволяет изменять и удалять файлы. Git включается отдельно. При работе с Git выберите корень репозитория.</p>
+      <p>Сессия действует и при простое. Оставьте вкладку MCP в Buffer512 на Ubuntu открытой. Отозвать доступ можно там же или командой <code>end_edit_session</code>.</p>
+    </details>
+    <details>
+      <summary>Снимок, память проекта и разовые запросы</summary>
+      <p>Для работы со снимком выберите «Сессия проекта» на Ubuntu. Проверьте содержимое, нажмите «Поделиться снимком» и вызовите <code>open_project</code>. Снимок обновляется только после новой передачи. При включённой опции «Запомнить проект» копия хранится на Mac в зашифрованном виде. Для удаления вызовите <code>close_project</code>.</p>
+      <p>Используйте <code>project_context</code> для чтения заметок, <code>memory_save</code> для записи и <code>checkpoint</code> перед правками. Заметки хранятся на Ubuntu открытым текстом. Статистику обмена покажет <code>transfer_stats</code>.</p>
+      <p>Для разового чтения на Ubuntu выберите «Принять запрос» и отключите в настройках Codex «Чтение и поиск только в снимке». Для разовой правки выберите «Принять правку» и отключите автоматическое подтверждение правок. Пакетное чтение <code>batch_query</code> работает без запроса при включённых разрешениях на чтение кода и просмотр Git.</p>
+    </details>
+    <details>
+      <summary>Проверка связи и безопасность</summary>
+      <p>Откройте «Связь» и проверьте обмен с Buffer512. Калибровка определяет размер пакетов и задержку. Данные попадают в буфер гостевой ОС. Во время обмена не копируйте текст на Ubuntu. Не передавайте ключи и пароли.</p>
+      <p>При разрыве соединения проверьте журнал и состояние файлов на Ubuntu. Не повторяйте правки, пока не убедитесь, что предыдущая команда не была выполнена.</p>
+    </details>
+  </dialog>
+  <dialog class="mcp-dialog" id="mcp-updates-window" aria-labelledby="mcp-update-title">
+    <div class="mcp-line mcp-dialog-head">
+      <i data-lucide="refresh-cw"></i>
+      <h2 id="mcp-update-title">Обновления SpiceBridge512</h2>
+      <div class="space"></div><button data-dismiss title="Закрыть"><i data-lucide="x"></i></button>
+    </div>
+    <p id="mcp-versions"></p>
+    <p id="mcp-update-info" role="status"></p>
+    <details id="mcp-auth">
+      <summary>Войти в GitHub</summary>
+      <p>Для проверки без входа нажмите «Проверить». При необходимости укажите fine-grained token только для <code>LittleBuster/spicebridge512</code> с правом <code>Contents — Read-only</code>.</p>
+      <input id="mcp-token" type="password" maxlength="255" spellcheck="false" autocomplete="off" placeholder="Токен GitHub" aria-label="Токен GitHub">
+      <div class="mcp-line">
+        <label class="mcp-line"><input id="mcp-remember" type="checkbox" role="switch">Запомнить на Mac</label>
+        <div class="space"></div><button class="secondary" id="mcp-login">Войти</button>
+      </div>
+    </details>
+    <div class="mcp-line mcp-dialog-foot">
+      <button id="mcp-logout">Выйти</button>
+      <div class="space"></div>
+      <button class="secondary" id="mcp-release"><i data-lucide="external-link"></i>Открыть выпуск</button>
+      <button class="primary" id="mcp-update-check">Проверить</button>
+    </div>
+  </dialog>
 </body>
 </html>

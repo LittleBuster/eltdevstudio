@@ -71,6 +71,7 @@ try {
     copyFileSync(resolve(electronApp, '..', file), join(notices, file))
   }
   copyFileSync('node_modules/lucide/LICENSE', join(notices, 'lucide.txt'))
+  copyFileSync('node_modules/@noble/hashes/LICENSE', join(notices, 'noble-hashes.txt'))
   const minimum = bundleSpice(join(payload, 'build'), notices)
   const frameworks = join(app, 'Contents/Frameworks')
   for (const file of readdirSync(frameworks)) {

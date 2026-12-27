@@ -34,6 +34,7 @@ import {
 } from 'lucide'
 import { bridge, Viewer, type Session, type Stats, type Zoom, type Filter } from './viewer'
 import { listbox } from './listbox'
+import { createBufferPanel, bufferIcons } from './buffer'
 
 const el = (id: string) => document.getElementById(id)!
 const button = (id: string) => el(id) as HTMLButtonElement
@@ -46,6 +47,7 @@ const aside = document.querySelector('aside')!
 const panelTitles = {
   display: 'Изображение',
   clipboard: 'Буфер обмена',
+  mcp: 'Buffer512',
   stats: 'Статистика',
   settings: 'Настройки',
 }
@@ -101,6 +103,7 @@ let pendingClipboardPanel = autoPanel
 
 createIcons({
   icons: {
+    ...bufferIcons,
     Activity,
     Camera,
     Check,
@@ -154,11 +157,23 @@ el('notice').querySelector('button')!.onclick = () => {
   el('notice').hidden = true
 }
 
+let directTarget: string | undefined
+const buffer = createBufferPanel({
+  open: () => showPanel('mcp'),
+  notify,
+  onTarget(id) {
+    directTarget = id
+    if (id) for (const tab of tabs) tab.clipboard = false
+    renderClipboard()
+  },
+})
+
 function showPanel(next?: Panel, newConnections = false) {
   closeMenus()
   panel = next
   editDefaults = newConnections
   aside.hidden = !panel
+  buffer.show(panel === 'mcp')
   for (const name of Object.keys(panelTitles) as Panel[]) {
     el(name + '-panel').hidden = panel !== name
     pressed(name, name === panel)
@@ -170,14 +185,16 @@ function showPanel(next?: Panel, newConnections = false) {
   render()
 }
 function togglePanel(next: Panel) {
-  if (next === 'clipboard') pendingClipboardPanel = false
+  if (next === 'clipboard' || next === 'mcp') pendingClipboardPanel = false
   showPanel(next === panel ? undefined : next)
-  active?.viewer.focus()
+  if (panel === 'mcp') document.querySelector<HTMLElement>('#mcp-tabs [aria-selected=true]')?.focus()
+  else active?.viewer.focus()
 }
 for (const name of Object.keys(panelTitles) as Panel[]) {
   el(name).onclick = () => togglePanel(name)
 }
 el('brief').onclick = () => togglePanel('stats')
+el('mcp-brief').onclick = () => togglePanel('mcp')
 el('hide').onclick = () => {
   showPanel()
   active?.viewer.focus()
@@ -218,7 +235,13 @@ document.addEventListener('keydown', (e) => {
   }
 })
 window.addEventListener('keydown', (e) => {
-  if (immersive && !e.defaultPrevented && !e.repeat && e.key === 'Escape') {
+  if (
+    immersive &&
+    !e.defaultPrevented &&
+    !e.repeat &&
+    e.key === 'Escape' &&
+    !document.querySelector('dialog[open]')
+  ) {
     e.preventDefault()
     bridge.fullscreen()
   }
@@ -518,7 +541,7 @@ function metric(n: number | null, unit: string) {
 }
 
 field('sync').onchange = () => {
-  if (!active?.session.clipboardAllowed || active.stats?.state !== 'connected') return
+  if (directTarget || !active?.session.clipboardAllowed || active.stats?.state !== 'connected') return
   active.clipboard = field('sync').checked
   active.viewer.setClipboard(active.clipboard)
   render()
@@ -527,22 +550,24 @@ function renderClipboard() {
   const s = active?.stats
   const allowed = !!active?.session.clipboardAllowed
   const connected = s?.state === 'connected'
-  const synced = connected && allowed && !!active?.clipboard && s.agent
+  const synced = !directTarget && connected && allowed && !!active?.clipboard && s.agent
   el('clipboard-led').dataset.state = synced ? 'connected' : ''
   if (panel !== 'clipboard') return
-  field('sync').disabled = !connected || !allowed
+  field('sync').disabled = !!directTarget || !connected || !allowed
   field('sync').checked = !!active?.clipboard && allowed
   text(
     'sync-info',
-    !connected
-      ? 'Для синхронизации подключитесь к виртуальной машине.'
-      : !allowed
-        ? 'Передача текста запрещена в файле .vv.'
-        : !s.agent
-          ? 'Ожидание SPICE vdagent в гостевой системе.'
-          : synced
-            ? 'Синхронизация текста включена'
-            : 'Синхронизация текста выключена',
+    directTarget
+      ? 'Пока открыт прямой канал MCP, синхронизация с буфером Mac недоступна.'
+      : !connected
+        ? 'Для синхронизации подключитесь к виртуальной машине.'
+        : !allowed
+          ? 'Передача текста запрещена в файле .vv.'
+          : !s.agent
+            ? 'Ожидание SPICE vdagent в гостевой системе.'
+            : synced
+              ? 'Синхронизация текста включена'
+              : 'Синхронизация текста выключена',
   )
   el('sync-info').classList.toggle('ready', synced)
   text('rx', s ? bytes(s.received) : '—')
@@ -641,6 +666,7 @@ function render() {
   }
   renderDisplay()
   renderClipboard()
+  buffer.setActive(active?.session, s?.state === 'connected', !!s?.agent)
 }
 
 function reveal(on: boolean) {
@@ -706,7 +732,17 @@ window.addEventListener(
 bridge.onOpen(open)
 bridge.onError((message) => notify(message))
 bridge.onAction((action) => {
+  const modal =
+    document.activeElement?.closest<HTMLDialogElement>('dialog[open]') ??
+    Array.from(document.querySelectorAll<HTMLDialogElement>('dialog[open]')).at(-1)
+  if (modal) {
+    if (action === 'close') modal.close()
+    return
+  }
   switch (action) {
+    case 'mcp':
+      togglePanel('mcp')
+      break
     case 'clipboard':
       togglePanel('clipboard')
       break

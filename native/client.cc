@@ -42,6 +42,8 @@ struct Client {
     std::string localText;
     bool started = false, stopping = false, mainReady = false, paused = false;
     bool sync = false, offered = false, requested = false, relative = false;
+    bool guestText = false, direct = false;
+    int clipboardEpoch = 0;
     int mouseX = -1, mouseY = -1;
     gint64 nextFrame = 0, nextStats = 0;
 
@@ -67,6 +69,7 @@ struct Client {
 
     void offer() {
         if (!sync || localText.empty() || !clipboardReady()) return;
+        guestText = requested = false;
         guint32 type = plainText;
         spice_main_channel_clipboard_selection_grab(main, selection, &type, 1);
         offered = true;
@@ -244,22 +247,30 @@ void onMouseMode(SpiceMainChannel* main, Client* c) {
 void onAgent(SpiceMainChannel* main, Client* c) {
     gboolean connected = false;
     g_object_get(main, "agent-connected", &connected, nullptr);
-    if (!connected) c->offered = c->requested = false;
+    if (!connected) c->guestText = c->offered = c->requested = false;
     else if (!c->offered) c->offer();
     c->post("agent", [connected](js::Object& e) { e.flag("connected", connected); });
 }
 
 gboolean onOffer(SpiceMainChannel* main, guint sel, const guint32* types, guint count, Client* c) {
-    if (sel != selection || !c->sync || !c->clipboardReady()) return FALSE;
-    c->offered = c->requested = false;
+    if (sel != selection || !c->clipboardReady()) return FALSE;
+    c->guestText = c->offered = c->requested = false;
     c->localText.clear();
     for (guint i = 0; i < count; ++i) {
         if (types[i] != plainText) continue;
+        // Remember the format, not the contents. A Buffer512 invitation can
+        // arrive before the user explicitly binds this tab to the direct link.
+        c->guestText = true;
+        if (!c->sync) return FALSE;
         c->requested = true;
         spice_main_channel_clipboard_selection_request(main, selection, plainText);
         return TRUE;
     }
     return FALSE;
+}
+
+void onRelease(SpiceMainChannel*, guint sel, Client* c) {
+    if (sel == selection) c->guestText = c->requested = false;
 }
 
 gboolean onRequest(SpiceMainChannel* main, guint sel, guint type, Client* c) {
@@ -275,8 +286,9 @@ void onClipboard(SpiceMainChannel*, guint sel, guint type, const char* data, gui
     c->requested = false;
     if (!data || type != plainText || size > clipboardLimit) return;
     while (size && data[size - 1] == '\0') --size;
-    if (!size || !g_utf8_validate(data, size, nullptr)) return;
-    c->post("clipboard", [text = std::string(data, size)](js::Object& e) {
+    if (!size || (c->direct && size > 65536) || !g_utf8_validate(data, size, nullptr)) return;
+    c->post("clipboard", [epoch = c->clipboardEpoch, text = std::string(data, size)](js::Object& e) {
+        e.number("epoch", epoch);
         e.text("text", text.data(), text.size());
     });
 }
@@ -340,6 +352,7 @@ void onNew(SpiceSession*, SpiceChannel* ch, Client* c) {
             g_signal_connect(ch, "main-agent-update", G_CALLBACK(onAgent), c);
             g_signal_connect(ch, "main-mouse-update", G_CALLBACK(onMouseMode), c);
             g_signal_connect(ch, "main-clipboard-selection-grab", G_CALLBACK(onOffer), c);
+            g_signal_connect(ch, "main-clipboard-selection-release", G_CALLBACK(onRelease), c);
             g_signal_connect(ch, "main-clipboard-selection-request", G_CALLBACK(onRequest), c);
             g_signal_connect(ch, "main-clipboard-selection", G_CALLBACK(onClipboard), c);
             return; // spice_session_connect() already connects this channel.
@@ -497,8 +510,14 @@ napi_value command(napi_env env, napi_callback_info info) {
     } else if (action == "mute") {
         c->audio.mute(flag(0));
     } else if (action == "clipboardEnabled") {
+        if (c->sync) c->release();
         c->sync = flag(0);
-        if (!c->sync) c->release();
+        c->direct = flag(1);
+        c->clipboardEpoch = number(2);
+        if (c->sync && c->direct && c->guestText && c->clipboardReady()) {
+            c->requested = true;
+            spice_main_channel_clipboard_selection_request(c->main, selection, plainText);
+        }
     } else if (action == "sendClipboard" && c->sync) {
         c->localText = js::string(env, args[0], clipboardLimit);
         if (c->localText.empty()) c->release();
