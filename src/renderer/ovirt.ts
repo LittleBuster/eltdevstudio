@@ -1,0 +1,284 @@
+import { createElement as icon, Monitor, Server } from 'lucide'
+import type { OvirtProfile, OvirtRequest, OvirtState, OvirtVm } from '../ovirt-api'
+import { bridge } from './viewer'
+
+const el = (id: string) => document.getElementById('ovirt-' + id)!
+const field = (id: string) => el(id) as HTMLInputElement
+const button = (id: string) => el(id) as HTMLButtonElement
+const statuses = new Map([
+  ['up', 'Работает'],
+  ['down', 'Выключена'],
+  ['paused', 'На паузе'],
+  ['suspended', 'Приостановлена'],
+  ['powering_up', 'Включается'],
+  ['powering_down', 'Выключается'],
+  ['wait_for_launch', 'В очереди'],
+  ['reboot_in_progress', 'Перезапускается'],
+  ['migrating', 'Миграция'],
+  ['not_responding', 'Нет ответа'],
+  ['unknown', 'Неизвестно'],
+  ['unavailable', 'Недоступна'],
+])
+
+export function createConnections(closeMenus: () => void) {
+  const trigger = document.getElementById('connections')!
+  const dialog = el('window') as HTMLDialogElement
+  const form = el('form') as HTMLFormElement
+  const remember = field('remember')
+  const password = field('password')
+  const search = field('search')
+  let data: OvirtState = { profiles: [], signedIn: [] }
+  let selected: OvirtProfile | undefined
+  let generation = 0
+
+  function message(value = '', error = false) {
+    el('message').hidden = !value
+    el('message').classList.toggle('error', error)
+    el('message').textContent = value
+  }
+
+  function display(page: 'form' | 'list' | 'removing') {
+    for (const id of ['form', 'list', 'removing']) el(id).hidden = page !== id
+    message()
+    password.value = ''
+    const servers = el('servers')
+    servers.replaceChildren()
+    for (const p of data.profiles) {
+      const row = document.createElement('button')
+      const detail = document.createElement('span')
+      const name = document.createElement('strong')
+      const host = document.createElement('small')
+      name.textContent = p.name
+      host.textContent = new URL(p.address).host
+      if (host.textContent === p.name) host.textContent = p.username
+      detail.append(name, host)
+      row.append(icon(Server), detail)
+      row.title = [p.address, p.username].join(' · ')
+      row.setAttribute('aria-pressed', String(p.id === selected?.id))
+      row.onclick = () => select(p)
+      servers.append(row)
+    }
+    button('add').setAttribute('aria-pressed', String(!selected))
+  }
+
+  function hint() {
+    const changed =
+      selected &&
+      (field('username').value.trim() !== selected.username ||
+        field('address').value.trim() !== selected.address)
+    const reuse = !!selected && !changed && (selected.saved || data.signedIn.includes(selected.id))
+    password.required = !reuse
+    password.placeholder = reuse ? 'Оставьте пустым, чтобы не менять' : 'Введите пароль'
+    el('hint').textContent =
+      selected?.autoConnect.length && (changed || !remember.checked)
+        ? 'Смена адреса, логина или отключение сохранения пароля сбросит выбор машин для автоподключения.'
+        : remember.checked
+          ? 'Пароль будет зашифрован с помощью связки ключей macOS. Станет доступно автоподключение.'
+          : 'Без сохранения пароля при следующем запуске потребуется войти заново.'
+  }
+
+  function edit(profile?: OvirtProfile) {
+    selected = profile
+    display('form')
+    el('heading').textContent = !profile
+      ? 'Добавить сервер oVirt'
+      : profile.saved || data.signedIn.includes(profile.id)
+        ? 'Настройки сервера'
+        : 'Вход в oVirt'
+    field('address').value = profile?.address ?? ''
+    field('name').value = profile?.name ?? ''
+    field('username').value = profile?.username ?? ''
+    remember.checked = !!profile?.saved
+    button('delete').hidden = !profile
+    button('back').hidden = !data.profiles.length
+    hint()
+    if (profile && password.required) password.focus()
+    else field(profile ? 'name' : 'address').focus()
+  }
+
+  function renderMachines() {
+    const p = selected!
+    const filter = search.value.trim().toLocaleLowerCase()
+    const rows = document.createDocumentFragment()
+    const machines = data.id === p.id ? [...(data.machines ?? [])] : []
+    // A VM can be removed or become invisible to the account. Keep its saved
+    // checkbox accessible until the user clears it.
+    for (const id of p.autoConnect) {
+      if (!machines.some((vm) => vm.id === id)) machines.push({ id, name: id, status: 'unavailable' })
+    }
+    machines.sort((a, b) => a.name.localeCompare(b.name, 'ru', { numeric: true }))
+    for (const vm of machines) {
+      if (filter && !vm.name.toLocaleLowerCase().includes(filter)) continue
+      rows.append(machineRow(p, vm))
+    }
+    if (!rows.childElementCount) {
+      const empty = document.createElement('p')
+      empty.textContent = filter ? 'Таких машин нет.' : 'У этой учётной записи нет доступных машин.'
+      rows.append(empty)
+    }
+    el('vms').replaceChildren(rows)
+    el('auto-note').textContent = p.saved
+      ? 'При запуске SpiceBridge512 подключится только к отмеченным работающим ВМ. Выключенные машины останутся выключенными.'
+      : 'Для автоподключения нажмите «Настроить» и сохраните пароль на этом Mac.'
+  }
+
+  function machineRow(p: OvirtProfile, vm: OvirtVm) {
+    const row = document.createElement('div')
+    row.dataset.vm = vm.id
+    row.dataset.status = vm.status
+    const name = document.createElement('div')
+    const label = document.createElement('span')
+    label.textContent = label.title = vm.name
+    name.append(icon(Monitor), label)
+    const state = document.createElement('span')
+    state.textContent = statuses.get(vm.status) ?? 'Не готова'
+    state.title = vm.status
+    const toggle = document.createElement('label')
+    const auto = document.createElement('input')
+    auto.type = 'checkbox'
+    auto.checked = p.autoConnect.includes(vm.id)
+    auto.disabled = !p.saved
+    auto.setAttribute('aria-label', 'Подключаться при запуске · ' + vm.name)
+    toggle.title = p.saved ? 'Подключаться при запуске SpiceBridge512' : 'Сначала сохраните пароль сервера'
+    auto.onchange = async () => {
+      const enabled = auto.checked
+      const result = await send({ type: 'auto', id: p.id, vmId: vm.id, enabled })
+      if (!result) {
+        auto.checked = !enabled
+        return
+      }
+      selected = result.profiles.find((item) => item.id === p.id)
+      if (vm.status === 'unavailable' && !enabled) renderMachines()
+    }
+    toggle.append(auto)
+    const connect = document.createElement('button')
+    connect.textContent = 'Подключить'
+    connect.disabled = vm.status !== 'up'
+    connect.setAttribute('aria-label', 'Подключить · ' + vm.name)
+    connect.onclick = async () => {
+      if (await send({ type: 'connect', id: p.id, vmId: vm.id })) dialog.close()
+    }
+    row.append(name, state, toggle, connect)
+    return row
+  }
+
+  function busy(value: boolean) {
+    dialog.setAttribute('aria-busy', String(value))
+    for (const element of dialog.querySelectorAll<HTMLButtonElement | HTMLInputElement>(
+      '.ov-layout button, .ov-layout input',
+    )) {
+      if (value && !element.disabled) {
+        element.dataset.wait = ''
+        element.disabled = true
+      } else if (!value && 'wait' in element.dataset) {
+        delete element.dataset.wait
+        element.disabled = false
+      }
+    }
+  }
+
+  async function send(req: OvirtRequest, progress = '') {
+    const current = ++generation
+    busy(true)
+    message(progress)
+    const result = await bridge.ovirt(req).catch(
+      (): OvirtState => ({
+        ...data,
+        error: 'Не удалось получить ответ от приложения.',
+      }),
+    )
+    if (current !== generation || !dialog.open) return
+    busy(false)
+    if (result.error) {
+      message(result.error, true)
+      return
+    }
+    message()
+    data = result
+    return result
+  }
+
+  function list(result: OvirtState) {
+    selected = result.profiles.find((p) => p.id === result.id)!
+    display('list')
+    el('account').textContent = selected.username + ' · ' + new URL(selected.address).host
+    el('account').title = el('account').textContent
+    renderMachines()
+  }
+
+  async function select(p?: OvirtProfile) {
+    if (!p || (!p.saved && !data.signedIn.includes(p.id))) return edit(p)
+    selected = p
+    display('list')
+    el('account').textContent = p.username + ' · ' + new URL(p.address).host
+    data.machines = undefined
+    el('vms').replaceChildren()
+    el('auto-note').textContent = ''
+    search.value = ''
+    const response = await send({ type: 'list', id: p.id }, 'Получаем список виртуальных машин…')
+    if (response) list(response)
+    else if (dialog.open && selected?.id === p.id && p.autoConnect.length) renderMachines()
+  }
+
+  form.oninput = hint
+  form.onsubmit = async (event) => {
+    event.preventDefault()
+    const draft = {
+      id: selected?.id,
+      address: field('address').value,
+      name: field('name').value,
+      username: field('username').value,
+      password: password.value,
+      remember: remember.checked,
+    }
+    password.value = ''
+    const saving = send({ type: 'save', draft }, 'Проверяем вход в oVirt…')
+    draft.password = ''
+    const response = await saving
+    if (response) {
+      search.value = ''
+      list(response)
+    } else if (dialog.open) password.focus()
+  }
+  search.oninput = renderMachines
+  button('add').onclick = () => edit()
+  button('edit').onclick = () => edit(selected)
+  button('refresh').onclick = () => select(selected)
+  button('back').onclick = () => select(selected ?? data.profiles[0])
+  button('delete').onclick = () => {
+    display('removing')
+    el('removing-text').textContent =
+      'Профиль «' +
+      selected!.name +
+      '», пароль и настройки автоподключения будут удалены с этого Mac. Открытые сеансы продолжат работу.'
+    button('keep').focus()
+  }
+  button('keep').onclick = () => edit(selected)
+  button('confirm').onclick = async () => {
+    const response = await send({ type: 'remove', id: selected!.id })
+    if (response) void select(response.profiles[0])
+  }
+  button('file').onclick = () => {
+    dialog.close()
+    bridge.open()
+  }
+  button('close').onclick = () => dialog.close()
+  dialog.onclose = () => {
+    generation++
+    if (dialog.getAttribute('aria-busy') === 'true') void bridge.ovirt({ type: 'cancel' }).catch(() => {})
+    busy(false)
+    password.value = ''
+    trigger.setAttribute('aria-expanded', 'false')
+  }
+  return async function show() {
+    if (dialog.open) return
+    closeMenus()
+    if (document.pointerLockElement) document.exitPointerLock()
+    const previous = selected?.id
+    form.hidden = el('list').hidden = el('removing').hidden = true
+    dialog.showModal()
+    trigger.setAttribute('aria-expanded', 'true')
+    const response = await send({ type: 'state' })
+    if (response) await select(response.profiles.find((p) => p.id === previous) ?? response.profiles[0])
+  }
+}

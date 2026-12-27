@@ -2,12 +2,14 @@ import type { BufferRequest, BufferState } from './buffer-api'
 import type { Session } from './vv'
 import type { ChatRequest, ChatState, ChatEvent, ChatFile, AppUpdate } from './codex-api'
 import type { VmInput } from './vm-input'
+import type { OvirtRequest, OvirtState } from './ovirt-api'
 export type ScreenRequest = { id: string; sessionId: string; cancel?: boolean; automatic?: boolean }
 export type VmInputRequest = { id: string; sessionId: string } & (
   | { cancel: true }
   | { cancel?: false; input: VmInput }
 )
 export type Action =
+  | 'connections'
   | 'codex'
   | 'mcp'
   | 'clipboard'
@@ -20,6 +22,8 @@ export type Action =
   | 'zoom-out'
   | 'zoom-fit'
 export interface Client {
+  ovirt(request: OvirtRequest): Promise<OvirtState>
+  onSessionPolicy(cb: (id: string, allowed: boolean) => void): void
   codex(request: ChatRequest): Promise<ChatState>
   onCodex(cb: (event: ChatEvent) => void): void
   prepareFile(name: string, data: Uint8Array): Promise<{ file: ChatFile } | { error: string }>

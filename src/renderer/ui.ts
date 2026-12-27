@@ -12,6 +12,8 @@ import {
   Grid2x2,
   Keyboard,
   Laptop,
+  LogIn,
+  Server,
   LoaderCircle,
   Maximize,
   Minimize,
@@ -46,6 +48,7 @@ import { panelResizer, panelTitles, readLayout, type Panel } from './panel'
 import { createActivityPanel } from './activity'
 import { createBufferPanel, bufferIcons } from './buffer'
 import { createCodexPanel, codexIcons } from './codex'
+import { createConnections } from './ovirt'
 
 const el = (id: string) => document.getElementById(id)!
 const button = (id: string) => el(id) as HTMLButtonElement
@@ -121,6 +124,8 @@ createIcons({
     Grid2x2,
     Keyboard,
     Laptop,
+    LogIn,
+    Server,
     Maximize,
     Minus,
     Monitor,
@@ -399,6 +404,12 @@ function cycle(direction: number) {
     activate(tabs[(tabs.indexOf(active) + direction + tabs.length) % tabs.length])
 }
 function open(session: Session) {
+  const existing = tabs.find((item) => item.session.id === session.id)
+  if (existing) {
+    activate(existing)
+    if (existing.stats?.state === 'error' || existing.stats?.state === 'disconnected') retry()
+    return
+  }
   const tab = document.createElement('div')
   tab.className = 'tab'
   const select = document.createElement('button')
@@ -445,11 +456,18 @@ function open(session: Session) {
   }
   select.onclick = () => activate(item)
   remove.onclick = () => close(item)
-  activate(item)
+  if (session.automatic && active) {
+    surface.hidden = true
+    tab.dataset.state = 'connecting'
+  } else activate(item, session.automatic)
 }
-for (const id of ['open', 'choose', 'other']) el(id).onclick = () => bridge.open()
+const showConnections = createConnections(closeMenus)
+for (const id of ['connections', 'ovirt-welcome', 'ovirt-settings']) el(id).onclick = showConnections
+el('choose').onclick = () => bridge.open()
+el('other').onclick = () => (active?.session.ovirt ? showConnections() : bridge.open())
 el('cancel').onclick = () => close(active)
-el('retry').onclick = () => {
+el('retry').onclick = retry
+function retry() {
   if (!active) return
   active.traffic = []
   active.stats = undefined
@@ -737,6 +755,7 @@ function render() {
             : 'Соединение закрыто',
     )
     text('state-detail', connected ? active.session.title : s?.message || active.session.title)
+    text('other', active.session.ovirt ? 'Подключения' : 'Другой файл .vv')
     button('retry').hidden = button('other').hidden = connecting
     button('cancel').hidden = !connecting
   }
@@ -850,6 +869,13 @@ window.addEventListener(
 )
 
 bridge.onOpen(open)
+bridge.onSessionPolicy((id, allowed) => {
+  const tab = tabs.find((item) => item.session.id === id)
+  if (!tab) return
+  tab.session.clipboardAllowed = allowed
+  if (!allowed) tab.clipboard = false
+  if (tab === active) render()
+})
 bridge.onError((message) => notify(message))
 bridge.onAction((action) => {
   const modal =
@@ -860,6 +886,9 @@ bridge.onAction((action) => {
     return
   }
   switch (action) {
+    case 'connections':
+      showConnections()
+      break
     case 'codex':
       togglePanel('codex')
       break

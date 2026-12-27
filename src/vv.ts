@@ -13,7 +13,15 @@ export type Options = {
   clipboard: boolean
   muted: boolean
 }
-export type Session = { id: string; title: string; host: string; clipboardAllowed: boolean; displayKey: string }
+export type Session = {
+  id: string
+  title: string
+  host: string
+  clipboardAllowed: boolean
+  displayKey: string
+  ovirt?: boolean
+  automatic?: boolean
+}
 export const MAX_VV = 1024 * 1024
 
 // GLib key files escape embedded PEM line breaks. Never interpolate passwords

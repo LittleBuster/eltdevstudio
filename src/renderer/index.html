@@ -9,19 +9,22 @@
   <link rel="stylesheet" href="./codex.css">
   <link rel="stylesheet" href="./projects.css">
   <link rel="stylesheet" href="./activity.css">
+  <link rel="stylesheet" href="./ovirt.css">
   <script defer src="./ui.js"></script>
 </head>
 <body>
   <header>
     <div class="brand"><img src="../assets/icon.png" width="34" height="34" alt="">SpiceBridge<span>512</span></div>
     <div id="tabs" aria-label="Подключения"></div>
-    <button id="open" title="Открыть файл .vv в новой вкладке (⌘O)"><i data-lucide="plus"></i></button>
+    <button id="codex" title="Чат Codex (⇧⌘J)" aria-controls="codex-panel">
+      <i data-lucide="square-terminal"></i>Codex<span id="codex-indicator" hidden></span>
+    </button>
+    <button id="connections" title="Настройки подключений (⇧⌘O)" aria-haspopup="dialog" aria-controls="ovirt-window">
+      <i data-lucide="server"></i>Подключения
+    </button>
     <div class="space"></div>
     <button id="vm-use-stop" class="vm-use-stop" title="Остановить VM Use (⌘.)" aria-keyshortcuts="Meta+." hidden>
       <i data-lucide="square"></i>VM Use · Стоп
-    </button>
-    <button id="codex" title="Чат Codex (⇧⌘J)" aria-controls="codex-panel">
-      <i data-lucide="square-terminal"></i>Codex<span id="codex-indicator" hidden></span>
     </button>
   </header>
   <button id="vm-use-floating" class="vm-use-stop" title="Остановить VM Use (⌘.)" hidden><i data-lucide="square"></i>VM Use · Стоп</button>
@@ -182,9 +185,12 @@
         </svg>
         <div class="intro">
           <img src="../assets/icon.png" alt="" draggable="false" width="132" height="132">
-          <h1>Перетащите сюда файл <b>.vv</b></h1>
-          <p>Файл подключения SPICE можно также открыть из Finder</p>
-          <button id="choose" class="primary"><i data-lucide="folder-open"></i>Открыть файл .vv <kbd>⌘ O</kbd></button>
+          <h1>Подключение к <b>ВМ</b></h1>
+          <p>Выберите машину в oVirt или перетащите сюда файл .vv</p>
+          <div class="welcome-actions">
+            <button id="ovirt-welcome" class="primary"><i data-lucide="server"></i>Серверы oVirt</button>
+            <button id="choose" class="secondary"><i data-lucide="folder-open"></i>Открыть .vv <kbd>⌘ O</kbd></button>
+          </div>
         </div>
       </section>
       <section id="connection" class="center" role="status" hidden>
@@ -551,6 +557,7 @@
       <section id="settings-panel" hidden>
         <div class="block">
           <h3>Новые подключения</h3>
+          <button id="ovirt-settings" class="mcp-settings"><i data-lucide="server"></i>Серверы и машины oVirt<i data-lucide="chevron-right"></i></button>
           <label class="row">Открывать панель буфера<input id="initial-panel" type="checkbox" role="switch"></label>
           <p class="helper">Синхронизацию текста нужно включать отдельно для каждого сеанса.</p>
           <button id="open-defaults" class="secondary"><i data-lucide="monitor-cog"></i>Настройки нового экрана</button>
@@ -598,6 +605,61 @@
     </button>
   </footer>
 
+  <dialog class="mcp-dialog" id="ovirt-window" aria-labelledby="ovirt-title">
+    <div class="ov-head">
+      <i data-lucide="server"></i><h2 id="ovirt-title">Подключения</h2>
+      <div class="space"></div>
+      <button id="ovirt-file" title="Открыть файл .vv (⌘O)"><i data-lucide="folder-open"></i>Открыть .vv</button>
+      <button id="ovirt-close" title="Закрыть (Esc)"><i data-lucide="x"></i></button>
+    </div>
+    <div class="ov-layout">
+      <div class="ov-side">
+        <h3>Серверы oVirt</h3>
+        <div id="ovirt-servers"></div>
+        <button id="ovirt-add"><i data-lucide="plus"></i>Добавить сервер</button>
+      </div>
+      <div class="ov-content">
+        <form id="ovirt-form" autocomplete="off" hidden>
+          <h2 id="ovirt-heading">Новый сервер</h2>
+          <label>Название <small>необязательно</small><input id="ovirt-name" maxlength="100" placeholder="Например, Работа"></label>
+          <label>Адрес сервера<input id="ovirt-address" required spellcheck="false" autocapitalize="off" maxlength="4096" placeholder="https://ovirt.example.org или ссылка на портал"></label>
+          <div class="ov-credentials">
+            <label>Логин<input id="ovirt-username" required spellcheck="false" autocapitalize="off" maxlength="256" placeholder="пользователь@профиль"></label>
+            <label>Пароль<input id="ovirt-password" type="password" maxlength="4096" autocomplete="off" placeholder="Введите пароль"></label>
+          </div>
+          <label class="ov-remember"><input id="ovirt-remember" type="checkbox">Сохранить пароль на этом Mac</label>
+          <p id="ovirt-hint"></p>
+          <div class="ov-actions">
+            <button type="button" id="ovirt-delete" title="Удалить сервер"><i data-lucide="trash-2"></i>Удалить</button>
+            <div class="space"></div>
+            <button type="button" id="ovirt-back">Отмена</button>
+            <button id="ovirt-save" class="primary" type="submit"><i data-lucide="log-in"></i>Сохранить и войти</button>
+          </div>
+        </form>
+        <div id="ovirt-list" hidden>
+          <div class="ov-tools">
+            <div><h2>Виртуальные машины</h2><div id="ovirt-account"></div></div>
+            <div class="space"></div>
+            <button class="secondary" id="ovirt-edit"><i data-lucide="settings"></i>Настроить</button>
+            <button id="ovirt-refresh" title="Обновить список"><i data-lucide="refresh-cw"></i></button>
+          </div>
+          <div class="ov-search"><i data-lucide="search"></i><input id="ovirt-search" type="search" placeholder="Найти машину" aria-label="Найти машину" spellcheck="false"></div>
+          <div class="ov-table-head"><span>Машина</span><span>Состояние</span><span>Подключаться<br>при запуске</span><span></span></div>
+          <div id="ovirt-vms" aria-label="Виртуальные машины"></div>
+          <p id="ovirt-auto-note"></p>
+        </div>
+        <div id="ovirt-removing" hidden>
+          <h2>Удалить сервер?</h2>
+          <p id="ovirt-removing-text"></p>
+          <div class="ov-actions">
+            <button id="ovirt-keep" class="secondary">Отмена</button>
+            <button id="ovirt-confirm">Удалить сервер</button>
+          </div>
+        </div>
+        <div id="ovirt-message" role="status" hidden></div>
+      </div>
+    </div>
+  </dialog>
   <dialog class="mcp-dialog" id="guest-image-window" aria-labelledby="guest-image-title" aria-describedby="guest-image-note">
     <div class="mcp-line mcp-dialog-head">
       <i data-lucide="camera"></i><h2 id="guest-image-title"></h2>

@@ -8,6 +8,7 @@ import {
   clipboard,
   utilityProcess,
   nativeImage,
+  net,
   safeStorage,
   screen,
   shell,
@@ -26,7 +27,9 @@ import { mkdtempSync, rmSync, mkdirSync } from 'node:fs'
 import { open, writeFile } from 'node:fs/promises'
 import { join, extname, resolve } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
-import { MAX_VV, parseVV } from './vv'
+import { MAX_VV, parseVV, type Options, type Session } from './vv'
+import { OvirtManager, type OvirtTarget } from './ovirt/manager.ts'
+import { OvirtProfiles } from './ovirt/profiles.ts'
 import { minimumWindow, windowState } from './window-state.ts'
 import type { Action } from './shared'
 
@@ -42,7 +45,11 @@ let ready = false,
   fullscreen = false,
   switching = false,
   picking = false
-type Entry = ReturnType<typeof parseVV> & {
+type Entry = {
+  title: string
+  clipboardAllowed: boolean
+  source: { options: Options } | { target: OvirtTarget }
+  pending?: AbortController
   child?: UtilityProcess
   sync: boolean
   enabled: boolean
@@ -52,6 +59,7 @@ type Entry = ReturnType<typeof parseVV> & {
   last: string | null
 }
 const tabs = new Map<string, Entry>()
+let ovirt: OvirtManager | undefined
 let bufferHost: ReturnType<typeof createHost> | undefined
 let chat: ReturnType<typeof createChat> | undefined
 let appUpdater: ReturnType<typeof createAppUpdater> | undefined
@@ -205,6 +213,8 @@ function launch() {
   })
 }
 function stop(tab: Entry) {
+  tab.pending?.abort()
+  tab.pending = undefined
   if (tab.direct) bufferHost?.lost(directId)
   const child = tab.child
   tab.child = undefined
@@ -218,6 +228,8 @@ function stop(tab: Entry) {
   }, 1200).unref()
 }
 function clear() {
+  ovirt?.close()
+  ovirt = undefined
   for (const entry of tabs.values()) stop(entry)
   tabs.clear()
   active = ''
@@ -266,10 +278,37 @@ async function poll() {
     emit('transfer', active, 0, size)
   } else t.child.postMessage({ kind: 'send', text: '' })
 }
-function start(id: string) {
+async function start(id: string) {
   const t = tabs.get(id)
   if (!t || !win) return
   stop(t)
+  let options: Options
+  if ('target' in t.source) {
+    const pending = (t.pending = new AbortController())
+    try {
+      if (!ovirt) throw Error('Откройте настройки подключений oVirt.')
+      const ticket = await ovirt.ticket(t.source.target, pending.signal)
+      if (pending.signal.aborted || !win) return
+      t.clipboardAllowed = ticket.clipboardAllowed
+      if (!t.clipboardAllowed) t.sync = false
+      emit('session-policy', id, t.clipboardAllowed)
+      options = ticket.options
+    } catch (e) {
+      if (!pending.signal.aborted)
+        emit(
+          'ended',
+          id,
+          e instanceof Error && !('code' in e) ? e.message : 'Не удалось открыть консоль oVirt.',
+        )
+      return
+    } finally {
+      if (t.pending === pending) t.pending = undefined
+    }
+  } else options = t.source.options
+  launchViewer(id, t, options)
+}
+function launchViewer(id: string, t: Entry, options: Options) {
+  if (!win) return
   const child = launch()
   t.child = child
   const { port1, port2 } = new MessageChannelMain()
@@ -313,8 +352,51 @@ function start(id: string) {
     emit('ended', id, 'Сеанс SPICE завершился неожиданно. Попробуйте подключиться заново.')
   })
   win.webContents.postMessage('channel', id, [port2])
-  child.postMessage({ kind: 'start', options: t.options }, [port1])
+  child.postMessage({ kind: 'start', options }, [port1])
   updateClipboard()
+}
+function addSession(meta: Omit<Session, 'id'>, source: Entry['source']) {
+  if (!win || !ready) return
+  if (tabs.size >= 16) throw Error('Закройте одну из открытых вкладок.')
+  const id = randomUUID()
+  tabs.set(id, {
+    source,
+    title: meta.title,
+    clipboardAllowed: meta.clipboardAllowed,
+    sync: false,
+    agent: false,
+    enabled: false,
+    direct: false,
+    epoch: 0,
+    last: '',
+  })
+  emit('session', { ...meta, id })
+}
+function openOvirt(target: OvirtTarget, automatic: boolean) {
+  const { displayKey, title, server: host } = target
+  const meta = { displayKey, title, host, ovirt: true, automatic }
+  for (const [id, tab] of tabs) {
+    if ('target' in tab.source && tab.source.target.displayKey === displayKey) {
+      if (!automatic) emit('session', { ...meta, id, clipboardAllowed: tab.clipboardAllowed })
+      return
+    }
+  }
+  addSession({ ...meta, clipboardAllowed: false }, { target })
+}
+function connections() {
+  return (ovirt ??= new OvirtManager(
+    new OvirtProfiles(join(app.getPath('userData'), 'ovirt.json'), safeStorage),
+    (url, init) => net.fetch(url instanceof URL ? url.href : url, init),
+    openOvirt,
+  ))
+}
+async function restoreConnections() {
+  try {
+    const skipped = await connections().startup()
+    if (skipped) emit('problem', skipped)
+  } catch {
+    emit('problem', 'Не удалось прочитать настройки подключений oVirt.')
+  }
 }
 async function load(path: string) {
   try {
@@ -340,18 +422,18 @@ async function load(path: string) {
     }
     const session = parseVV(input)
     if (!win || !ready) return
-    const id = randomUUID()
-    tabs.set(id, { ...session, sync: false, agent: false, enabled: false, direct: false, epoch: 0, last: '' })
     const { host, port, tlsPort } = session.options
-    emit('session', {
-      id,
-      title: session.title,
-      host,
-      displayKey: createHash('sha256')
-        .update(JSON.stringify([host, port, tlsPort, session.title]))
-        .digest('hex'),
-      clipboardAllowed: session.clipboardAllowed,
-    })
+    addSession(
+      {
+        title: session.title,
+        host,
+        displayKey: createHash('sha256')
+          .update(JSON.stringify([host, port, tlsPort, session.title]))
+          .digest('hex'),
+        clipboardAllowed: session.clipboardAllowed,
+      },
+      { options: session.options },
+    )
     if (session.fullscreen && !win.isFullScreen()) toggle()
   } catch (e) {
     emit('problem', e instanceof Error && !('code' in e) ? e.message : 'Не удалось прочитать файл .vv.')
@@ -413,6 +495,7 @@ function menu() {
       {
         label: 'Файл',
         submenu: [
+          item('Подключения…', 'Cmd+Shift+O', 'connections'),
           { label: 'Открыть .vv…', accelerator: 'Cmd+O', click: choose },
           item('Снимок экрана…', 'Cmd+Shift+S', 'screenshot'),
           {
@@ -523,11 +606,14 @@ const on = (name: string, fn: (...args: any[]) => void) =>
     if (evt.sender === win?.webContents && evt.senderFrame === evt.sender.mainFrame) fn(...args)
   })
 on('ready', () => {
+  const first = !ready
   ready = true
   // A restored macOS Space may have entered full screen before the
   // renderer subscribed, or the renderer may have been reloaded.
   if (fullscreen) emit('fullscreen', true, true)
-  void enqueue([])
+  void enqueue([]).then(() => {
+    if (!smoke && first && ready) void restoreConnections()
+  })
   checkAtStartup?.()
   checkAtStartup = undefined
 })
@@ -563,6 +649,15 @@ on('clipboard', (id: string, value: boolean) => {
   }
 })
 on('fullscreen', toggle)
+ipcMain.handle('ovirt', async (event, request) => {
+  if (!win || !ready || event.sender !== win.webContents || event.senderFrame !== event.sender.mainFrame)
+    throw Error('Недоступный запрос oVirt.')
+  try {
+    return await connections().request(request)
+  } catch {
+    return { profiles: [], signedIn: [], error: 'Не удалось прочитать настройки подключений oVirt.' }
+  }
+})
 on('chat-discard-file', (id) => chat?.discardFile(id))
 ipcMain.handle('chat-prepare-file', async (event, name, data) => {
   if (!chat || !win || event.sender !== win.webContents || event.senderFrame !== event.sender.mainFrame)

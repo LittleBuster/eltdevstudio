@@ -402,7 +402,9 @@ export class Viewer {
       if (!this.stats.width) {
         this.receive({
           type: 'error',
-          message: 'Нет ответа от сервера. Проверьте сеть и срок действия файла .vv.',
+          message: this.session.ovirt
+            ? 'Нет ответа от сервера oVirt или консоли SPICE. Проверьте сеть.'
+            : 'Нет ответа от сервера. Проверьте сеть и срок действия файла .vv.',
         })
         bridge.abort(this.session.id)
       }

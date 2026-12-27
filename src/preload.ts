@@ -1,6 +1,10 @@
 import { contextBridge, ipcRenderer as ipc, webUtils } from 'electron'
 import type { Client } from './shared'
 const api: Client = {
+  ovirt: (request) => ipc.invoke('ovirt', request),
+  onSessionPolicy: (cb) => {
+    ipc.on('session-policy', (_, id, allowed) => cb(id, allowed))
+  },
   codex: (request) => ipc.invoke('codex', request),
   prepareFile: (name, data) => ipc.invoke('chat-prepare-file', name, data),
   discardFile: (id) => ipc.send('chat-discard-file', id),

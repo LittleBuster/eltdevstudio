@@ -1,10 +1,11 @@
 /* One live chat can share the side panel or replace the desktop. */
-header #codex {
-  position: relative; flex: none; margin-left: 14px; padding: 0 13px;
+header #codex, header #connections {
+  position: relative; flex: none; padding: 0 13px;
   font-weight: 560; background: #192630; border-color: #3a505a; gap: 8px;
 }
-#codex svg { color: var(--mint); width: 18px; height: 18px }
-header #codex[aria-pressed=true] { border-color: var(--selected); background: var(--soft) }
+#connections { margin-left: 8px }
+#codex svg, #connections svg { color: var(--mint); width: 18px; height: 18px }
+header #codex[aria-pressed=true], header #connections[aria-expanded=true] { border-color: var(--selected); background: var(--soft) }
 #codex-indicator { background: var(--mint); border-radius: 50%; width: 7px; height: 7px }
 #codex-indicator.needs-approval { background: #ffbf78; box-shadow: 0 0 0 3px #ffbf782b }
 main:has(aside #codex-panel:not([hidden])) { --panel-width: clamp(396px, 35vw, 600px) }
