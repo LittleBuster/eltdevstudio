@@ -29,6 +29,7 @@
     "test:terminal": "node test/terminal-ui.cjs",
     "test:validator": "node test/validator-ui.cjs",
     "test:mail": "node test/mail-ui.cjs",
+    "test:notes": "node test/notes-ui.cjs",
     "test:ovirt": "node test/ovirt.cjs && node test/ovirt-https.cjs",
     "test:projects": "node test/project-sidebar.cjs"
   },

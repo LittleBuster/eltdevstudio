@@ -19,6 +19,7 @@ import { createFileTransfers } from './file-transfer.ts'
 import { createTftp } from './tftp/service.ts'
 import { createValidator } from './validator/service.ts'
 import { createMail } from './mail/service.ts'
+import { createNotes } from './notes/service.ts'
 import { createInbox } from './mail/inbox.ts'
 import { desktopAlerts, inboxAlerts } from './notifications.ts'
 import { createSerial } from './serial/service.ts'
@@ -116,6 +117,8 @@ let ovirt: OvirtManager | undefined
 let tftp: ReturnType<typeof createTftp> | undefined
 let validator: ReturnType<typeof createValidator> | undefined
 let mail: ReturnType<typeof createMail> | undefined
+let notes: ReturnType<typeof createNotes> | undefined
+let pendingNote = false
 let inbox: ReturnType<typeof createInbox> | undefined
 let serial: ReturnType<typeof createSerial> | undefined
 let bufferHost: ReturnType<typeof createHost> | undefined
@@ -220,13 +223,14 @@ function setupChat() {
     },
     canInstall: () =>
       !appChat.busy &&
+      !pendingNote &&
       !tftp?.busy &&
       !fileTransfers.busy &&
       !bufferHost?.busy &&
       !['downloading', 'verifying', 'installing'].includes(runtime.state().phase),
     quit: () => app.quit(),
   }))
-  app.once('before-quit', () => {
+  app.once('will-quit', () => {
     appChat.close()
     runtime.close()
     updater.close()
@@ -295,7 +299,7 @@ function setupBuffer() {
       host.unavailable()
     }
   }
-  app.once('before-quit', () => {
+  app.once('will-quit', () => {
     host.close()
     shutdown?.()
   })
@@ -328,6 +332,8 @@ function stop(tab: Entry) {
   }, 1200).unref()
 }
 function clear() {
+  pendingNote = false
+  notes = undefined
   inbox?.close()
   inbox = undefined
   mail?.close()
@@ -657,6 +663,7 @@ function menu() {
           item('Валидатор', 'Cmd+Shift+L', 'validator'),
           item('Терминал', 'Cmd+Shift+U', 'terminal'),
           item('Почта', 'Cmd+Shift+E', 'mail'),
+          item('Заметки', 'Cmd+Shift+N', 'notes'),
           item('Буфер обмена', 'Cmd+Shift+C', 'clipboard'),
           { label: 'Полноэкранный режим', accelerator: macOS ? 'Ctrl+Cmd+F' : 'F11', click: toggle },
         ],
@@ -941,6 +948,35 @@ ipcMain.handle('inbox', async (event, cmd) => {
     return { ...await service.request({ action: 'state' }), error: alertsUnavailable }
   return service.request(cmd)
 })
+on('note-pending', (pending) => { pendingNote = pending === true })
+ipcMain.handle('notes', async (event, cmd) => {
+  if (!ready || !win || event.sender !== win.webContents || event.senderFrame !== event.sender.mainFrame)
+    throw Error('Недоступный запрос заметок.')
+  notes ??= createNotes({
+    settings: join(app.getPath('userData'), 'notes.json'),
+    trash: path => shell.trashItem(path),
+    async choose(current) {
+      if (!win || picking) return
+      picking = true
+      try {
+        const result = await dialog.showOpenDialog(win, {
+          title: 'Папка с заметками',
+          buttonLabel: 'Выбрать папку',
+          defaultPath: current,
+          properties: ['openDirectory', 'createDirectory'],
+        })
+        if (!result.canceled) return result.filePaths[0]
+      } finally {
+        picking = false
+      }
+    },
+  })
+  try {
+    return await notes.request(cmd)
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : 'Не удалось выполнить операцию с заметками.' }
+  }
+})
 ipcMain.handle('mail', (event, cmd) => {
   if (!ready || !win || event.sender !== win.webContents || event.senderFrame !== event.sender.mainFrame)
     throw Error('Недоступный запрос почты.')
@@ -1178,7 +1214,9 @@ if (rpc) {
     void enqueue(fromArgs(args))
   })
   app.on('window-all-closed', () => app.quit())
-  app.on('before-quit', () => {
+  // A note may still be saving when the user quits. Keep IPC and the other
+  // services alive until the window accepts the close.
+  app.on('will-quit', () => {
     dismissSplash()
     clear()
   })

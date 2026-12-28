@@ -9,6 +9,8 @@ const api: Client = {
     ipc.on('inbox-open', (_, id, uid) => cb(id, uid))
   },
   mail: (command) => ipc.invoke('mail', command),
+  notes: (command) => ipc.invoke('notes', command),
+  notePending: (pending) => ipc.send('note-pending', pending),
   validator: (command) => ipc.invoke('validator', command),
   onValidator: (cb) => {
     ipc.on('validator-state', (_, state) => cb(state))

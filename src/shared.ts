@@ -7,6 +7,7 @@ import type { TftpCommand, TftpState, TftpUpdate } from './tftp-api'
 import type { SerialCommand, SerialEvent, SerialResult } from './serial-api'
 import type { ValidatorCommand, ValidatorState } from './validator-api'
 import type { MailCommand, MailState, InboxCommand, InboxState } from './mail-api'
+import type { NotesCommand, NotesResult } from './notes-api'
 export type ScreenRequest = { id: string; sessionId: string; cancel?: boolean; automatic?: boolean }
 export type FileProgress = {
   id: string
@@ -28,6 +29,7 @@ export type Action =
   | 'tftp'
   | 'validator'
   | 'mail'
+  | 'notes'
   | 'terminal'
   | 'codex'
   | 'mcp'
@@ -45,6 +47,8 @@ export interface Client {
   onInboxUpdate(cb: (state: InboxState) => void): void
   onInboxOpen(cb: (id: string, uid: number) => void): void
   mail(command: MailCommand): Promise<MailState>
+  notes(command: NotesCommand): Promise<NotesResult>
+  notePending(pending: boolean): void
   validator(command: ValidatorCommand): Promise<ValidatorState>
   onValidator(cb: (state: ValidatorState) => void): void
   serial(command: SerialCommand): Promise<SerialResult>

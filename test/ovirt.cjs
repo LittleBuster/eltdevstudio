@@ -226,7 +226,7 @@ async function exercise(step, { running, stopped, password, invalid, token, orig
     await until(() => innerWidth === width, 'Resize to ' + width)
     const header = [...document.querySelectorAll('header > :is(button, #tabs)')]
     const panels = [...document.querySelectorAll('body > nav > button')].slice(-4)
-    check(header.map((e) => e.id).join() === 'connections,tftp,validator,terminal,mail,tabs', 'Header order')
+    check(header.map((e) => e.id).join() === 'connections,tftp,validator,terminal,mail,notes,tabs', 'Header order')
     check(panels.map((e) => e.id).join() === 'clipboard,mcp,codex,settings', 'Session toolbar order')
     const reachable = (button) => {
       const { x, y, width, height } = button.getBoundingClientRect()
@@ -251,8 +251,8 @@ async function exercise(step, { running, stopped, password, invalid, token, orig
     }
     const tabs = get('#tabs')
     const fixed = header.slice(0, -1).map((button) => button.getBoundingClientRect().left)
-    check(get('#mail').getBoundingClientRect().right < tabs.getBoundingClientRect().left &&
-      tabs.getBoundingClientRect().right <= innerWidth, 'VM tabs fit after Terminal')
+    check(get('#notes').getBoundingClientRect().right < tabs.getBoundingClientRect().left &&
+      tabs.getBoundingClientRect().right <= innerWidth, 'VM tabs fit after Notes')
     check(reachable(get('#tabs .select-tab')) && reachable(get('#tabs .close-tab')), 'Active VM tab is accessible')
     const copies = Array.from({ length: 12 }, () => tabs.firstElementChild.cloneNode(true))
     tabs.append(...copies)

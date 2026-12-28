@@ -56,6 +56,7 @@ import { createConnections } from './ovirt'
 import { createTftpPage } from './tftp'
 import { createValidatorPage, validatorIcons } from './validator'
 import { createMailPage, mailIcons } from './mail'
+import { createNotesPage, notesIcons } from './notes'
 import { createTerminalPage, terminalIcons } from './terminal'
 import type { FileTransfer } from '../shared'
 import { hostName, shiftCommandKey, commandKey, fullscreenKey } from './platform.ts'
@@ -83,7 +84,7 @@ const tabs: Tab[] = []
 let active: Tab | undefined
 let panel: Panel | undefined
 let codexMain = false
-const tools = ['tftp', 'validator', 'terminal', 'mail'] as const
+const tools = ['tftp', 'validator', 'terminal', 'mail', 'notes'] as const
 type ToolPage = typeof tools[number]
 let toolPage: ToolPage | undefined
 let vmOnly = false
@@ -131,6 +132,7 @@ createIcons({
     ...terminalIcons,
     ...validatorIcons,
     ...mailIcons,
+    ...notesIcons,
     Activity,
     Camera,
     Check,
@@ -236,6 +238,7 @@ const buffer = createBufferPanel({
 const tftp = createTftpPage(bytes, closeMenus)
 const terminal = createTerminalPage(bytes, closeMenus)
 const mail = createMailPage(bytes, closeMenus)
+const notes = createNotesPage(() => showPage('notes'))
 const validator = createValidatorPage(bytes, closeMenus, () => showPage('tftp'))
 function showPage(next?: ToolPage) {
   if (toolPage === next) return
@@ -252,6 +255,7 @@ function showPage(next?: ToolPage) {
   validator.show(next === 'validator')
   terminal.show(next === 'terminal')
   mail.show(next === 'mail')
+  notes.show(next === 'notes')
   codex.show(!on && (codexMain || panel === 'codex'))
   active?.viewer.setVisible(!on && !codexMain)
   if (next === 'terminal') terminal.focus()
@@ -1045,6 +1049,7 @@ bridge.onAction((action) => {
     case 'tftp':
     case 'validator':
     case 'mail':
+    case 'notes':
     case 'terminal':
       showPage(toolPage === action ? undefined : action)
       break

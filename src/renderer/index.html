@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="./terminal.css">
   <link rel="stylesheet" href="./validator.css">
   <link rel="stylesheet" href="./mail.css">
+  <link rel="stylesheet" href="./notes.css">
   <script defer src="./ui.js"></script>
 </head>
 <body>
@@ -34,6 +35,9 @@
     </button>
     <button id="mail" title="Почта (⇧⌘E)" aria-pressed="false" aria-controls="mail-page">
       <i data-lucide="mail"></i>Почта<span id="mail-indicator" hidden></span>
+    </button>
+    <button id="notes" title="Заметки (⇧⌘N)" aria-pressed="false" aria-controls="notes-page">
+      <i data-lucide="notebook-pen"></i>Заметки<span id="notes-indicator" hidden></span>
     </button>
     <div id="tabs" role="group" aria-label="Вкладки виртуальных машин"></div>
     <div class="space"></div>
@@ -718,6 +722,80 @@
         <div class="tf-empty" id="tftp-log-empty"><i data-lucide="list-checks"></i><p>Здесь появятся последние 100 операций</p></div>
       </section>
     </div>
+  </section>
+  <section id="notes-page" aria-label="Заметки" hidden>
+    <div class="notes-head">
+      <h2>Заметки</h2>
+      <div id="notes-location"></div>
+      <button id="notes-refresh" title="Обновить список с диска" hidden><i data-lucide="refresh-cw"></i></button>
+      <div class="space"></div>
+      <button id="notes-new" class="primary" hidden><i data-lucide="plus"></i>Новая заметка</button>
+      <button id="notes-back" title="Вернуться к рабочему месту"><i data-lucide="x"></i></button>
+    </div>
+    <div id="notes-problem" role="alert" hidden>
+      <span></span>
+      <button id="notes-copy">Сохранить копию</button>
+      <button id="notes-discard">Отменить правки</button>
+      <button id="notes-dismiss" title="Закрыть сообщение"><i data-lucide="x"></i></button>
+    </div>
+    <div id="notes-setup" class="notes-empty">
+      <i data-lucide="notebook-pen"></i>
+      <h2>Где хранить заметки?</h2>
+      <p>Выберите папку на компьютере. Заметки в формате Markdown и TXT откроются вместе с подпапками.</p>
+      <button id="notes-choose" class="primary"><i data-lucide="folder-open"></i><span>Выбрать папку</span></button>
+    </div>
+    <div id="notes-work" hidden>
+      <section class="notes-tree" aria-label="Группировка заметок">
+        <button id="notes-all"><i data-lucide="files"></i>Все заметки<small></small></button>
+        <button id="notes-root"><i data-lucide="inbox"></i>Без папки<small></small></button>
+        <div class="notes-tree-head">
+          <h3>Папки</h3>
+          <div class="space"></div>
+          <button id="notes-edit-folder" title="Переименовать папку" hidden><i data-lucide="pencil"></i></button>
+          <button id="notes-delete-folder" title="Удалить пустую папку" hidden><i data-lucide="trash-2"></i></button>
+          <button id="notes-new-folder" title="Создать папку"><i data-lucide="folder-plus"></i></button>
+        </div>
+        <div id="notes-folders"></div>
+      </section>
+      <section class="notes-index" aria-label="Список заметок">
+        <label class="notes-search"><i data-lucide="search"></i><input id="notes-search" type="search" aria-label="Поиск по названию" placeholder="Поиск по названию" spellcheck="false"></label>
+        <div id="notes-list"></div>
+      </section>
+      <div id="notes-blank" class="notes-empty">
+        <i data-lucide="file-pen-line"></i><h2></h2><p></p>
+      </div>
+      <section id="notes-document" aria-label="Текст заметки" hidden>
+        <div class="notes-bar">
+          <i data-lucide="folder"></i><span id="notes-path"></span>
+          <button id="notes-preview" aria-pressed="false"><i data-lucide="eye"></i><span>Просмотр</span></button>
+          <div class="divider"></div>
+          <button id="notes-rename" title="Переименовать заметку"><i data-lucide="pencil"></i></button>
+          <button id="notes-move" title="Переместить в папку"><i data-lucide="folder-input"></i></button>
+          <button id="notes-delete" title="Удалить заметку"><i data-lucide="trash-2"></i></button>
+        </div>
+        <h1 id="notes-title"></h1>
+        <textarea id="notes-editor" aria-label="Редактор заметки" placeholder="Начните писать…" spellcheck="false"></textarea>
+        <div id="notes-rendered" class="cx-markdown" tabindex="0" hidden></div>
+        <div class="notes-meta">
+          <span id="notes-format"></span><span id="notes-size"></span>
+          <div class="space"></div><span id="notes-status" role="status"></span>
+          <button id="notes-save" title="Сохранить (⌘S)"><i data-lucide="save"></i></button>
+        </div>
+      </section>
+    </div>
+    <dialog id="notes-dialog" aria-labelledby="notes-heading">
+      <form>
+        <h2 id="notes-heading"></h2>
+        <p id="notes-hint"></p>
+        <input id="notes-name" aria-label="Название" autocomplete="off" placeholder="Название" spellcheck="false">
+        <div id="notes-destinations" role="group" aria-label="Выберите папку" hidden></div>
+        <p id="notes-error" role="alert" hidden></p>
+        <div class="notes-actions">
+          <button type="button" class="secondary" id="notes-cancel">Отмена</button>
+          <button class="primary" type="submit" id="notes-confirm"></button>
+        </div>
+      </form>
+    </dialog>
   </section>
   <section id="mail-page" aria-label="Почта" hidden>
     <div class="mail-head">

@@ -66,7 +66,7 @@ await Promise.all([
   copyFile('src/renderer/splash.css', 'dist/splash.css'),
   copyFile(serialAddon, 'dist/serialport.node'),
   copyFile('node_modules/@xterm/xterm/css/xterm.css', 'dist/xterm.css'),
-  ...['style.css', 'buffer.css', 'codex.css', 'projects.css', 'activity.css', 'ovirt.css', 'tftp.css', 'terminal.css', 'validator.css', 'mail.css'].map(
+  ...['style.css', 'buffer.css', 'codex.css', 'projects.css', 'activity.css', 'ovirt.css', 'tftp.css', 'terminal.css', 'validator.css', 'mail.css', 'notes.css'].map(
     (name) => copyFile('src/renderer/' + name, 'dist/' + name),
   ),
 ])
