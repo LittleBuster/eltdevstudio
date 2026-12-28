@@ -2,6 +2,7 @@ import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync,
 import { dirname, join, resolve } from 'node:path'
 import { createRequire } from 'node:module'
 import { bundleCodex, verifyBundledCodex } from './prepare-codex.mjs'
+import { copyNodeNotices } from './package-notices.mjs'
 
 process.chdir(resolve(import.meta.dirname, '..'))
 const windows = process.platform === 'win32'
@@ -30,8 +31,7 @@ try {
   for (const file of ['package.json', 'assets/icon.png', 'build/spice.node'])
     copyFileSync(file, join(app, file))
   cpSync('dist', join(app, 'dist'), { recursive: true })
-  for (const lib of ['lucide', '@noble/hashes', 'marked'])
-    copyFileSync(join('node_modules', lib, 'LICENSE'), join(notices, lib.replace('/', '-') + '.txt'))
+  copyNodeNotices(notices)
   const binary = await bundleCodex(resources, notices)
   await verifyBundledCodex(binary)
   if (windows) {

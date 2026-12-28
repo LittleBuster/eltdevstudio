@@ -1,0 +1,221 @@
+header #terminal {
+  flex: none; margin-left: 8px; padding: 0 13px; font-weight: 560; gap: 8px;
+  background: #192630; border-color: #3a505a;
+}
+header #terminal svg { color: var(--mint); width: 18px; height: 18px }
+header #terminal[aria-pressed=true] { border-color: var(--selected); background: var(--soft); color: var(--mint) }
+#terminal-indicator { background: var(--mint); width: 7px; height: 7px; border-radius: 50% }
+@media (max-width: 1050px) {
+  header :is(#terminal,#connections,#codex,#tftp) { padding-inline: 8px; gap: 6px; font-size: 13px }
+  .brand::after { margin-inline: 12px }
+}
+#terminal-page {
+  position: fixed; inset: 49px 0 36px; display: flex;
+  background: var(--bg); font-size: 13px; font-variant-numeric: tabular-nums;
+  --term-bg: #090f15; --term-line: #293943; --term-pad: 18px;
+}
+.fullscreen #terminal-page { bottom: 0 }
+#terminal-page svg { width: 17px; height: 17px; flex: none; stroke-width: 1.8 }
+#terminal-config, .term-console {
+  display: flex; flex-direction: column; min-width: 0; min-height: 0;
+}
+#terminal-config {
+  flex: 0 0 clamp(300px, 24vw, 364px); border-right: 1px solid var(--line); background: #10191f;
+}
+.term-console { flex: 1; background: var(--term-bg) }
+.term-ports-head, .term-toolbar, #terminal-status, #terminal-error, .term-info,
+.term-info > span, .term-field, .term-rate, .term-filter, #terminal-find {
+  display: flex; align-items: center; gap: 9px;
+}
+.term-ports-head, .term-toolbar {
+  flex: none; height: 56px; padding: 0 var(--term-pad);
+}
+.term-ports-head h2, .term-toolbar h2 { font-size: 16px }
+#terminal-count {
+  padding: 2px 7px; font-weight: 560; font-size: 11px; color: #b6c8d3;
+  background: #24333e; border-radius: 6px;
+}
+.term-ports-head button, .term-toolbar button, #terminal-find button, #terminal-error button {
+  min-width: 30px; height: 30px; color: #b9c9d2;
+}
+#terminal-page button:enabled:hover { color: var(--mint) }
+#terminal-refresh { margin-right: -6px }
+#terminal-refresh.scanning svg { animation: spin .75s linear infinite }
+.term-filter, .term-rate, #terminal-query {
+  border-radius: 7px; border: 1px solid #334752; background: #0a1219;
+}
+.term-filter {
+  gap: 7px; color: #95aab7; margin: 0 var(--term-pad) 11px; padding: 0 10px;
+}
+#terminal-page input:not([type=checkbox]) {
+  font-size: 13px; height: 32px; color: var(--text); outline: none; min-width: 0;
+}
+.term-filter input, #terminal-baud { background: transparent; padding: 0; border: none; width: 100% }
+.term-filter:focus-within, .term-rate:focus-within, #terminal-query:focus {
+  border-color: var(--selected); box-shadow: 0 0 0 2px #58efbd14;
+}
+.term-rate:has([aria-invalid=true]) { border-color: var(--alert) }
+#terminal-page input::placeholder { color: #91a5b2 }
+.term-devices {
+  flex: 1; min-height: 0; padding: 0 10px 10px; overflow: auto;
+  scrollbar-width: thin; scrollbar-color: #40545f transparent;
+}
+#terminal-ports { display: grid; gap: 3px }
+#terminal-ports button {
+  justify-content: flex-start; min-width: 0; text-align: left; height: 54px; padding: 6px 11px; gap: 11px;
+}
+#terminal-ports button > span { min-width: 0; display: grid; gap: 3px }
+#terminal-ports strong, #terminal-ports small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+#terminal-ports strong { font-weight: 540 }
+#terminal-ports svg, #terminal-ports small { color: var(--hint) }
+#terminal-ports small { font-size: 11.5px }
+#terminal-ports button:disabled { opacity: .7 }
+#terminal-ports button.in-use::after { content: 'Занят'; color: var(--mint); font-size: 11px; margin-left: auto }
+#terminal-ports button[aria-pressed=true] {
+  color: var(--mint); background: #17352f; border-color: #347e68; opacity: 1;
+}
+#terminal-ports button[aria-pressed=true] svg { color: var(--mint) }
+#terminal-ports button[aria-pressed=true] small { color: #aacdc4 }
+#terminal-no-ports { margin: 12px 10px; text-align: center; color: var(--hint); line-height: 1.6 }
+#terminal-options {
+  padding: 15px var(--term-pad) 0; border-top: 1px solid var(--line); background: #121c24;
+}
+#terminal-options h3 { margin-bottom: 8px; font-size: 14px; font-weight: 600 }
+.term-field { min-height: 39px; justify-content: space-between; color: #c9d6dd }
+.term-field .dropdown { width: 49% }
+.term-field [role=combobox] {
+  height: 31px; font-weight: 480; color: var(--text); background: #192731; border-color: #354853;
+}
+.term-field .dropdown:not(.term-rate) [role=combobox], .term-rate { anchor-name: var(--anchor) }
+.term-field .menu { position-anchor: var(--anchor); color: var(--text); z-index: 8 }
+.term-rate { --anchor: --term-rate; padding-left: 10px; height: 31px; gap: 0 }
+#terminal-page #terminal-baud { height: 28px }
+#terminal-presets { width: 29px; min-width: 29px; background: transparent; border: none; justify-content: center; padding: 0 }
+#terminal-page #terminal-presets svg { width: 15px; height: 15px }
+#terminal-options :disabled { opacity: .7; cursor: default }
+.term-controls { padding: 10px var(--term-pad) 17px; background: #121c24 }
+#terminal-toggle { width: 100%; height: 37px; font-size: 14px }
+#terminal-page #terminal-toggle:enabled:hover { color: #08251d }
+.term-online #terminal-toggle { color: #ffbeb4; background: #43262b; border-color: #b65c51; box-shadow: none }
+#terminal-page.term-online #terminal-toggle:enabled:hover { background: #713831; color: #fff }
+.term-toolbar {
+  gap: 6px; padding-inline: 14px; background: var(--bar); border-bottom: 1px solid var(--line);
+}
+.term-toolbar h2 { margin: 0 10px 0 6px }
+.term-layout { display: flex; padding: 2px; border: 1px solid #344650; border-radius: 8px; background: #0a1219 }
+.term-layout button { height: 26px; border-radius: 5px }
+.term-layout button[aria-pressed=true]:enabled { color: var(--mint); border-color: #346253 }
+#terminal-font {
+  anchor-name: --term-font; gap: 7px; padding: 0 8px; margin-left: 4px; height: 32px;
+  font-weight: 500; background: #192731; color: var(--text);
+}
+#terminal-page #terminal-font svg { width: 15px; color: #b7c8d3 }
+#terminal-font-menu { position-anchor: --term-font }
+.term-toolbar #terminal-settings[aria-expanded=true], .term-toolbar #terminal-search[aria-expanded=true] {
+  color: var(--mint); border-color: #346253; background: var(--soft);
+}
+#terminal-status { color: var(--hint); font-size: 12px; gap: 7px }
+#terminal-status::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: #62727d }
+.term-online #terminal-status { color: var(--mint) }
+.term-online #terminal-status::before { background: currentColor; box-shadow: 0 0 0 4px #58efbd12 }
+#terminal-break { gap: 6px; font-size: 12px; border-color: #394954 }
+.term-toolbar .divider { height: 18px; margin-inline: 6px }
+#terminal-error { background: #381f24; color: #ffc0b7; padding: 6px 14px; border-bottom: 1px solid #694042 }
+#terminal-error button { margin-left: auto }
+.term-tabbar, #terminal-tabs, .term-tab, .term-caption { display: flex; align-items: center }
+.term-tabbar {
+  flex: none; padding: 0 10px; height: 40px; background: #0f181f; border-bottom: 1px solid var(--term-line);
+}
+#terminal-tabs { gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: thin; scrollbar-color: #445963 transparent }
+.term-tab {
+  flex: none; height: 29px; max-width: 222px; padding: 0 3px 0 1px; border: 1px solid transparent;
+  border-radius: 6px; color: #b6c8d3; font-size: 12px;
+}
+.term-tab:hover { background: #192630 }
+.term-tab.is-active { color: var(--mint); background: #15322e; border-color: #32695b }
+.term-tab button { height: 23px; min-width: 22px; border-radius: 4px }
+.term-select { padding-inline: 8px; font-weight: 520 }
+.term-tab .term-select[aria-pressed=true] { border-color: transparent; background: transparent }
+.term-select span:last-child, .term-caption strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+#terminal-page .term-close svg { height: 14px; width: 14px }
+.term-dot { width: 6px; height: 6px; flex: none; border-radius: 50%; background: #5d747e }
+.is-online .term-dot { background: var(--mint) }
+.has-error .term-dot { background: var(--alert) }
+#terminal-add { height: 29px; min-width: 29px; margin-left: 4px; color: #b6c8d3 }
+.term-viewport { flex: 1; position: relative; overflow: hidden; min-height: 0 }
+#terminal-screen {
+  position: absolute; inset: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  gap: 1px; isolation: isolate; background: #384b56;
+}
+#terminal-screen:not([data-layout="1"]) { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+#terminal-screen[data-layout="4"] { grid-template-rows: repeat(2, minmax(0, 1fr)) }
+.term-pane {
+  display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative;
+  background: var(--term-bg); overflow: hidden;
+}
+.term-caption {
+  flex: none; height: 30px; gap: 8px; padding: 0 13px; font-size: 12px; color: #b8cbd7;
+  background: #141f28; border-bottom: 1px solid var(--term-line); cursor: pointer;
+}
+.term-caption strong { font-weight: 540 }
+.term-caption small { margin-left: auto; color: var(--hint); font-size: 11px; white-space: nowrap }
+.term-pane.is-active .term-caption { background: #17352f; color: var(--mint) }
+.term-pane.is-active .term-caption small { color: #b4d9ce }
+#terminal-screen:not([data-layout="1"]) .term-pane.is-active { outline: 1px solid #44cda2; outline-offset: -1px }
+.term-display { flex: 1; min-height: 0; margin: 8px 3px 4px 11px; overflow: hidden }
+[data-layout="1"] .term-display { margin: 12px 3px 6px 15px }
+[data-layout="1"] .term-pane:not(.has-history) .term-caption, [data-layout="1"] .term-empty { display: none }
+.term-pane.has-history .term-caption { background: #19232b; color: #b6c8d3 }
+.term-empty {
+  position: absolute; left: 50%; top: calc(50% + 15px); transform: translate(-50%, -50%);
+  font-weight: 500; color: var(--mint); background: var(--soft); border-color: #346253;
+}
+.term-new { height: auto; order: 4; border: 0; border-radius: 0; background: #10191f; color: var(--hint) }
+.term-new:enabled:hover { background: #10242b }
+#terminal-screen .xterm { height: 100% }
+#terminal-screen .xterm-viewport { background-color: var(--term-bg) }
+#terminal-welcome {
+  position: absolute; inset: 0; display: grid; justify-items: center; align-content: center; text-align: center;
+  background: radial-gradient(ellipse at 50% 45%, #10242b 0, transparent 62%), #0a1219;
+}
+#terminal-welcome > div {
+  display: grid; place-items: center; width: 64px; height: 60px; border-radius: 15px;
+  color: var(--mint); background: #16302f; border: 1px solid #2e6b5b;
+}
+#terminal-welcome svg { width: 32px; height: 32px }
+#terminal-welcome h2 { margin-top: 18px }
+#terminal-welcome p { margin: 9px 16px 0; max-width: 360px; color: #a4b9c4; line-height: 1.6 }
+#terminal-reveal { margin-top: 18px }
+#terminal-find {
+  position: absolute; right: 15px; top: 10px; background: #17252f; padding: 7px; gap: 4px;
+  border: 1px solid #344b58; border-radius: 10px; box-shadow: 0 8px 26px #0006;
+}
+#terminal-query { padding: 0 9px; width: 197px }
+#terminal-matches { color: var(--hint); font-size: 12px; margin-inline: 5px }
+.term-info {
+  flex: none; height: 35px; border-top: 1px solid var(--term-line); padding-inline: 15px;
+  font-size: 12px; background: #101a22; color: #a9bdc9; white-space: nowrap;
+}
+#terminal-page .term-info svg { width: 14px; height: 14px }
+.term-info > span { gap: 4px }
+#terminal-path { display: block; min-width: 0; max-width: 42%; color: #d3e2e8; text-overflow: ellipsis; overflow: hidden; user-select: text }
+#terminal-format, #terminal-size:not(:empty) { border-left: 1px solid #374953; padding-left: 12px; margin-left: 4px }
+.term-rx { color: var(--mint) }
+.term-tx { color: #6cd8ff }
+@media (max-height: 745px) {
+  #terminal-options { padding-top: 9px }
+  #terminal-options h3 { margin-bottom: 4px }
+  .term-ports-head, .term-toolbar { height: 46px }
+  .term-field { min-height: 35px }
+  .term-controls { padding-block: 4px 11px }
+  #terminal-ports button { height: 46px }
+}
+@media (max-width: 1050px) {
+  .term-toolbar h2 { display: none }
+  .term-toolbar { padding-inline: 10px; gap: 4px }
+  .term-toolbar .divider { margin-inline: 3px }
+  #terminal-status { margin-left: 6px; font-size: 11px }
+  .term-tab { max-width: 176px }
+  .term-info { gap: 6px; padding-inline: 10px; font-size: 11px }
+  #terminal-format, #terminal-size:not(:empty) { padding-left: 7px; margin-left: 0 }
+}

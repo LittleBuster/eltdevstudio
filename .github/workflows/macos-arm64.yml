@@ -105,6 +105,7 @@ jobs:
           npm run test:ovirt
           npm run test:projects
           npm run test:tftp
+          npm run test:terminal
       - name: Verify the packaged Mac client
         if: runner.os == 'macOS'
         timeout-minutes: 3
@@ -129,7 +130,7 @@ jobs:
             squashfs-tools gsettings-desktop-schemas patchelf
           npm run appimage
           npm run test:native
-          node --test test/pdf.test.mjs
+          node --test test/pdf.test.mjs test/serial.test.mjs
           xvfb-run -a ./release/*.AppImage --appimage-extract-and-run --no-sandbox --smoke-test
       - name: Test the same AppImage on Arch Linux
         if: runner.os == 'Linux'
@@ -178,7 +179,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm run exe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          node --test test/ovirt-profiles.test.mjs test/tftp-files.test.mjs test/buffer-link.test.mjs test/screen-mcp.test.mjs
+          node --test test/ovirt-profiles.test.mjs test/tftp-files.test.mjs test/buffer-link.test.mjs test/screen-mcp.test.mjs test/serial.test.mjs
       - name: Verify the portable EXE outside MSYS2
         if: runner.os == 'Windows'
         shell: pwsh

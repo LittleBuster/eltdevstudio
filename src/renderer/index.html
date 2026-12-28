@@ -11,6 +11,8 @@
   <link rel="stylesheet" href="./activity.css">
   <link rel="stylesheet" href="./ovirt.css">
   <link rel="stylesheet" href="./tftp.css">
+  <link rel="stylesheet" href="./xterm.css">
+  <link rel="stylesheet" href="./terminal.css">
   <script defer src="./ui.js"></script>
 </head>
 <body>
@@ -24,6 +26,9 @@
     </button>
     <button id="tftp" title="Сервер TFTP (⇧⌘T)" aria-pressed="false" aria-controls="tftp-page">
       <i data-lucide="hard-drive-upload"></i>TFTP<span id="tftp-indicator" hidden></span>
+    </button>
+    <button id="terminal" title="Последовательный терминал (⇧⌘U)" aria-pressed="false" aria-controls="terminal-page">
+      <i data-lucide="terminal"></i>Терминал<span id="terminal-indicator" hidden></span>
     </button>
     <div id="tabs" role="group" aria-label="Вкладки виртуальных машин"></div>
     <div class="space"></div>
@@ -626,6 +631,7 @@
         <div class="block">
           <h3>Сочетания клавиш</h3>
           <div class="row">Чат Codex <kbd>⇧ ⌘ J</kbd></div>
+          <div class="row">Терминал <kbd>⇧ ⌘ U</kbd></div>
           <div class="row">MCP и код <kbd>⇧ ⌘ M</kbd></div>
           <div class="row">Открыть файл <kbd>⌘ O</kbd></div>
           <div class="row">Снимок экрана <kbd>⇧ ⌘ S</kbd></div>
@@ -704,6 +710,92 @@
         <div class="tf-empty" id="tftp-log-empty"><i data-lucide="list-checks"></i><p>Здесь появятся последние 100 операций</p></div>
       </section>
     </div>
+  </section>
+  <section id="terminal-page" aria-label="Последовательный терминал" hidden>
+    <section id="terminal-config" aria-label="Настройки порта">
+      <div class="term-ports-head">
+        <h2>Порты</h2><span id="terminal-count">0</span><div class="space"></div>
+        <button id="terminal-refresh" title="Обновить список портов"><i data-lucide="refresh-cw"></i></button>
+      </div>
+      <label class="term-filter">
+        <i data-lucide="search"></i><input id="terminal-filter" type="search" aria-label="Поиск порта" placeholder="Поиск порта или устройства" autocomplete="off">
+      </label>
+      <div class="term-devices">
+        <div id="terminal-ports" role="group" aria-label="Доступные порты"></div>
+        <p id="terminal-no-ports" hidden></p>
+      </div>
+      <div id="terminal-options">
+        <h3>Параметры подключения</h3>
+        <div class="term-field">
+          <label for="terminal-baud">Скорость, бод</label>
+          <div class="dropdown term-rate">
+            <input id="terminal-baud" type="text" inputmode="numeric" maxlength="7" autocomplete="off" spellcheck="false">
+            <button id="terminal-presets" role="combobox" aria-controls="terminal-presets-menu" aria-expanded="false" title="Стандартные скорости" aria-label="Стандартные скорости"><span hidden></span><i data-lucide="chevron-down"></i></button>
+            <div class="menu" id="terminal-presets-menu" role="listbox" aria-label="Скорость в бодах" hidden></div>
+          </div>
+        </div>
+        <div id="terminal-fields"></div>
+        <label class="term-field" title="Показывать на экране ввод с клавиатуры, если устройство не возвращает его само">
+          Локальное эхо<input id="terminal-echo" type="checkbox" role="switch">
+        </label>
+      </div>
+      <div class="term-controls">
+        <button id="terminal-toggle" class="primary" disabled><i data-lucide="plug"></i><span>Подключить</span></button>
+      </div>
+    </section>
+    <section class="term-console" aria-label="Консоль устройства">
+      <div class="term-toolbar">
+        <button id="terminal-settings" title="Порты и параметры" aria-controls="terminal-config" aria-expanded="true"><i data-lucide="panel-left"></i></button>
+        <h2>Терминал</h2>
+        <span id="terminal-status" role="status">Нет подключения</span><div class="space"></div>
+        <div class="term-layout" role="group" aria-label="Раскладка терминалов">
+          <button id="terminal-layout-1" title="Один терминал" aria-pressed="true"><i data-lucide="square"></i></button>
+          <button id="terminal-layout-2" title="Два терминала рядом" aria-pressed="false"><i data-lucide="columns-2"></i></button>
+          <button id="terminal-layout-4" title="Четыре терминала (2 × 2)" aria-pressed="false"><i data-lucide="grid-2x2"></i></button>
+        </div>
+        <div class="dropdown term-font">
+          <button id="terminal-font" role="combobox" aria-controls="terminal-font-menu" aria-expanded="false" title="Размер шрифта во всех терминалах" aria-label="Размер шрифта в пикселях"><i data-lucide="type"></i><span></span><i data-lucide="chevron-down"></i></button>
+          <div class="menu" id="terminal-font-menu" role="listbox" aria-label="Размер шрифта в пикселях" hidden></div>
+        </div>
+        <span class="divider"></span>
+        <button id="terminal-break" title="Отправить сигнал BREAK" disabled><i data-lucide="activity"></i>Break</button>
+        <span class="divider"></span>
+        <button id="terminal-search" title="Найти в терминале (⌘F)" aria-expanded="false" aria-controls="terminal-find" disabled><i data-lucide="search"></i></button>
+        <button id="terminal-clear" title="Очистить экран и историю" disabled><i data-lucide="eraser"></i></button>
+        <button id="terminal-fullscreen" title="На весь экран"><i data-lucide="maximize"></i></button>
+        <button id="terminal-back" title="Вернуться к рабочему месту"><i data-lucide="x"></i></button>
+      </div>
+      <div class="term-tabbar">
+        <div id="terminal-tabs" role="group" aria-label="Вкладки портов"></div>
+        <button id="terminal-add" title="Новый терминал"><i data-lucide="plus"></i></button>
+      </div>
+      <div id="terminal-error" role="alert" hidden>
+        <i data-lucide="triangle-alert"></i><span></span><button title="Скрыть сообщение"><i data-lucide="x"></i></button>
+      </div>
+      <div class="term-viewport">
+        <div id="terminal-screen"></div>
+        <div id="terminal-welcome">
+          <div><i data-lucide="terminal"></i></div>
+          <h2>Последовательный порт</h2>
+          <p>Выберите порт и скорость подключения.<br>Для работы с консолью виртуальная машина не нужна.</p>
+          <button id="terminal-reveal" class="secondary" hidden>Показать порты</button>
+        </div>
+        <div id="terminal-find" hidden>
+          <input id="terminal-query" type="search" placeholder="Найти в терминале" aria-label="Найти в терминале" autocomplete="off" spellcheck="false">
+          <span id="terminal-matches"></span>
+          <button id="terminal-prev" title="Предыдущее совпадение (Shift + Enter)"><i data-lucide="arrow-up"></i></button>
+          <button id="terminal-next" title="Следующее совпадение (Enter)"><i data-lucide="arrow-down"></i></button>
+          <button id="terminal-dismiss" title="Закрыть поиск (Esc)"><i data-lucide="x"></i></button>
+        </div>
+      </div>
+      <div class="term-info">
+        <i data-lucide="cable"></i><span id="terminal-path"></span>
+        <span id="terminal-format"></span><div class="space"></div>
+        <span class="term-rx" title="Принято"><i data-lucide="arrow-down"></i>RX <span id="terminal-rx">0 Б</span></span>
+        <span class="term-tx" title="Передано"><i data-lucide="arrow-up"></i>TX <span id="terminal-tx">0 Б</span></span>
+        <span id="terminal-size"></span>
+      </div>
+    </section>
   </section>
   <footer>
     <span class="dot" id="spice-led"></span>SPICE

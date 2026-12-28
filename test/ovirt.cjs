@@ -169,8 +169,8 @@ async function exercise(step, { running, stopped, password, invalid, token, orig
     check(!document.body.innerText.includes('ticket-'), 'Secret in UI')
   }
   if (step === 'form' || step === 'removed') {
-    const header = [...document.querySelectorAll('header #tabs, header #tftp, header #codex, header #connections')]
-    check(header.map((e) => e.id).join() === 'connections,codex,tftp,tabs', 'Header order')
+    const header = [...document.querySelectorAll('header #tabs, header #terminal, header #tftp, header #codex, header #connections')]
+    check(header.map((e) => e.id).join() === 'connections,codex,tftp,terminal,tabs', 'Header order')
     click('#connections')
     await until(() => visible('#ovirt-address'), 'New server form')
     check(!(await state()).length && !get('#ovirt-password').value, 'Empty server list')

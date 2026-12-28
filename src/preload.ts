@@ -1,6 +1,11 @@
 import { contextBridge, ipcRenderer as ipc, webUtils } from 'electron'
 import type { Client } from './shared'
 const api: Client = {
+  serial: (command) => ipc.invoke('serial', command),
+  onSerial: (cb) => {
+    ipc.on('serial-event', (_, event) => cb(event))
+  },
+  closeWindow: () => ipc.send('close-window'),
   tftp: (command) => ipc.invoke('tftp', command),
   onTftp: (cb) => {
     ipc.on('tftp-state', (_, state) => cb(state))

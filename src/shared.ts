@@ -4,6 +4,7 @@ import type { ChatRequest, ChatState, ChatEvent, ChatFile, AppUpdate } from './c
 import type { VmInput } from './vm-input'
 import type { OvirtRequest, OvirtState } from './ovirt-api'
 import type { TftpCommand, TftpState, TftpUpdate } from './tftp-api'
+import type { SerialCommand, SerialEvent, SerialResult } from './serial-api'
 export type ScreenRequest = { id: string; sessionId: string; cancel?: boolean; automatic?: boolean }
 export type FileProgress = {
   id: string
@@ -23,6 +24,7 @@ export type VmInputRequest = { id: string; sessionId: string } & (
 export type Action =
   | 'connections'
   | 'tftp'
+  | 'terminal'
   | 'codex'
   | 'mcp'
   | 'clipboard'
@@ -35,6 +37,9 @@ export type Action =
   | 'zoom-out'
   | 'zoom-fit'
 export interface Client {
+  serial(command: SerialCommand): Promise<SerialResult>
+  onSerial(cb: (event: SerialEvent) => void): void
+  closeWindow(): void
   tftp(command: TftpCommand): Promise<TftpState>
   onTftp(cb: (state: TftpUpdate) => void): void
   ovirt(request: OvirtRequest): Promise<OvirtState>

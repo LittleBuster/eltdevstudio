@@ -25,12 +25,18 @@
     "test:fullhd": "electron test/fullhd.cjs",
     "test:panel": "node test/panel-resize.cjs",
     "test:tftp": "node test/tftp-ui.cjs",
+    "test:terminal": "node test/terminal-ui.cjs",
     "test:ovirt": "node test/ovirt.cjs && node test/ovirt-https.cjs",
     "test:projects": "node test/project-sidebar.cjs"
   },
   "devDependencies": {
     "@noble/hashes": "1.8.2",
+    "@serialport/bindings-cpp": "13.0.1",
+    "@serialport/stream": "13.0.0",
     "@types/node": "24.19.5",
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/addon-search": "0.16.0",
+    "@xterm/xterm": "6.0.0",
     "electron": "45.8.2",
     "esbuild": "0.28.2",
     "lucide": "1.96.0",

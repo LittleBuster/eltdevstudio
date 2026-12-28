@@ -16,6 +16,7 @@ import { createRequire } from 'node:module'
 import { macArch } from '../native/macos-arch.mjs'
 import { bundleSpice } from './bundle-spice.mjs'
 import { bundleCodex, verifyBundledCodex } from './prepare-codex.mjs'
+import { copyNodeNotices } from './package-notices.mjs'
 
 const run = (tool, ...args) => execFileSync(tool, args, { encoding: 'utf8' }).trim()
 
@@ -71,13 +72,17 @@ try {
   copyFileSync('assets/icon.png', join(payload, 'assets/icon.png'))
   copyFileSync('package.json', join(payload, 'package.json'))
   cpSync('dist', join(payload, 'dist'), { recursive: true })
+  const serialAddon = join(payload, 'dist/serialport.node')
+  // SerialPort ships a universal macOS addon. Sign only the slice in this DMG.
+  if (run('lipo', '-archs', serialAddon) !== macArch)
+    run('lipo', serialAddon, '-thin', macArch, '-output', serialAddon)
+  verifyArch(serialAddon)
+  run('codesign', '--force', '--sign', '-', serialAddon)
   mkdirSync(notices)
   for (const file of ['LICENSE', 'LICENSES.chromium.html']) {
     copyFileSync(resolve(electronApp, '..', file), join(notices, file))
   }
-  copyFileSync('node_modules/lucide/LICENSE', join(notices, 'lucide.txt'))
-  copyFileSync('node_modules/@noble/hashes/LICENSE', join(notices, 'noble-hashes.txt'))
-  copyFileSync('node_modules/marked/LICENSE', join(notices, 'marked.txt'))
+  copyNodeNotices(notices)
   const codex = await bundleCodex(resources, notices)
   const minimum = bundleSpice(join(payload, 'build'), notices)
   verifyArch(join(payload, 'build/spice.node'))
@@ -125,6 +130,7 @@ try {
     ],
   })
   run('codesign', '--verify', '--deep', '--strict', app)
+  run('codesign', '--verify', '--strict', serialAddon)
   run('codesign', '--verify', '--strict', pdfReader)
   // The host's ad hoc signing must leave OpenAI's original signature intact.
   await verifyBundledCodex(codex)

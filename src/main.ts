@@ -17,6 +17,7 @@ import type { UtilityProcess, MenuItemConstructorOptions } from 'electron'
 import { createHost } from './buffer/host.ts'
 import { createFileTransfers } from './file-transfer.ts'
 import { createTftp } from './tftp/service.ts'
+import { createSerial } from './serial/service.ts'
 import type { TftpState } from './tftp-api.ts'
 import { createChat } from './codex/chat.ts'
 import { createScreenRequests, createVmInputRequests } from './codex/screen.ts'
@@ -106,6 +107,7 @@ const fileTransfers = createFileTransfers({
 })
 let ovirt: OvirtManager | undefined
 let tftp: ReturnType<typeof createTftp> | undefined
+let serial: ReturnType<typeof createSerial> | undefined
 let bufferHost: ReturnType<typeof createHost> | undefined
 let chat: ReturnType<typeof createChat> | undefined
 let appUpdater: ReturnType<typeof createAppUpdater> | undefined
@@ -294,6 +296,8 @@ function stop(tab: Entry) {
   }, 1200).unref()
 }
 function clear() {
+  serial?.close()
+  serial = undefined
   tftp?.close()
   tftp = undefined
   ovirt?.close()
@@ -575,7 +579,7 @@ function menu() {
           {
             label: 'Закрыть вкладку',
             accelerator: 'CmdOrCtrl+W',
-            click: () => (tabs.size ? emit('action', 'close') : win?.close()),
+            click: () => (ready ? emit('action', 'close') : win?.close()),
           },
         ],
       },
@@ -601,6 +605,7 @@ function menu() {
           item('Buffer512 и MCP', 'Cmd+Shift+M', 'mcp'),
           item('Чат Codex', 'Cmd+Shift+J', 'codex'),
           item('Сервер TFTP', 'Cmd+Shift+T', 'tftp'),
+          item('Терминал', 'Cmd+Shift+U', 'terminal'),
           item('Буфер обмена', 'Cmd+Shift+C', 'clipboard'),
           { label: 'Полноэкранный режим', accelerator: macOS ? 'Ctrl+Cmd+F' : 'F11', click: toggle },
         ],
@@ -642,6 +647,10 @@ function create() {
   win = w
   if (saved) app.once('before-quit', saved.watch(w))
   const wc = w.webContents
+  wc.on('did-start-loading', () => {
+    serial?.close()
+    serial = undefined
+  })
   wc.setWindowOpenHandler(() => ({ action: 'deny' }))
   wc.on('will-navigate', (e) => e.preventDefault())
   wc.session.setPermissionRequestHandler((sender, permission, cb) =>
@@ -700,6 +709,9 @@ on('ready', () => {
   checkAtStartup = undefined
 })
 on('open', choose)
+on('close-window', () => {
+  if (!tabs.size) win?.close()
+})
 on('send-file', fileTransfers.send)
 on('cancel-file', fileTransfers.cancel)
 on('drop', (files: string[]) => {
@@ -733,6 +745,17 @@ on('clipboard', (id: string, value: boolean) => {
   }
 })
 on('fullscreen', toggle)
+ipcMain.handle('serial', (event, cmd) => {
+  if (!ready || !win || event.sender !== win.webContents || event.senderFrame !== event.sender.mainFrame)
+    throw Error('Недоступный запрос к порту.')
+  if (!serial) {
+    const service = createSerial((message) => {
+      if (service === serial) emit('serial-event', message)
+    })
+    serial = service
+  }
+  return serial.request(cmd)
+})
 function tftpService() {
   let lastFiles: TftpState['files'] | undefined
   return createTftp({
