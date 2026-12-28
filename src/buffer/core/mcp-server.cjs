@@ -69,6 +69,7 @@ function serveMcp({version,tools,call,input=process.stdin,output=process.stdout}
       active=null;
     }
     if(!signal.aborted)send({id,result});
+    else if(!closed && job.next)void invoke(job.next.id,job.next.params,job.next.token);
   }
 
   function dispatch(msg){
@@ -79,11 +80,14 @@ function serveMcp({version,tools,call,input=process.stdin,output=process.stdout}
     if(id===undefined){
       if(!object(params))return;
       if(method==='notifications/initialized' && phase==='negotiated')phase='ready';
-      if(method==='notifications/cancelled' && active && params.requestId===active.id &&
-         (params.reason===undefined||typeof params.reason==='string'))cancel();
+      if(method==='notifications/cancelled' && active &&
+         (params.reason===undefined||typeof params.reason==='string')){
+        if(params.requestId===active.id)cancel();
+        else if(active.next && params.requestId===active.next.id)active.next=undefined;
+      }
       return;
     }
-    if(active?.id===id)return fail(id,-32600,'Duplicate request ID');
+    if(active?.id===id||active?.next?.id===id)return fail(id,-32600,'Duplicate request ID');
     if(!object(params)||('_meta' in params&&!object(params._meta)))return invalid(id);
     if(method==='ping')return send({id,result:{}});
     if(method==='initialize'){
@@ -108,6 +112,12 @@ function serveMcp({version,tools,call,input=process.stdin,output=process.stdout}
        (params.name===attachmentTool.name&&!validAttachmentArgs(params.arguments))||
        Object.keys(params).some(k=>!['name','arguments','_meta'].includes(k))||
        (token!==undefined&&!identifier(token)))return invalid(id);
+    // Cancellation has no stdio reply. Hold one successor until the IPC
+    // response to the cancelled call has drained from the shared transport.
+    if(active?.controller.signal.aborted && !active.next){
+      active.next={id,params,token};
+      return;
+    }
     if(active)return send({id,result:toolResult('Дождись завершения предыдущего запроса.',true)});
     void invoke(id,params,token);
   }
