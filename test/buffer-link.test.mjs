@@ -537,8 +537,11 @@ test('stdio calls and cancellation traverse private local IPC with the requested
   await until(async () => (await request('state')).busy)
   assert.ok(replies.some((reply) => reply.params?.progressToken === 17))
   send({ method: 'notifications/cancelled', params: { requestId: 5 } })
-  await until(async () => !(await request('state')).busy)
-  assert.equal((await ask(6, 'project_status')).isError, false)
+  // The next request can arrive before IPC has returned the cancelled call.
+  const status = await ask(6, 'project_status')
+  assert.equal(status.isError, false, status.content[0].text)
+  assert.match(status.content[0].text, /SPICE/)
+  assert.equal((await request('state')).busy, false)
   assert.ok(!replies.some((reply) => reply.id === 5))
   assert.deepEqual(frames, [])
   const { entries } = await request('state')
@@ -546,6 +549,50 @@ test('stdio calls and cancellation traverse private local IPC with the requested
   assert.ok(!JSON.stringify(entries).includes('int hidden;'))
   client.close()
   await until(async () => (await request('state')).clients === 0)
+})
+
+test('stdio holds only one successor and drops it on cancellation or shutdown', async () => {
+  for (const shutdown of [false, true]) {
+    const input = new PassThrough(), output = new PassThrough()
+    const replies = [], calls = []
+    const gate = Promise.withResolvers()
+    output.on('data', frame => replies.push(JSON.parse(frame)))
+    const server = core.serveMcp({
+      input, output, version: 'test', tools: core.allTools,
+      call(name) {
+        calls.push(name)
+        return gate.promise
+      },
+    })
+    const send = msg => input.write(JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\n')
+    const call = (id, name) => send({ id, method: 'tools/call', params: { name } })
+    const cancel = requestId => send({ method: 'notifications/cancelled', params: { requestId } })
+    send({ id: 1, method: 'initialize', params: {
+      protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'test', version: '1' },
+    } })
+    send({ method: 'notifications/initialized' })
+    call(2, 'check_connection')
+    call(3, 'project_status')
+    cancel(2)
+    call(4, 'project_status')
+    send({ id: 4, method: 'ping' })
+    call(5, 'project_status')
+    send({ id: 6, method: 'ping' })
+    if (shutdown) {
+      input.end()
+      await server
+    } else cancel(4)
+    gate.resolve('cancelled')
+    await gate.promise
+    if (!shutdown) input.end()
+    await server
+    assert.deepEqual(calls, ['check_connection'])
+    assert.deepEqual(replies.map(r => r.id), [1, 3, 4, 5, 6])
+    assert.equal(replies[1].result.isError, true)
+    assert.equal(replies[2].error.code, -32600)
+    assert.equal(replies[3].result.isError, true)
+    assert.deepEqual(replies[4].result, {})
+  }
 })
 
 test('approval groups cover all 93 tools with batch_query restricted to both read groups', () => {
