@@ -9,6 +9,7 @@ const stages = {
   tftp: 'Восстановление сервера TFTP…',
   ovirt: 'Подключение к oVirt и загрузка списка ВМ…',
   vm: 'Ожидание изображения виртуальной машины…',
+  buffer: 'Подключение к Buffer512 на ВМ…',
   runtime: 'Проверка обновлений Codex…',
   chat: 'Подключение к Codex и загрузка чатов…',
   app: 'Проверка обновлений приложения…',
@@ -32,7 +33,7 @@ export type StartupView = {
 export function startupProgress(send: (view: StartupView) => void) {
   const steps: StartupView['steps'] = {
     ui: 'running', local: 'running', runtime: 'waiting', app: 'waiting',
-    chat: 'waiting', tftp: 'waiting', ovirt: 'waiting', vm: 'waiting',
+    chat: 'waiting', tftp: 'waiting', ovirt: 'waiting', vm: 'waiting', buffer: 'waiting',
   }
   const keys = Object.keys(stages) as Step[]
   const pending = new Set<string>()

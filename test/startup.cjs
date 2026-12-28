@@ -37,12 +37,12 @@ async function configure(profile) {
 }
 
 async function launch() {
-  const phases = ['restore', 'empty']
+  const phases = ['restore', 'buffer', 'empty']
   if (process.platform === 'darwin') phases.push('update')
   for (const phase of phases) {
     const profile = mkdtempSync(prefix)
     try {
-      if (phase === 'restore') {
+      if (phase === 'restore' || phase === 'buffer') {
         const legacy = join(profile, legacyName)
         mkdirSync(legacy)
         await configure(legacy)
@@ -64,10 +64,11 @@ if (!process.versions.electron) {
 
 const { app, net, safeStorage, screen, utilityProcess } = require('electron')
 const [phase, profile] = process.argv.slice(-2)
+const withVm = phase === 'restore' || phase === 'buffer'
 assert.ok(profile.startsWith(prefix), 'Run with node test/startup.cjs')
 // Mirror the renamed package's default paths, plus a custom profile for the updater.
 const initialPath = phase === 'update' ? profile : join(profile, productName)
-if (phase === 'restore') mkdirSync(initialPath)
+if (withVm) mkdirSync(initialPath)
 app.setName(productName)
 app.setPath('appData', profile)
 app.setPath('userData', initialPath)
@@ -138,13 +139,17 @@ net.fetch = async (url) => {
 
 // Hold the actual first frame until the hidden renderer has connected and the other services have settled.
 const connected = Promise.withResolvers()
+const commands = []
+let register = ''
 utilityProcess.fork = () => {
   const worker = new EventEmitter()
   worker.postMessage = (message, ports) => {
+    if (message.kind === 'clipboard' || message.kind === 'send') commands.push(message)
+    if (message.kind === 'send') register = message.text
     if (message.kind !== 'start') return
     assert.equal(message.options.password, 'ticket')
     ports[0].postMessage({ type: 'connected' })
-    connected.resolve(ports[0])
+    connected.resolve({ port: ports[0], worker })
   }
   return worker
 }
@@ -173,7 +178,7 @@ async function verify(main) {
     assert.equal(frame.x, x, 'Splash must be horizontally centered on the main display')
   if (y >= workArea.y && y + frame.height <= workArea.y + workArea.height)
     assert.equal(frame.y, y, 'Splash must be vertically centered on the main display')
-  const expected = phase === 'restore' ? join(profile, legacyName) : initialPath
+  const expected = withVm ? join(profile, legacyName) : initialPath
   assert.equal(app.getPath('userData'), expected)
   assert.equal(app.getPath('sessionData'), expected)
   assert.equal(app.getName(), productName)
@@ -219,30 +224,61 @@ async function verify(main) {
     await preview('download')
     stream.close()
     await until("!document.querySelector('#offer').hidden")
+    assert.equal(await inspect("document.querySelector('[data-step=buffer]').dataset.status"), 'skipped')
     assert.match(await inspect("document.querySelector('#release').textContent"), /0\.4\.8/)
     assert.ok(await inspect("document.querySelector('#transfer').hidden"))
     assert.ok(!shown.includes(main))
     await preview('offer')
     await inspect("document.querySelector('#dismiss').click()")
   }
-  if (phase === 'restore') {
-    const port = await connected.promise
-    await until("document.querySelector('#overall').value === 88 && /изображения/.test(document.querySelector('#stage').textContent)")
+  if (withVm) {
+    const { port, worker } = await connected.promise
+    await until("document.querySelector('#overall').value === 78 && /изображения/.test(document.querySelector('#stage').textContent)")
+    assert.equal(await inspect("document.querySelector('[data-step=buffer]').dataset.status"), 'waiting')
     assert.ok(shown.includes(splash) && !splash.isDestroyed(), 'Splash should still be open')
     assert.ok(!shown.includes(main), 'SPICE connected without a frame must not reveal the main window')
     await preview('startup')
     const server = await js("window.spice.tftp({action:'state'})")
     assert.ok(server.running && server.address === host, server.error)
+    // Guest discovery must start on agent readiness, without opening the MCP panel or waiting for the frame.
+    worker.emit('message', { type: 'agent', connected: true })
+    for (let i = 0; i < 100 && !commands.some(m => m.kind === 'send'); i++) await wait(20)
+    const probe = commands.findIndex(m => m.kind === 'send')
+    assert.ok(probe > 0, 'Expected Buffer512 discovery while the main window is hidden')
+    assert.ok(commands[probe - 1].direct && commands[probe - 1].enabled, 'Expected direct SPICE clipboard')
+    assert.match(commands[probe].text, /^B512 FIND /)
+    assert.ok(!shown.includes(main))
+    if (phase === 'buffer') {
+      const { exchange } = require('../src/buffer/core/mcp-link.cjs')
+      const id = 'abcdefghijklmnop'
+      const board = {
+        async read() { return register },
+        async write(text) {
+          register = text
+          worker.emit('message', { type: 'clipboard', epoch: commands[probe - 1].epoch, text })
+        },
+      }
+      await board.write('B512 EDIT ' + id)
+      const reply = await exchange({ board, id, platform: 'linux', signal: AbortSignal.timeout(5000) }, 'E512')
+      assert.ok(JSON.parse(reply).key)
+      await board.write('B512 ACTIVE ' + id + ' BOTH_GIT')
+      assert.ok(!shown.includes(main))
+    }
     const data = new Uint8Array(64 * 36 * 4)
     for (let i = 1; i < data.length; i += 4) data[i] = 224
     port.postMessage({ type: 'frame', x: 0, y: 0, width: 64, height: 36, w: 64, h: 36, data })
+    // An absent guest app must leave the studio usable after a bounded wait.
+    if (phase === 'restore') {
+      await until("document.querySelector('[data-step=buffer]').dataset.status === 'running'")
+      assert.match(await inspect("document.querySelector('#stage').textContent"), /Buffer512/)
+    }
   }
   for (let i = 0; i < 250 && (!shown.includes(main) || !splash.isDestroyed()); i++) await wait(20)
   assert.equal(shown.length, 2, 'Reveal main exactly once, after showing splash')
   assert.equal(shown[0], splash)
   assert.equal(shown[1], main)
   assert.ok(splash.isDestroyed())
-  assert.equal(logins, phase === 'restore' ? 1 : 0)
+  assert.equal(logins, withVm ? 1 : 0)
   const codex = await js("window.spice.codex({action:'state'})")
   if (phase === 'update') {
     assert.equal(await js("window.spice.appUpdate('state').then(s => s.phase)"), 'idle')
@@ -250,7 +286,13 @@ async function verify(main) {
   }
   if (bundled) assert.equal(codex.status, 'signedOut', 'Codex App Server should have read the empty profile')
   else assert.equal(codex.status, 'error', 'Unreachable Codex must not block startup')
-  if (phase === 'restore') {
+  if (withVm) {
+    const state = await js("window.spice.buffer({action:'state'})")
+    assert.equal(state.auto, phase === 'buffer' ? 'connected' : 'searching')
+    assert.equal(state.session, phase === 'buffer')
+    assert.equal(state.autoCode, undefined)
+    assert.equal(state.invitation, undefined)
+    assert.ok(await js("document.querySelector('#codex-pair').hidden"))
     assert.deepEqual(readdirSync(initialPath), [], 'Do not write a second profile that would shadow existing data on restart')
     // Sample the composited guest, independent of WebGL vs Canvas2D.
     const center = await js(`(() => {

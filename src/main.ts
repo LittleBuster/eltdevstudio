@@ -14,6 +14,7 @@ import {
   shell,
 } from 'electron'
 import type { UtilityProcess, MenuItemConstructorOptions } from 'electron'
+import { setTimeout as delay } from 'node:timers/promises'
 import { createHost } from './buffer/host.ts'
 import { createFileTransfers } from './file-transfer.ts'
 import { createTftp } from './tftp/service.ts'
@@ -209,6 +210,7 @@ function setupChat() {
     open: (url) => shell.openExternal(url),
     notify: (event) => emit('codex-event', event),
     target: () => bufferHost?.target ?? undefined,
+    projectLink: bufferHost?.projectLink,
     invitation: () => bufferHost?.invitation,
     screenSession,
     requestScreen: screens.request,
@@ -241,6 +243,7 @@ function setupBuffer() {
   mkdirSync(root, { recursive: true, mode: 0o700 })
   const host = (bufferHost = createHost({
     root,
+    automatic: {},
     storage,
     version: app.getVersion(),
     path: externalMcpBinary(),
@@ -346,7 +349,10 @@ function clear() {
   tftp = undefined
   ovirt?.close()
   ovirt = undefined
-  for (const entry of tabs.values()) stop(entry)
+  for (const [id, entry] of tabs) {
+    stop(entry)
+    bufferHost?.forget(id)
+  }
   tabs.clear()
   active = ''
   ready = false
@@ -364,6 +370,11 @@ function updateClipboard() {
     t.last = null
     t.child?.postMessage({ kind: 'clipboard', enabled: enabled || direct, direct, epoch: t.epoch })
   }
+}
+function autoBuffer() {
+  const tab = tabs.get(active)
+  if (!directId && tab?.child && tab.agent && tab.clipboardAllowed && !tab.sync)
+    bufferHost?.available(active)
 }
 let polling = false
 async function poll() {
@@ -436,6 +447,7 @@ function launchViewer(id: string, t: Entry, options: Options) {
       t.fileTransfer = t.agent && m.fileTransfer === true && !options.disableFileTransfer
       if (!t.fileTransfer) fileTransfers.lost(child)
       if (!t.agent) bufferHost?.lost(id)
+      else autoBuffer()
     }
     if (m.type === 'clipboard' && t.epoch === m.epoch && typeof m.text === 'string') {
       const length = Buffer.byteLength(m.text)
@@ -460,6 +472,7 @@ function launchViewer(id: string, t: Entry, options: Options) {
       chat?.targetChanged()
       t.enabled = t.agent = t.fileTransfer = false
       t.last = ''
+      autoBuffer()
     }
   })
   child.once('exit', () => {
@@ -470,6 +483,7 @@ function launchViewer(id: string, t: Entry, options: Options) {
     chat?.targetChanged()
     t.enabled = t.agent = t.fileTransfer = false
     t.last = ''
+    autoBuffer()
     emit('ended', id, 'Сеанс SPICE завершился неожиданно. Попробуйте подключиться заново.')
   })
   win.webContents.postMessage('channel', id, [port2])
@@ -782,6 +796,21 @@ async function restoreTftp(): Promise<StartupResult> {
   return state.running ? 'done' : 'skipped'
 }
 
+async function restoreBuffer(): Promise<StartupResult> {
+  // Discovery starts on the agent event, even before the first frame. Limit only
+  // the splash wait. A late agent or a guest started later is still picked up.
+  const deadline = Date.now() + 2200
+  autoBuffer()
+  while (splash && bufferHost) {
+    const tab = tabs.get(directId || active)
+    if (!tab?.child || !tab.clipboardAllowed || tab.sync) break
+    if (bufferHost.auto === 'connected') return 'done'
+    if (bufferHost.auto === 'manual' || Date.now() >= deadline) break
+    await delay(50)
+  }
+  return 'skipped'
+}
+
 async function startServices() {
   startup.status('ui', 'done')
   const services = Promise.all([
@@ -791,7 +820,7 @@ async function startServices() {
       await enqueue([])
       if (!ready) return 'skipped'
       return restoreConnections()
-    }).then(() => startup.waitForFrames()),
+    }).then(() => startup.waitForFrames()).then(() => startup.run('buffer', restoreBuffer)),
     prepareCodex.then(() => startup.run('chat', async () => {
       const state = await chat?.warmup()
       return state === 'ready' ? 'done' : state === 'signedOut' ? 'skipped' : 'warning'
@@ -862,7 +891,9 @@ on('close', (id: string) => {
   const entry = tabs.get(id)
   if (entry) stop(entry)
   tabs.delete(id)
+  bufferHost?.forget(id)
   if (active === id) active = ''
+  autoBuffer()
 })
 on('active', (id: string, value: boolean) => {
   if (!tabs.has(id)) return
@@ -870,6 +901,7 @@ on('active', (id: string, value: boolean) => {
   else if (active === id) active = ''
   chat?.targetChanged()
   updateClipboard()
+  autoBuffer()
 })
 on('screen-reply', screens.reply)
 on('vm-input-reply', vmInputs.reply)
@@ -878,6 +910,7 @@ on('clipboard', (id: string, value: boolean) => {
   if (t) {
     t.sync = !directId && value === true
     updateClipboard()
+    autoBuffer()
   }
 })
 on('fullscreen', toggle)

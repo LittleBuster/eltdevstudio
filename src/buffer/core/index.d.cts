@@ -24,7 +24,20 @@ export type Call = (
   signal: AbortSignal,
   report: (text: string) => void,
 ) => Promise<string>
-export type SessionClient = Call & { active(): boolean; revoke(frame: string): boolean; close(): void }
+export type SessionClient = Call & {
+  active(): boolean
+  access(): 'both' | 'both_git' | 'manual' | undefined
+  owns(id: string): boolean
+  accept(frame: string): boolean
+  heartbeat(signal: AbortSignal): Promise<'alive' | 'missed' | 'skipped'>
+  folders(signal: AbortSignal): Promise<{
+    active: string
+    folders: Array<{ id: string; path: string; git: boolean }>
+  }>
+  selectFolder(id: string, signal: AbortSignal): Promise<void>
+  revoke(frame: string): boolean
+  close(): void
+}
 export type Transfer = (msg: {
   action: string
   text?: string
@@ -44,6 +57,8 @@ export function createSessionClient(
     viewer(): Promise<'detected' | 'not_seen'>
     snapshotOnly: boolean
     sessionEditsOnly: boolean
+    boundProject?: boolean
+    timing?: Record<string, number>
   },
 ): SessionClient
 export function serveMcp(options: { tools: typeof allTools; call: Call; version: string }): Promise<void>

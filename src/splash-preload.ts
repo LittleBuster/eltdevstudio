@@ -36,6 +36,8 @@ window.addEventListener('DOMContentLoaded', () => {
       const status = key === 'runtime' && state.local === 'running' ? 'running' : state[key]
       item.dataset.status = status
       item.title = key === 'chat' && status === 'skipped' ? 'Требуется вход в Codex' : descriptions[status]
+      if (key === 'buffer' && status === 'skipped')
+        item.title = state.vm === 'skipped' ? 'Нет подключённой ВМ' : 'Сеанс Buffer512 пока не установлен'
       item.setAttribute('aria-label', item.textContent + ' · ' + item.title)
     }
     if (download) {

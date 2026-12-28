@@ -351,6 +351,16 @@
           <div id="codex-thread-list"></div>
         </div>
         <div id="codex-chat" hidden>
+          <div id="codex-vm-project" hidden>
+            <div class="mcp-line">
+              <button id="codex-vm-folder" aria-haspopup="dialog" aria-controls="codex-folder-window">
+                <i data-lucide="folder-open"></i><span id="codex-vm-folder-name"></span><i data-lucide="chevron-right"></i>
+              </button>
+              <span id="codex-vm-project-status" role="status"></span>
+              <button id="codex-vm-project-retry" hidden><i data-lucide="refresh-cw"></i>Повторить</button>
+            </div>
+            <div id="codex-vm-project-message" role="status" hidden></div>
+          </div>
           <div id="codex-log">
             <div id="codex-empty">
               <div class="cx-mark"><i data-lucide="square-terminal"></i></div>
@@ -501,7 +511,7 @@
             </div>
             <button id="mcp-connect" class="secondary" disabled>Подключить</button>
           </div>
-          <p id="mcp-link-note">Для прямого обмена откройте файл .vv.</p>
+          <p id="mcp-link-note">Подключите ВМ через oVirt или откройте файл .vv. Studio начнёт поиск Buffer512 автоматически.</p>
         </div>
 
         <div id="mcp-tabs" role="tablist" aria-label="Инструменты Buffer512">
@@ -548,7 +558,7 @@
             <dl class="mcp-metrics" id="mcp-index-stats"></dl>
             <p class="hint" id="mcp-index-date"></p>
           </div>
-          <p class="helper" id="mcp-index-hint">Запустите сессию MCP с доступом к индексу в Buffer512 на Ubuntu. В Codex вызовите <code>project_summary</code>.</p>
+          <p class="helper" id="mcp-index-hint">Включите «Автоприём MCP» для папки в Buffer512 на ВМ. После подключения вызовите <code>project_summary</code> в Codex.</p>
           <div class="block">
             <div class="mcp-line"><h3>Снимок на Mac</h3><div class="space"></div>
               <button id="mcp-forget" class="mcp-danger" hidden><i data-lucide="trash-2"></i>Удалить</button></div>
@@ -1307,6 +1317,28 @@
       <button class="primary" id="guest-image-accept" disabled>Прикрепить</button>
     </div>
   </dialog>
+  <dialog class="mcp-dialog" id="codex-folder-window" aria-labelledby="codex-folder-title">
+    <div class="mcp-line mcp-dialog-head">
+      <i data-lucide="folder-open"></i><h2 id="codex-folder-title">Папка на ВМ</h2>
+      <div class="space"></div><button id="codex-folder-close" title="Закрыть"><i data-lucide="x"></i></button>
+    </div>
+    <div class="cx-folder-binding">
+      <div>
+        <strong id="codex-folder-project"></strong>
+        <bdi id="codex-folder-path"></bdi>
+      </div>
+      <button id="codex-folder-unbind" class="secondary" hidden>Отвязать</button>
+    </div>
+    <p>При открытии любого чата проекта Studio автоматически переключит Buffer512 на привязанную папку.</p>
+    <div class="mcp-line">
+      <h3 id="codex-folder-heading">Разрешённые папки</h3>
+      <bdi id="codex-folder-target"></bdi>
+      <button id="codex-folder-refresh" title="Обновить список папок"><i data-lucide="refresh-cw"></i></button>
+    </div>
+    <div id="codex-folder-info" role="status" hidden></div>
+    <div id="codex-folder-list" role="group" aria-labelledby="codex-folder-heading"></div>
+    <p>В Buffer512 на Ubuntu включите «Автоприём MCP». Для других папок откройте «Папки Studio» → «Добавить папку». Если нужен Git, сначала отметьте «+ Git».</p>
+  </dialog>
   <dialog class="mcp-dialog" id="codex-account-window" aria-labelledby="codex-account-title">
     <div class="mcp-line mcp-dialog-head">
       <i data-lucide="circle-user-round"></i><h2 id="codex-account-title">Аккаунт ChatGPT</h2>
@@ -1419,15 +1451,19 @@
       <div class="space"></div><button data-dismiss title="Закрыть"><i data-lucide="x"></i></button>
     </div>
     <ol>
-      <li>Откройте <b>.vv</b> и запустите Buffer512 на Ubuntu. Для обмена нужен работающий <code>spice-vdagent</code> и разрешение на передачу текста.</li>
-      <li>Нажмите «Подключить» в панели MCP. Прямой канал SPICE привяжется к этой машине, даже если вы перейдёте в другую вкладку. Системный буфер Mac в обмене не участвует.</li>
-      <li>Нажмите Codex справа от MCP (⇧⌘J) и войдите через ChatGPT. Встроенный чат подключается к MCP автоматически. Настройки подключения нужны только для внешнего Codex. Для ручной передачи достаточно вкладки «Код».</li>
+      <li>Подключите ВМ через oVirt или откройте <b>.vv</b>. Studio сразу начнёт искать Buffer512 через SPICE. Для обмена нужен работающий <code>spice-vdagent</code> и разрешение на передачу текста.</li>
+      <li>На доверенной ВМ откройте Buffer512, выберите папку проекта и включите <b>«Автоприём MCP»</b>. Если нужен Git, сначала отметьте «+ Git». Оставьте вкладку MCP в Buffer512 открытой.</li>
+      <li>Studio подключит проект без сверки кода, даже если чат закрыт. Чтобы проверить доступ, откройте Codex, войдите через ChatGPT и вызовите <code>project_summary</code>. Настраивать сервер нужно только для внешнего Codex.</li>
     </ol>
     <details open>
-      <summary>Сессия MCP, индекс и Git</summary>
-      <p>После подключения канала откройте Codex. В Buffer512 на Ubuntu выберите папку и нажмите «Сессия MCP». В чате нажмите «Получить код». Сверьте восемь цифр, проверьте путь и права на Ubuntu. Нажмите «Разрешить» только при совпадении. Во внешнем Codex для получения кода вызовите <code>start_edit_session</code>.</p>
-      <p>Для чтения выберите «Только индекс». Доступ к правкам позволяет изменять и удалять файлы. Git включается отдельно. При работе с Git выберите корень репозитория.</p>
-      <p>Сессия действует и при простое. Оставьте вкладку MCP в Buffer512 на Ubuntu открытой. Отозвать доступ можно там же или командой <code>end_edit_session</code>.</p>
+      <summary>Доступ к проекту и повторное подключение</summary>
+      <p>При автоприёме клиент с доступом к буферу ВМ может читать, изменять и удалять файлы выбранной папки. «+ Git» разрешает также push и удаление веток. Чтобы отозвать доступ, отключите «Автоприём MCP» на ВМ.</p>
+      <p>Если закрыть Buffer512 на ВМ, Studio продолжит поиск и восстановит связь при следующем запуске Buffer512. Если поиск приостановлен на ВМ, нажмите там «Возобновить поиск».</p>
+      <p>Прямой канал закреплён за одной ВМ. Кнопка «Отключить» в Studio останавливает поиск на ней. Для возобновления выберите вкладку ВМ и нажмите «Подключить».</p>
+    </details>
+    <details>
+      <summary>Подключение вручную</summary>
+      <p>Для ручного доступа выберите папку и нажмите «Сессия MCP» в Buffer512 на ВМ. Сверьте восемь цифр с кодом в панели MCP или Codex, проверьте путь и права. Нажмите «Разрешить» на ВМ только при совпадении. Для чтения без правок выберите «Только индекс».</p>
     </details>
     <details>
       <summary>Снимок, память проекта и разовые запросы</summary>

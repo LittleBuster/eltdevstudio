@@ -6,6 +6,7 @@ import { basename, join } from 'node:path'
 import { setImmediate as tick } from 'node:timers/promises'
 import { groups } from '../src/buffer-config.ts'
 import { createChat, loginUrl } from '../src/codex/chat.ts'
+import { vmProjects } from '../src/buffer/vm-projects.ts'
 import { preferences } from '../src/codex/preferences.ts'
 import { checkPolicy, initialize, profile, startServer } from '../src/codex/server.ts'
 
@@ -1060,6 +1061,81 @@ test('App Server verifies full host access, isolated history and local command a
   ])
   await server.close()
   await assert.rejects(server.rpc('inspect'))
+})
+
+test('bound projects follow drafts, chat moves, resume and restart without changing Codex cwd', async t => {
+  const projectRoot = mkdtempSync(join(tmpdir(), 'studio-bound-projects-'))
+  t.after(() => rmSync(projectRoot, { recursive: true, force: true }))
+  const a = { id: '84c14cf2-cb35-4328-9222-fcc613572ada', path: '/home/dev/A', git: false }
+  const b = { id: '4c3a492b-1e9b-44dc-aca8-678e195c0516', path: '/home/dev/B', git: true }
+  let active = a.id, client = {}, catalog = [a, b]
+  const switches = []
+  function open() {
+    const projectLink = vmProjects({
+      current: () => client,
+      unavailable: () => undefined,
+      busy: () => false,
+      read: async () => ({ active, folders: catalog }),
+      async switchTo(_, id) {
+        switches.push(id)
+        active = id
+        client = {}
+      },
+      notify: () => queueMicrotask(() => projectLink.refresh()),
+    })
+    const f = fixture(t, account, preferences(projectRoot), { projectRoot, projectLink })
+    f.handlers['thread/resume'] = ({ threadId }) => ({ ...scope, thread: { id: threadId, cwd } })
+    return { ...f, projectLink }
+  }
+  const f = open()
+  await f.chat.warmup()
+  const one = (await f.request('createProject', { name: 'One' })).projects[0].id
+  const two = (await f.request('createProject', { name: 'Two' })).projects[0].id
+  assert.ok((await f.request('bindProject', { id: one, folderId: a.id })).error)
+  assert.deepEqual((await f.request('vmFolders')).vmFolders.folders, catalog)
+  assert.ok((await f.request('bindProject', { id: one, folderId: '/home/dev/A' })).error)
+  assert.equal((await f.request('bindProject', { id: one, folderId: a.id })).error, undefined)
+  await f.request('bindProject', { id: two, folderId: b.id })
+  await f.request('moveThread', { id: 'prev', projectId: one })
+  assert.deepEqual(switches, [], 'changing inactive projects must not select a guest folder')
+  await f.request('new', { projectId: two })
+  await tick()
+  assert.equal((await f.request('state')).vmProject.status, 'ready')
+  assert.equal(active, b.id)
+  await f.request('resume', { id: 'prev' })
+  await tick()
+  assert.equal(f.calls('thread/resume')[0].cwd, cwd)
+  assert.equal(active, a.id)
+  await f.request('moveThread', { id: 'prev', projectId: two })
+  await tick()
+  assert.deepEqual(switches, [b.id, a.id, b.id])
+  f.chat.close()
+
+  active = a.id
+  const restored = open()
+  await restored.chat.warmup()
+  await tick()
+  assert.equal(active, b.id)
+  assert.equal((await restored.request('state')).vmProject.status, 'ready')
+  client = {}
+  catalog = [a]
+  active = a.id
+  restored.projectLink.refresh()
+  await tick()
+  assert.equal((await restored.request('state')).vmProject.status, 'error')
+  await restored.request('send', { text: 'Read project' })
+  await assert.rejects(restored.invoke('project_summary'), /недоступна/)
+  assert.deepEqual(restored.operations, [])
+  restored.emit('turn/completed', { threadId: 'prev', turn: { id: 'turn', status: 'completed' } })
+  catalog = [a, b]
+  await restored.request('retryProject')
+  await tick()
+  assert.equal(active, b.id)
+  client = undefined
+  assert.equal((await restored.request('state')).vmProject.status, 'waiting')
+  const unbound = await restored.request('bindProject', { id: two })
+  assert.equal(unbound.vmProject, undefined)
+  assert.equal(unbound.projects[0].vmFolder, undefined)
 })
 
 test('projects group drafts and live chats locally while Codex and MCP keep the same scope', async (t) => {

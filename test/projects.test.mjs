@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -41,6 +42,29 @@ test('project labels are private to the account and workspace, without automatic
   chatProjects(root, {}).create('Temporary')
   assert.deepEqual(chatProjects(root, {}).list, [])
   assert.equal(readdirSync(root).length, 1)
+})
+
+test('a guest folder stays with a renamed Codex project in its own library and account', t => {
+  const root = directory(t)
+  const store = chatProjects(root, account)
+  store.create('First')
+  const [{ id }] = store.list
+  const folder = { id: randomUUID(), path: '/home/user/Исходники проекта', git: false }
+  store.bind(id, { ...folder, rootId: 'private' })
+  store.rename(id, 'Second')
+  store.moveThread(row.id, id)
+  const next = chatProjects(root, account)
+  assert.deepEqual(next.list, [{ id, name: 'Second', vmFolder: folder }])
+  assert.equal(next.selected(row.id), id)
+  assert.deepEqual(chatProjects(root, { ...account, workspace: 'Other' }).list, [])
+  assert.deepEqual(chatProjects(directory(t), account).list, [])
+  assert.throws(() => next.bind(id, { ...folder, path: 'relative' }))
+  assert.throws(() => next.bind(id, { ...folder, id: '/usr' }))
+  assert.throws(() => next.bind('missing', folder))
+  next.bind(id)
+  assert.deepEqual(chatProjects(root, account).list, [{ id, name: 'Second' }])
+  const file = join(root, readdirSync(root)[0])
+  assert.doesNotMatch(readFileSync(file, 'utf8'), /Исходники|rootId/)
 })
 
 test('removing a group unassigns its chats and draft while keeping explicit titles and unrelated projects', (t) => {

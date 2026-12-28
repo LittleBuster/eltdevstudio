@@ -4,6 +4,7 @@ import {
   Folder,
   FolderOpen,
   FolderInput,
+  FolderSymlink,
   Inbox,
   ChevronRight,
   Plus,
@@ -16,6 +17,7 @@ import type { ChatState, ChatProject, ChatThread, ChatRequest } from '../codex-a
 import { node } from './codex-content'
 import { clamp } from './geometry'
 import { announceSize, resizeHandle } from './panel'
+import { projectFolders } from './project-folders'
 
 export type OpenChat = { action: 'new'; projectId?: string } | { action: 'resume'; id: string }
 const el = (id: string) => document.getElementById('codex-' + id)!
@@ -51,6 +53,7 @@ export function projectSidebar(
     form = el('project-form') as HTMLFormElement,
     name = el('project-name') as HTMLInputElement
   const breadcrumb = el('breadcrumb')
+  const folders = projectFolders(request)
   const pageSize = 50
   const limits = new Map<string, number>()
   let state: ChatState | undefined,
@@ -307,7 +310,16 @@ export function projectSidebar(
               option(X, 'Отмена', () => b.focus()),
             ),
           )
-          popup(b, rename, remove)
+          const enter = option(FolderOpen, 'Открыть проект', () => {
+            const last = state?.threads
+              .filter((t) => t.projectId === item.id)
+              .sort((a, b) => b.updatedAt - a.updatedAt)[0]
+            void choose(last ? { action: 'resume', id: last.id } : { action: 'new', projectId: item.id })
+          })
+          const bind = option(FolderSymlink, 'Папка на ВМ', () => folders.show(item))
+          bind.setAttribute('aria-haspopup', 'dialog')
+          bind.setAttribute('aria-controls', 'codex-folder-window')
+          popup(b, enter, bind, rename, remove)
         }
       },
       'cx-more',
@@ -357,11 +369,11 @@ export function projectSidebar(
     const expanded = filtered || !collapsed.has(p.id)
     const header = node('div', 'cx-folder-row')
     const folder = node('button', 'cx-folder-button')
-    folder.title = p.name
+    folder.title = p.vmFolder ? p.name + '\nПапка на ВМ · ' + p.vmFolder.path : p.name
     folder.setAttribute('aria-expanded', String(expanded))
     folder.append(
       icon(ChevronRight),
-      icon(!p.id ? Inbox : expanded ? FolderOpen : Folder),
+      icon(!p.id ? Inbox : p.vmFolder ? FolderSymlink : expanded ? FolderOpen : Folder),
       node('span', '', p.name),
     )
     folder.onclick = () => {
@@ -493,6 +505,7 @@ export function projectSidebar(
       if (state === next && busy === wait) return
       const ready = next.status === 'ready'
       const wasReady = state?.status === 'ready'
+      folders.update(next, wait)
       state = next
       const id = ready ? JSON.stringify([next.projectId, next.threadId]) : ''
       const sig = ready ? JSON.stringify([id, next.projects, next.threads, wait]) : ''

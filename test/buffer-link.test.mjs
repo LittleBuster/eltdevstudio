@@ -26,7 +26,7 @@ async function until(check) {
   assert.fail('No response from the test bridge')
 }
 
-function fixture(t) {
+function fixture(t, automatic) {
   const root = mkdtempSync(join(tmpdir(), 'spicebridge-link-тест-'))
   const frames = [],
     bindings = [],
@@ -36,6 +36,7 @@ function fixture(t) {
   const guests = new Map()
   const host = createHost({
     root,
+    automatic,
     version: '0.1.0',
     path: '/test/Eltex Developer Studio',
     args: ['--mcp'],
@@ -79,6 +80,153 @@ function fixture(t) {
   const request = (action, params = {}) => host.request({ action, ...params })
   return { root, host, request, guest, peer, frames, bindings, notifications, cleanup }
 }
+
+const fastAuto = {
+  initial: 15,
+  retry: 60,
+  heartbeat: 10000,
+  timeout: 3500,
+  timing: { ...guestTiming, acceptWait: 400, probeWait: 55, invitePoll: 10 },
+}
+const firstId = 'abcdefghijklmnop'
+const nextId = 'ponmlkjihgfedcba'
+async function offer(board, id, access = 'BOTH') {
+  await board.write('B512 EDIT ' + id)
+  const context = { id, board, platform: 'linux', timing: guestTiming, signal: AbortSignal.timeout(4500) }
+  const packet = JSON.parse(await wire.exchange(context, 'E512'))
+  assert.equal(packet.v, 1)
+  if (access) await board.write('B512 ACTIVE ' + id + ' ' + access)
+  return packet.key
+}
+
+test('auto discovery pairs before Codex, then grants the signed session to one client only', async t => {
+  const { host, request, peer, guest, frames, bindings, notifications } = fixture(t, fastAuto)
+  const board = guest('alpha')
+  host.available('alpha')
+  host.available('alpha')
+  host.available('beta')
+  assert.deepEqual(bindings, ['alpha'])
+  assert.equal(host.auto, 'searching')
+  await until(() => frames.length >= 2)
+  for (const { id, text } of frames) {
+    assert.equal(id, 'alpha')
+    assert.match(text, /^B512 FIND [-_A-Za-z0-9]{16}$/)
+  }
+  assert.notEqual(frames[0].text, frames[1].text)
+  await offer(board, firstId, 'BOTH_GIT')
+  await until(() => host.auto === 'connected')
+  const state = await request('state')
+  assert.equal(state.clients, 0)
+  assert.ok(state.session && state.autoGit && !state.invitation)
+  assert.ok(notifications.some(s => s.auto === 'pairing'))
+  assert.ok(notifications.every(s => !s.autoCode && !s.invitation))
+  const restricted = host.createPeer({ snapshotOnly: true, sessionEditsOnly: true, embedded: true })
+  t.after(() => restricted.close())
+  const first = name => restricted.call(name, {}, AbortSignal.timeout(3000), () => {})
+  assert.match(await first('project_status'), /автоматически.*Git/)
+  assert.doesNotMatch(await first('start_edit_session'), /Код сверки/)
+  await assert.rejects(first('list_files'), /Только снимок/, 'a preconnected peer must retain its own access policy')
+  await assert.rejects(peer()('project_status'), /другом клиенте/)
+  assert.equal(host.busy, false, 'idle auto grant must not block an application update')
+  const sent = frames.length
+  await delay(2 * fastAuto.retry)
+  assert.equal(frames.length, sent, 'FIND must stop while connected')
+})
+
+test('auto reconnect handles STOP, fresh EDIT after a crash, and ignores stale receipts and other VMs', async t => {
+  const { host, request, peer, guest, frames } = fixture(t, fastAuto)
+  const first = peer()
+  const board = guest('alpha')
+  host.available('alpha')
+  const key = await offer(board, firstId)
+  await until(() => host.auto === 'connected')
+  assert.match(await first('project_status'), /без Git/)
+  host.receive('beta', 'B512 STOP ' + firstId)
+  host.receive('beta', 'B512 EDIT ' + nextId)
+  assert.equal(host.auto, 'connected')
+  const next = await offer(board, nextId)
+  assert.notEqual(next, key)
+  await until(() => host.auto === 'connected')
+  host.receive('alpha', 'B512 STOP ' + firstId)
+  assert.match(await first('project_status'), /автоматически/)
+  const sent = frames.length
+  await board.write('B512 STOP ' + nextId)
+  assert.equal(host.auto, 'searching')
+  assert.equal((await request('state')).session, false)
+  await until(() => frames.slice(sent).some(f => f.text.startsWith('B512 FIND ')))
+  await offer(board, firstId)
+  await until(() => host.auto === 'connected')
+  assert.match(await first('project_status'), /автоматически/)
+})
+
+test('two missed signed idle probes restart discovery without replaying project commands', async t => {
+  const { host, guest, frames } = fixture(t, { ...fastAuto, heartbeat: 40 })
+  const board = guest('alpha')
+  host.available('alpha')
+  await offer(board, firstId)
+  await until(() => host.auto === 'connected')
+  const sent = frames.length
+  await until(() => frames.slice(sent).some(f => f.text.startsWith('B512 FIND ')))
+  const traffic = frames.slice(sent)
+  assert.equal(traffic.filter(f => f.text.startsWith('B512 INDEX? ')).length, 2)
+  assert.ok(traffic.every(f => !f.text.startsWith('W512 ')))
+  assert.equal(host.auto, 'searching')
+  await offer(board, nextId)
+  await until(() => host.auto === 'connected')
+})
+
+test('auto search respects guest copies and pauses on disconnect, but survives an agent restart', async t => {
+  const { host, request, guest, frames, bindings } = fixture(t, fastAuto)
+  const board = guest('alpha')
+  host.available('alpha')
+  await until(() => frames.length)
+  await board.write('ordinary guest text')
+  const sent = frames.length
+  await delay(2 * fastAuto.retry)
+  assert.equal(frames.length, sent)
+  await offer(board, firstId)
+  await until(() => host.auto === 'connected')
+  host.lost('alpha')
+  host.available('alpha')
+  await until(() => frames.at(-1)?.text.startsWith('B512 FIND '))
+  await request('disconnect')
+  host.available('alpha')
+  assert.equal(host.target, null)
+  assert.equal(host.auto, undefined)
+  assert.deepEqual(bindings, ['alpha', null, 'alpha', null])
+  await request('connect', { id: 'alpha' })
+  await board.write('B512 EDIT ' + nextId)
+  await until(() => host.auto === 'pairing')
+  host.lost('alpha')
+  host.available('beta')
+  host.receive('alpha', 'B512 ACTIVE ' + nextId + ' BOTH')
+  await until(() => frames.at(-1)?.id === 'beta')
+  assert.equal(host.auto, 'searching')
+  host.close()
+  const closed = frames.length
+  await delay(2 * fastAuto.retry)
+  assert.equal(frames.length, closed)
+})
+
+test('an older manual guest gets a code, and only the matching late receipt upgrades its session', async t => {
+  const { host, request, peer, guest } = fixture(t, {
+    ...fastAuto, timing: { ...fastAuto.timing, acceptWait: 25 },
+  })
+  const board = guest('alpha')
+  host.available('alpha')
+  await offer(board, firstId, null)
+  await until(() => host.auto === 'manual')
+  const state = await request('state')
+  assert.match(state.autoCode, /^\d{8}$/)
+  const call = peer()
+  assert.ok((await call('start_edit_session')).includes(state.autoCode))
+  await board.write('B512 ACTIVE ' + nextId + ' BOTH')
+  assert.equal(host.auto, 'manual')
+  await board.write('B512 ACTIVE ' + firstId + ' BOTH')
+  assert.equal(host.auto, 'connected')
+  assert.equal((await request('state')).autoCode, undefined)
+  assert.match(await call('project_status'), /без Git/)
+})
 
 test('the SPICE register drops ordinary guest text, enforces byte limits and cannot be reopened', async () => {
   const sent = []

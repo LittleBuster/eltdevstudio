@@ -116,8 +116,34 @@ let refreshes = 0
 const target = { id: 'fixture-vm', title: 'Ubuntu · dev' }
 const invitation = 'fixture-invite'
 let pairRequests = 0
+const folders = [
+  { id: 'alternate', path: '/home/dev/' + (process.env.SB512_SCREENSHOTS ? 'projects/' : 'sources/'.repeat(20)) + 'прошивки', git: true },
+  { id: 'current', path: '/home/dev/lab', git: false },
+]
+const binds = []
+let folderReads = 0
 function codex(_, request) {
+  delete state.error
+  delete state.vmFolders
   switch (request.action) {
+    case 'vmFolders':
+      assert.deepEqual(request, { action: 'vmFolders' })
+      if (++folderReads === 1) state.error = 'Buffer512 ещё не готов'
+      else state.vmFolders = { active: 'current', folders }
+      break
+    case 'bindProject': {
+      const { id, folderId } = request
+      assert.deepEqual(request, { action: 'bindProject', id: 'lab', ...(folderId && { folderId }) })
+      binds.push(folderId)
+      const project = state.projects.find((item) => item.id === id)
+      project.vmFolder = folders.find((item) => item.id === folderId)
+      if (state.projectId === id) state.vmProject = project.vmFolder ? { status: 'switching' } : undefined
+      break
+    }
+    case 'retryProject':
+      assert.deepEqual(request, { action: 'retryProject' })
+      state.vmProject = { status: 'ready' }
+      break
     case 'chooseLibrary':
       assert.deepEqual(request, { action: 'chooseLibrary' })
       libraryRequests.push(request.action)
@@ -156,6 +182,9 @@ function codex(_, request) {
       break
     case 'resume':
       resume(request.id)
+      state.vmProject = state.projects.find((p) => p.id === state.projectId)?.vmFolder
+        ? { status: 'switching' }
+        : undefined
       break
     case 'createProject':
       state.projects.push({ id: 'new-group', name: request.name })
@@ -245,6 +274,9 @@ async function exercise(phase) {
       '#codex-body',
       '#codex-panel',
       '#codex-controls',
+      '#codex-vm-project',
+      '#codex-folder-window',
+      '#codex-folder-list',
       '#codex-options',
       '#codex-pair',
       '#codex-pair > div',
@@ -486,12 +518,76 @@ async function exercise(phase) {
     check(!get('#codex-pair-code').textContent, 'Clear the hidden code')
     check(get('#send-file').disabled, 'A connected agent can still prohibit file transfer')
     fits()
+  } else if (phase.startsWith('auto-')) {
+    const label = {
+      'auto-searching': 'Поиск Buffer512',
+      'auto-pairing': 'Подключение MCP',
+      'auto-connected': 'MCP без Git',
+      'auto-git': 'MCP + Git',
+      'auto-manual': 'Сверка MCP',
+    }[phase]
+    await until(() => get('#codex-target-name').textContent.startsWith(label + ' · '), label)
+    check(get('#mcp-session').textContent === label, 'MCP and Codex session states agree')
+    check(get('#mcp-connect').textContent === 'Отключить', 'Can stop automatic search')
+    const connected = phase === 'auto-connected' || phase === 'auto-git'
+    check(get('#codex-target').classList.contains('linked') === connected, 'Wait for confirmed access')
+    check(!visible('#codex-pair-start'), 'No request for a code during automatic connection')
+    if (phase === 'auto-manual') {
+      check(visible('#codex-pair-code') && get('#codex-pair-code').textContent === '00011223', 'Manual guest code')
+      click('#codex-pair-hide')
+      check(get('#mcp-link-note').textContent.includes('00011223'), 'Manual code still available in MCP')
+    } else check(!get('#mcp-link-note').textContent.includes('00011223'), 'Clear the previous manual code')
+    check(!visible('#codex-pair') && !get('#codex-pair-code').textContent, 'No stale pairing prompt')
+    fits()
   } else if (phase === 'codex-layout') {
     click('#codex-layout')
     await until(() => visible(thread('header')) && visible('aside #mcp-log-rows tr'), 'Projects and MCP log')
     await message('заголовок из 4 байт')
     check(visible('#codex-main #codex-chat') && !visible('#activity-panel'), 'Chat replaces VM and bottom panel')
     check(document.activeElement === get('#codex-input'), 'Typing goes to the conversation')
+    fits()
+  } else if (phase === 'vm-folders') {
+    const folder = group('lab') + ' .cx-folder-button'
+    more(folder)
+    menu('Папка на ВМ')
+    await until(() => get('#codex-folder-info').textContent.includes('ещё не готов'), 'Folder request failed')
+    check(!get('#codex-folder-list button') && !visible('#codex-folder-unbind'), 'No stale choices after error')
+    click('#codex-folder-refresh')
+    await until(() => visible('#codex-folder-list button:enabled'), 'Allowed folders in Studio')
+    check(get('#codex-folder-list button bdi').textContent === '/home/dev/lab', 'Current VM folder first')
+    check(get('#codex-folder-list button:last-child').textContent.includes('Git включён'), 'Folder Git access')
+    fits()
+  } else if (phase === 'vm-bind') {
+    const folder = group('lab') + ' .cx-folder-button'
+    click('#codex-folder-list button')
+    await until(() => !visible('#codex-folder-window') && get(folder).title.includes('/home/dev/lab'), 'Bound')
+    check(!visible('#codex-vm-project'), 'Binding another project leaves this chat alone')
+    more(folder)
+    menu('Открыть проект')
+    await message('Разбор трассировки')
+    check(visible('#codex-vm-project[data-status=switching]'), 'Switching to the project of the latest chat')
+    check(get('#codex-vm-folder-name').textContent === 'lab', 'Compact VM path')
+    fits()
+  } else if (phase === 'vm-folder-error') {
+    await until(() => visible('#codex-vm-project-retry:enabled'), 'Allow retry after switching error')
+    check(get('#codex-vm-project-message').textContent.includes('недоступна'), 'Show switching failure')
+    click('#codex-vm-project-retry')
+    await until(() => visible('#codex-vm-project[data-status=ready]'), 'Retry succeeded')
+    check(!visible('#codex-vm-project-retry'), 'Retry no longer needed')
+    click(dock)
+    await until(() => visible('aside #codex-vm-folder'), 'Bound folder also in the side panel')
+    click('#codex-vm-folder')
+    await until(() => visible('#codex-folder-list button:enabled'), 'Reload before replacing')
+    check(get('#codex-folder-list button').disabled, 'Already bound folder')
+    click('#codex-folder-list button:last-child')
+    await until(() => get('#codex-vm-folder-name').textContent === 'прошивки', 'Replace folder')
+    fits()
+  } else if (phase === 'vm-folder-offline') {
+    await until(() => visible('aside #codex-vm-project[data-status=waiting]'), 'Offline status')
+    click('#codex-vm-folder')
+    check(visible('#codex-folder-unbind:enabled') && !get('#codex-folder-list button'), 'Unbind offline')
+    click('#codex-folder-unbind')
+    await until(() => !visible('#codex-vm-project') && !visible('#codex-folder-window'), 'Unbound')
     fits()
   } else if (phase === 'file-ready') {
     await until(() => visible('#send-file:enabled'), 'Allow sending through the guest agent')
@@ -547,8 +643,9 @@ app.once('browser-window-created', (_, win) => {
     if (!folder) return
     mkdirSync(folder, { recursive: true })
     await painted()
+    const selector = typeof panelOnly === 'string' ? panelOnly : 'aside'
     const area = panelOnly
-      ? await wc.executeJavaScript("document.querySelector('aside').getBoundingClientRect().toJSON()")
+      ? await wc.executeJavaScript(`document.querySelector('${selector}').getBoundingClientRect().toJSON()`)
       : undefined
     const frame = await wc.capturePage(area)
     writeFileSync(join(folder, name + '.png'), (panelOnly ? frame : frame.resize({ width: 1320 })).toPNG())
@@ -616,21 +713,47 @@ app.once('browser-window-created', (_, win) => {
       })
       wc.send('session', { ...target, host: 'guest.test', displayKey: target.id, clipboardAllowed: true })
       await run('guest')
-      assert.equal(pairRequests, 0, 'No automatic pairing')
+      assert.equal(pairRequests, 0, 'The renderer never starts pairing on its own')
       await capture('invitation', true)
       await run('pair')
       await capture('pairing', true)
+      // An automatic attempt owns the channel even when the previous chat still has a pairing code.
+      wc.send('buffer-state', { ...buffer, target, auto: 'pairing', invitation, session: true })
+      await run('auto-pairing')
       const entries = ['Канал SPICE подключён', 'Согласование сессии MCP', 'Сессия · project_tree'].map(
         (action, i) => {
           const start = Date.now() - (3 - i) * 5000
           return { id: String(i), action, start, end: start + [4, 3100, 382][i], status: 'done' }
         },
       )
-      wc.send('buffer-state', { ...buffer, target, session: true, clients: 1, entries })
+      const active = { ...buffer, target, session: true, clients: 1, entries }
+      wc.send('buffer-state', active)
       await run('paired')
+      wc.send('buffer-state', { ...active, auto: 'connected', autoGit: false })
+      await run('auto-connected')
+      wc.send('buffer-state', { ...active, auto: 'connected', autoGit: true })
+      await run('auto-git')
+      wc.send('buffer-state', { ...active, auto: 'manual', autoCode: '00011223' })
+      await run('auto-manual')
+      wc.send('buffer-state', { ...active, auto: 'searching', session: false })
+      await run('auto-searching')
+      wc.send('buffer-state', active)
       await run('codex-layout')
       await capture('codex-layout')
-      await wc.executeJavaScript("document.querySelector('#codex-dock').click()")
+      await run('vm-folders')
+      await capture('project-folders', '#codex-folder-window')
+      await run('vm-bind')
+      state.vmProject = { status: 'error', message: 'Папка недоступна на ВМ.' }
+      send('codex-event', { type: 'state', state })
+      await run('vm-folder-error')
+      delete state.target
+      state.vmProject = { status: 'waiting' }
+      send('codex-event', { type: 'state', state })
+      await run('vm-folder-offline')
+      assert.deepEqual(binds, ['current', 'alternate', undefined])
+      assert.equal(folderReads, 3, 'Refresh choices and do not request folders offline')
+      state.target = target
+      send('codex-event', { type: 'state', state })
       assert.equal(pairRequests, 1)
 
       // Exercise the real preload. Only main may choose a path, so the renderer sends the VM id alone.

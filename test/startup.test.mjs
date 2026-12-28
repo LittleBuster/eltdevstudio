@@ -2,6 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { startupProgress } from '../src/startup.ts'
 
+const services = ['ui', 'local', 'runtime', 'tftp', 'ovirt', 'chat', 'app']
+
 test('startup waits for each VM, including a frame delivered before oVirt finishes listing', async () => {
   const views = []
   const boot = startupProgress(view => views.push(view))
@@ -10,7 +12,7 @@ test('startup waits for each VM, including a frame delivered before oVirt finish
   boot.frame('a', true)
   boot.add('b')
   boot.add('c')
-  for (const step of ['ui', 'local', 'runtime', 'tftp', 'ovirt', 'chat', 'app']) boot.status(step, 'done')
+  for (const step of services) boot.status(step, 'done')
   const complete = boot.waitForFrames()
   boot.frame('a', false)
   boot.frame('unknown', true)
@@ -22,8 +24,33 @@ test('startup waits for each VM, including a frame delivered before oVirt finish
   boot.frame('c', true)
   await complete
   assert.equal(views.at(-1).steps.vm, 'warning')
+  assert.equal(views.at(-1).steps.buffer, 'waiting')
+  assert.ok(views.at(-1).progress < 100)
+  const buffer = boot.run('buffer', async () => 'done')
+  assert.equal(views.at(-1).steps.buffer, 'running')
+  assert.match(views.at(-1).label, /Buffer512/)
+  await buffer
+  assert.equal(views.at(-1).steps.buffer, 'done')
   assert.equal(views.at(-1).progress, 100)
   assert.ok(views.every((v, i) => !i || v.progress >= views[i - 1].progress))
+})
+
+test('startup completes without a warning if the VM or Buffer512 is absent', async () => {
+  for (const connected of [false, true]) {
+    let view
+    const boot = startupProgress(state => { view = state })
+    for (const step of services) boot.status(step, 'done')
+    if (connected) {
+      boot.add('vm')
+      boot.frame('vm', true)
+    }
+    await boot.waitForFrames()
+    await boot.run('buffer', async () => 'skipped')
+    assert.equal(view.steps.vm, connected ? 'done' : 'skipped')
+    assert.equal(view.steps.buffer, 'skipped')
+    assert.equal(view.progress, 100)
+    assert.equal(view.label, 'Рабочее место готово')
+  }
 })
 
 test('skipping the wait releases a stalled session and does not cancel other services', async () => {
