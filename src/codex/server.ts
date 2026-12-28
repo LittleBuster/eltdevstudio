@@ -231,7 +231,7 @@ export function startServer(binary: string, paths: Profile, cb: Callbacks, scree
 }
 export async function initialize(server: Server, version: string) {
   const init = await server.rpc('initialize', {
-    clientInfo: { name: 'spicebridge512', title: 'SpiceBridge512', version },
+    clientInfo: { name: 'spicebridge512', title: 'Eltex Developer Studio', version },
     // Enables application context for VM Use without adding user messages.
     capabilities: { experimentalApi: true },
   })

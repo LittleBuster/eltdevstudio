@@ -53,14 +53,14 @@ function bundleNative(dir) {
   }
 }
 
-export async function packageLinux(dir, output) {
+export async function packageLinux(dir, output, { name, productName }) {
   bundleNative(dir)
-  symlinkSync('SpiceBridge512', join(dir, 'AppRun'))
-  copyFileSync('assets/icon.png', join(dir, 'spicebridge512.png'))
-  symlinkSync('spicebridge512.png', join(dir, '.DirIcon'))
-  writeFileSync(join(dir, 'spicebridge512.desktop'), [
-    '[Desktop Entry]', 'Type=Application', 'Name=SpiceBridge512', 'Exec=SpiceBridge512 %F',
-    'Icon=spicebridge512', 'Terminal=false', 'Categories=Network;RemoteAccess;',
+  symlinkSync(name, join(dir, 'AppRun'))
+  copyFileSync('assets/icon.png', join(dir, name + '.png'))
+  symlinkSync(name + '.png', join(dir, '.DirIcon'))
+  writeFileSync(join(dir, name + '.desktop'), [
+    '[Desktop Entry]', 'Type=Application', 'Name=' + productName, 'Exec=' + name + ' %F',
+    'Icon=' + name, 'Terminal=false', 'Categories=Network;RemoteAccess;',
     'MimeType=application/x-virt-viewer;', '',
   ].join('\n'))
 

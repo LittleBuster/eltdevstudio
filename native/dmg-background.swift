@@ -3,6 +3,7 @@ import AppKit
 
 let width = 660, height = 400
 let out = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+let productName = CommandLine.arguments[2]
 let mint = NSColor(srgbRed: 0.34, green: 0.97, blue: 0.77, alpha: 1)
 let blue = NSColor(srgbRed: 0.30, green: 0.81, blue: 1, alpha: 1)
 func point(_ x: CGFloat, _ y: CGFloat) -> NSPoint { NSPoint(x: x, y: CGFloat(height) - y) }
@@ -29,7 +30,8 @@ func draw() {
     let top = NSColor(srgbRed: 0.044, green: 0.081, blue: 0.113, alpha: 1)
     let bottom = NSColor(srgbRed: 0.022, green: 0.043, blue: 0.077, alpha: 1)
     NSGradient(starting: top, ending: bottom)!.draw(in: NSRect(x: 0, y: 0, width: width, height: height), angle: -90)
-    for (x, color) in [(156.0, mint), (504.0, blue)] {
+    let items = [(156.0, mint), (504.0, blue)]
+    for (x, color) in items {
         NSGradient(starting: color.withAlphaComponent(0.19), ending: color.withAlphaComponent(0))!
             .draw(fromCenter: point(x, 189), radius: 0, toCenter: point(x, 189), radius: 230, options: [])
     }
@@ -39,17 +41,22 @@ func draw() {
             line([point(x, 400), point(x + dx, 0)], mint.withAlphaComponent(0.048), 0.6)
         }
     }
-    label([("SpiceBridge", .white), ("512", mint)], y: 57, size: 33, weight: .bold)
+    label([(productName, mint)], y: 57, size: 33, weight: .bold)
 
     // The real app and Applications icons sit at the centres of these two wells.
-    for (x, color) in [(156.0, mint), (504.0, blue)] {
-        let box = NSBezierPath(roundedRect: NSRect(x: x - 89, y: 400 - 291, width: 178, height: 175),
+    for (x, color) in items {
+        let box = NSBezierPath(roundedRect: NSRect(x: x - 98, y: 400 - 301, width: 196, height: 185),
                                xRadius: 24, yRadius: 24)
         color.withAlphaComponent(0.042).setFill()
         box.fill()
         color.withAlphaComponent(0.24).setStroke()
         box.lineWidth = 1
         box.stroke()
+
+        // Finder draws and selects the filename. Only paint its background.
+        let plate = NSRect(x: x - 87, y: CGFloat(height) - 278, width: 174, height: 34)
+        NSColor(srgbRed: 0.88, green: 0.96, blue: 0.95, alpha: 1).setFill()
+        NSBezierPath(roundedRect: plate, xRadius: 9, yRadius: 9).fill()
     }
     for (index, x) in [263.0, 280.0, 297.0].enumerated() {
         let rect = NSRect(x: x - 4, y: 400 - 189 - 4, width: 8, height: 8)
@@ -59,7 +66,7 @@ func draw() {
     line([point(315, 189), point(396, 189)], mint, 5)
     line([point(376, 169), point(396, 189), point(376, 209)], mint, 5)
     line([point(54, 315), point(606, 315)], mint.withAlphaComponent(0.17))
-    label([("Перетащите ", .white), ("SpiceBridge512", mint), (" в папку «Программы»", .white)],
+    label([("Перетащите ", .white), (productName, mint), (" в папку «Программы»", .white)],
           y: 352, size: 17, weight: .medium)
 }
 for scale in 1...2 {

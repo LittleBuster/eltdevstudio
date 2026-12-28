@@ -67,6 +67,8 @@ header button, .tab { -webkit-app-region: no-drag }
 body.fullscreen header, body.framed header { padding-left: 14px }
 body.framed header { -webkit-app-region: no-drag }
 .brand { flex: none; font-weight: 630; font-size: 18px; letter-spacing: -.025em }
+.brand strong { font-weight: inherit; white-space: nowrap }
+@media (max-width: 1160px) { .brand { font-size: 15px } }
 .brand span, #welcome b { color: var(--mint) }
 .brand img { margin-right: 10px; -webkit-user-drag: none }
 .brand::after { content: ''; margin: 0 18px; height: 22px; width: 1px; background: #475460 }
@@ -83,7 +85,8 @@ body.framed header { -webkit-app-region: no-drag }
 .tab[data-state="error"] .select-tab svg { color: var(--alert) }
 body > nav { gap: 6px; z-index: 3 }
 body > nav button { font-size: 14px; font-weight: 510; height: 34px }
-#clipboard, #display { padding: 0 13px; margin-right: 4px }
+#display { padding: 0 13px; margin-right: 4px }
+#clipboard, #mcp, #codex { flex: none; padding-inline: 12px }
 #zoom { min-width: 81px; font-weight: 490 }
 #send-file { flex: none; margin-left: 3px; gap: 8px }
 #send-file svg { width: 36px; height: 22px }
@@ -324,7 +327,7 @@ footer { border-top: 1px solid #394550; border-bottom: 0; gap: 9px; font-size: 1
 footer .divider { height: 16px; margin: 0 12px }
 footer #session-state { color: var(--hint) }
 .tool-open #session-state:not(:empty)::before { content: 'ВМ · ' }
-.tool-open .tab.active, .tool-open header #codex {
+.tool-open .tab.active {
   color: #bac9d0; background: transparent; border-color: var(--line);
 }
 .tool-open > nav, .tool-open > main { visibility: hidden }
@@ -335,19 +338,28 @@ footer button { gap: 24px; font-size: 13px; margin-right: -9px; height: 28px }
 .dot[data-state="connected"] { background: #4bdd76 }
 .dot[data-state="connecting"] { background: #fab249 }
 .dot[data-state="error"] { background: var(--alert) }
-@media (max-width: 1180px) {
+@media (max-width: 1380px) {
   body > nav { gap: 4px; padding: 0 10px }
   body > nav .divider { margin-inline: 5px }
   #send-file { margin-left: 0 }
+  #display, #clipboard, #mcp, #codex { margin: 0; padding-inline: 7px }
 }
-@media (max-width: 1050px) {
+@media (max-width: 1240px) {
   body > nav { gap: 3px; padding-inline: 8px }
   body > nav button { font-size: 13px; min-width: 31px }
   body > nav #keys, #send-file { padding-inline: 6px; gap: 5px }
   body > nav .divider { margin-inline: 2px }
   #zoom { min-width: 70px; padding-inline: 4px }
-  .fullscreen > nav :is(#display, #clipboard, #mcp) { padding-inline: 3px; gap: 4px }
+  #display, #clipboard, #mcp, #codex { padding-inline: 6px; gap: 5px }
   .fullscreen > nav #fullscreen { padding-inline: 6px }
+}
+@media (max-width: 1090px) {
+  #send-file span { display: none }
+}
+@media (max-width: 990px) {
+  .fullscreen #display { font-size: 0; gap: 0; padding-inline: 0 }
+}
+@media (max-width: 1050px) {
   .intro h1 { font-size: 25px }
   .intro p { max-width: 335px }
 }

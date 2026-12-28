@@ -9,7 +9,7 @@ import { once } from 'node:events'
 
 const root = mkdtempSync(join(tmpdir(), 'sb512-check-'))
 const version = JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version
-const binary = resolve(process.argv[2] || 'release/SpiceBridge512.app/Contents/MacOS/SpiceBridge512')
+const binary = resolve(process.argv[2] || 'release/Eltex Developer Studio.app/Contents/MacOS/Eltex Developer Studio')
 const child = spawn(binary, ['--user-data-dir=' + root, '--mcp', '--snapshot-only'], {
   stdio: ['pipe', 'pipe', 'inherit'],
   timeout: process.platform === 'win32' ? 120000 : 20000,
@@ -32,7 +32,7 @@ try {
   const greeting = await request('initialize', {
     protocolVersion: '2025-11-25',
     capabilities: {},
-    clientInfo: { name: 'SpiceBridge512 smoke test', version },
+    clientInfo: { name: 'Eltex Developer Studio smoke test', version },
   })
   assert.deepEqual(greeting.serverInfo, { name: 'spicebridge512', version })
   send({ method: 'notifications/initialized' })
@@ -41,7 +41,7 @@ try {
   assert.equal(new Set(tools.map((t) => t.name)).size, 93)
   const check = await request('tools/call', { name: 'check_connection', arguments: {} })
   assert.equal(check.isError, true)
-  assert.match(check.content[0].text, /SpiceBridge512/)
+  assert.match(check.content[0].text, /Eltex Developer Studio/)
   child.stdin.end()
   assert.ok((await lines.next()).done, 'Unexpected stdout after shutdown')
   assert.deepEqual(await exited, [0, null])

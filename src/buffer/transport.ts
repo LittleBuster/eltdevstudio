@@ -12,7 +12,7 @@ export { attachmentTool, screenTool, vmInputTool }
 
 export type Modes = { snapshotOnly: boolean; sessionEditsOnly: boolean; embedded?: boolean }
 export type Peer = { call: Call; close(): void }
-const offline = 'Откройте SpiceBridge512 и подключите канал MCP в нужной вкладке.'
+const offline = 'Откройте Eltex Developer Studio и подключите канал MCP в нужной вкладке.'
 const windows = process.platform === 'win32'
 const pipePath = (name: string) => '\\\\.\\pipe\\' + name
 const record = (root: string) => join(root, 'mcp.pipe')

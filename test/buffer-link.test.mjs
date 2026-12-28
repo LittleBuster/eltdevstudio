@@ -37,7 +37,7 @@ function fixture(t) {
   const host = createHost({
     root,
     version: '0.1.0',
-    path: '/test/SpiceBridge512',
+    path: '/test/Eltex Developer Studio',
     args: ['--mcp'],
     storage: null,
     bind(id) {
@@ -404,7 +404,7 @@ test('approval groups cover all 93 tools with batch_query restricted to both rea
   const names = groups.flatMap((group) => group.tools).concat('batch_query')
   assert.equal(names.length, 93)
   assert.deepEqual(names.sort(), core.allTools.map((tool) => tool.name).sort())
-  const path = '/Applications/Мой "SpiceBridge512".app/Contents/MacOS/SpiceBridge512'
+  const path = '/Applications/Мой "Eltex Developer Studio".app/Contents/MacOS/Eltex Developer Studio'
   const args = ['--mcp']
   for (let mask = 0; mask < 2 ** groups.length; mask++) {
     const selected = groups.filter((_, n) => mask & (1 << n))

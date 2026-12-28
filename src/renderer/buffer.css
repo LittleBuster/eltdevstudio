@@ -1,5 +1,4 @@
 /* Buffer512 uses the same controls and palette as the viewer. */
-#mcp { padding-inline: 12px }
 #mcp-brief { gap: 9px; margin: 0 -10px }
 #mcp-brief:has(.dot[data-state="connected"]) { color: var(--mint) }
 #mcp-task { font-variant-numeric: tabular-nums; color: var(--mint) }
@@ -191,11 +190,6 @@ progress[value]::-webkit-progress-value { background-color: var(--mint); border-
 #mcp-config-info { max-width: 60% }
 #mcp-editor-window[open] { width: min(950px, 85vw); height: min(780px, 85vh); display: flex; flex-direction: column; padding: 17px 20px }
 #mcp-editor-window #mcp-progress { background: none; padding-inline: 0; padding-bottom: 0; margin-top: 14px }
-@media (max-width: 1100px) {
-  #mcp { padding-inline: 7px }
-  #clipboard, #display { margin: 0; padding: 0 7px }
-  nav .divider { margin-inline: 4px }
-}
 @media (max-height: 720px) {
   .mcp-top { padding: 10px 16px }
   #mcp-link-note { margin-top: 5px }

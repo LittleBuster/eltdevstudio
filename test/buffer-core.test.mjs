@@ -36,7 +36,7 @@ async function until(check) {
   assert.fail('Timed out waiting for a SPICE response')
 }
 
-test('stdio negotiates SpiceBridge512 and lists the whole Buffer512 toolbox before connecting', async () => {
+test('stdio negotiates Eltex Developer Studio and lists the whole Buffer512 toolbox before connecting', async () => {
   const input = new PassThrough()
   const output = new PassThrough()
   const replies = []
@@ -275,7 +275,7 @@ test('unavailable safe storage and redirected data directories fail closed', asy
   assert.deepEqual(readdirSync(foreign), [])
 })
 
-test('release checks are explicit, anonymous by default and scoped to SpiceBridge512', async () => {
+test('release checks are explicit, anonymous by default and scoped to Eltex Developer Studio', async () => {
   const requests = []
   const updates = core.createUpdates('0.1.0', {
     request: async (url, options) => {
@@ -286,7 +286,8 @@ test('release checks are explicit, anonymous by default and scoped to SpiceBridg
   assert.equal((await updates({ action: 'updateState' })).update.authorized, false)
   assert.equal(requests.length, 0)
   assert.equal((await updates({ action: 'updates' })).update.status, 'available')
-  assert.equal(requests[0].url, 'https://api.github.com/repos/LittleBuster/spicebridge512/releases/latest')
+  assert.equal(requests[0].url, 'https://api.github.com/repos/LittleBuster/eltdevstudio/releases/latest')
+  assert.equal(requests[0].options.headers['User-Agent'], 'eltex-developer-studio/0.1.0')
   assert.equal(requests[0].options.headers.Authorization, undefined)
   const state = await updates({ action: 'updateLogin', text: fakeToken })
   assert.equal(requests[1].options.headers.Authorization, 'Bearer ' + fakeToken)

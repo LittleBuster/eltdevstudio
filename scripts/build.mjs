@@ -45,7 +45,7 @@ const shared = { bundle: true, logLevel: 'info', outdir: 'dist', legalComments: 
 await Promise.all([
   build({
     ...shared,
-    entryPoints: ['src/main.ts', 'src/preload.ts', 'src/worker.ts', 'src/mcp.ts'],
+    entryPoints: ['src/main.ts', 'src/preload.ts', 'src/splash-preload.ts', 'src/worker.ts', 'src/mcp.ts'],
     platform: 'node',
     format: 'cjs',
     target: 'node22',
@@ -61,9 +61,12 @@ await Promise.all([
     define: { 'process.platform': JSON.stringify(process.platform) },
   }),
   buildHTML(),
+  copyFile('assets/splash.png', 'dist/splash.png'),
+  copyFile('src/renderer/splash.html', 'dist/splash.html'),
+  copyFile('src/renderer/splash.css', 'dist/splash.css'),
   copyFile(serialAddon, 'dist/serialport.node'),
   copyFile('node_modules/@xterm/xterm/css/xterm.css', 'dist/xterm.css'),
-  ...['style.css', 'buffer.css', 'codex.css', 'projects.css', 'activity.css', 'ovirt.css', 'tftp.css', 'terminal.css'].map(
+  ...['style.css', 'buffer.css', 'codex.css', 'projects.css', 'activity.css', 'ovirt.css', 'tftp.css', 'terminal.css', 'validator.css', 'mail.css'].map(
     (name) => copyFile('src/renderer/' + name, 'dist/' + name),
   ),
 ])

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'">
+  <title>Eltex Developer Studio</title>
+  <link rel="stylesheet" href="./splash.css">
+</head>
+<body>
+  <div class="art" role="img" aria-label="Eltex Developer Studio · Инженерная среда"></div>
+  <main>
+    <div class="line"><span id="stage" role="status">Загрузка интерфейса…</span><strong id="percent">0%</strong></div>
+    <progress id="overall" aria-labelledby="stage" max="100" value="0"></progress>
+    <div id="services" aria-label="Состояние компонентов">
+      <span data-step="runtime">Codex CLI + Host</span>
+      <span data-step="chat">Чат Codex</span>
+      <span data-step="ovirt">oVirt</span>
+      <span data-step="vm">Экран ВМ</span>
+      <span data-step="tftp">TFTP</span>
+      <span data-step="app">Обновления</span>
+    </div>
+    <div id="transfer" hidden>
+      <div class="line"><span id="component"></span><span id="size"></span><strong id="amount"></strong></div>
+      <progress id="download" aria-labelledby="component" max="100" value="0"></progress>
+    </div>
+    <div id="offer" hidden>
+      <span id="release"></span>
+      <button id="dismiss">Позже</button>
+      <button id="install">Обновить и перезапустить</button>
+    </div>
+    <button id="open" hidden>Открыть сейчас</button>
+  </main>
+</body>
+</html>

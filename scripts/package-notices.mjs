@@ -1,21 +1,37 @@
-import { copyFileSync, readdirSync } from 'node:fs'
+import { copyFileSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { findPackageJSON } from 'node:module'
 import { dirname, join } from 'node:path'
 
 // The JavaScript bundle and native serial addon ship on every platform.
 export function copyNodeNotices(notices) {
-  const packages = [
-    'lucide', '@noble/hashes', 'marked',
+  const roots = [
+    'lucide', '@noble/hashes', 'marked', 'nodemailer', 'imapflow', 'postal-mime',
     '@xterm/xterm', '@xterm/addon-fit', '@xterm/addon-search',
-    '@serialport/bindings-cpp', '@serialport/bindings-interface', '@serialport/stream',
-    '@serialport/parser-readline', '@serialport/parser-delimiter', 'debug', 'ms', 'node-addon-api',
+    '@serialport/bindings-cpp', '@serialport/stream',
   ]
-  // Resolve the copy of debug used by the serial bindings, not Electron's.
-  const bindings = import.meta.resolve('@serialport/bindings-cpp')
-  for (const name of packages) {
-    const dir = dirname(findPackageJSON(name, name === 'debug' ? bindings : import.meta.url))
-    const file = readdirSync(dir).find((file) => /^license(?:\.md)?$/i.test(file))
+  // Resolve dependencies from the importing package so nested versions are included.
+  const manifests = new Set(roots.map((name) => findPackageJSON(name, import.meta.url)))
+  const versions = new Map()
+  for (const manifest of manifests) {
+    const { name, version, dependencies = {} } = JSON.parse(readFileSync(manifest, 'utf8'))
+    for (const dependency of Object.keys(dependencies)) {
+      // build.mjs replaces this loader with a direct require of serialport.node.
+      if (dependency !== 'node-gyp-build') manifests.add(findPackageJSON(dependency, manifest))
+    }
+    const seen = versions.get(name) ?? new Set()
+    if (seen.has(version)) continue
+    const stem = name.replace('/', '-') + (seen.size ? '-' + version : '')
+    versions.set(name, seen.add(version))
+    const dir = dirname(manifest)
+    // @zone-eu/mailsplit offers MIT or EUPL. Use its MIT license.
+    const file = readdirSync(dir).find((file) => /^license(?:\.(?:md|txt|mit))?$/i.test(file))
     if (!file) throw Error('Missing license for ' + name)
-    copyFileSync(join(dir, file), join(notices, name.replace('/', '-') + '.txt'))
+    copyFileSync(join(dir, file), join(notices, stem + '.txt'))
   }
+
+  // Nodemailer vendors punycode.js. Its MIT notice is a plain comment stripped by esbuild.
+  const source = readFileSync(new URL(import.meta.resolve('nodemailer/lib/punycode')), 'utf8')
+  const notice = source.match(/^\/\*([\s\S]*?)\*\//)?.[1].trim()
+  if (!notice?.includes('Copyright Mathias Bynens')) throw Error('Missing nodemailer punycode notice')
+  writeFileSync(join(notices, 'nodemailer-punycode.txt'), notice + '\n')
 }

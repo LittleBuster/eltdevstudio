@@ -5,6 +5,7 @@ import { validAttachmentArgs } from '../buffer/screen.cjs'
 import { pdfPage, pdfText } from './pdf.ts'
 
 type Stored = { file: ChatFile; data: Buffer; pages?: string[]; mime?: string }
+// Persisted in Codex rollouts. Keep the wire marker stable across rebranding.
 const marker = '\n\n[SpiceBridge512 attachments]\n'
 const maxText = 12000
 const maxMatches = 20

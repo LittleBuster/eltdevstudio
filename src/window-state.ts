@@ -1,10 +1,26 @@
-import type { BrowserWindow, Rectangle, Screen } from 'electron'
+import type { BrowserWindow, Display, Rectangle, Screen } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { lstatSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 export const minimumWindow = { minWidth: 920, minHeight: 600 }
 type State = { bounds: Rectangle; maximized: boolean; fullscreen: boolean }
+
+// macOS positions "centered" windows above the midpoint. Center the artwork
+// on the physical display, using the work area only to avoid clipping.
+export function splashBounds({ bounds, workArea }: Pick<Display, 'bounds' | 'workArea'>): Rectangle {
+  const aspect = 0.53
+  const width = Math.floor(Math.min(880, workArea.width * 0.94, workArea.height * 0.94 / aspect))
+  const height = Math.round(width * aspect)
+  const x = bounds.x + Math.round((bounds.width - width) / 2)
+  const y = bounds.y + Math.round((bounds.height - height) / 2)
+  return {
+    x: Math.max(workArea.x, Math.min(x, workArea.x + workArea.width - width)),
+    y: Math.max(workArea.y, Math.min(y, workArea.y + workArea.height - height)),
+    width,
+    height,
+  }
+}
 
 function read(path: string): State | undefined {
   try {

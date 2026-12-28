@@ -101,8 +101,8 @@ export function createConnections(closeMenus: () => void) {
         ? 'Смена адреса, логина или отключение сохранения пароля сбросит выбор машин для автоподключения.'
         : remember.checked
           ? isMac
-            ? 'Пароль защищён связкой ключей macOS. Доступно автоподключение.'
-            : 'Для автоподключения используется системное хранилище паролей.'
+            ? 'Пароль защищён связкой ключей macOS. При запуске приложение войдёт на сервер и загрузит список ВМ.'
+            : 'Пароль хранится в системном хранилище. При запуске приложение войдёт на сервер и загрузит список ВМ.'
           : 'Без сохранения пароля при следующем запуске потребуется войти заново.'
   }
 
@@ -194,7 +194,7 @@ export function createConnections(closeMenus: () => void) {
     }
     el('vms').replaceChildren(rows)
     el('auto-note').textContent = p.saved
-      ? 'При запуске SpiceBridge512 подключится только к отмеченным работающим ВМ. Выключенные машины останутся выключенными.'
+      ? 'При запуске Eltex Developer Studio подключится только к отмеченным работающим ВМ. Выключенные машины останутся выключенными.'
       : `Для автоподключения нажмите «Настроить» и сохраните пароль на этом ${hostName}.`
   }
 
@@ -215,7 +215,7 @@ export function createConnections(closeMenus: () => void) {
     auto.checked = p.autoConnect.includes(vm.id)
     auto.disabled = !p.saved
     auto.setAttribute('aria-label', 'Подключаться при запуске · ' + vm.name)
-    toggle.title = p.saved ? 'Подключаться при запуске SpiceBridge512' : 'Сначала сохраните пароль сервера'
+    toggle.title = p.saved ? 'Подключаться при запуске Eltex Developer Studio' : 'Сначала сохраните пароль сервера'
     auto.onchange = async () => {
       const enabled = auto.checked
       const result = await send({ type: 'auto', id: p.id, vmId: vm.id, enabled })
@@ -286,7 +286,7 @@ export function createConnections(closeMenus: () => void) {
     renderMachines()
   }
 
-  async function select(p?: OvirtProfile) {
+  async function select(p?: OvirtProfile, refresh = false) {
     if (!p || (!p.saved && !data.signedIn.includes(p.id))) return edit(p)
     selected = p
     display('list')
@@ -295,7 +295,7 @@ export function createConnections(closeMenus: () => void) {
     el('vms').replaceChildren()
     el('auto-note').textContent = ''
     search.value = ''
-    const response = await send({ type: 'list', id: p.id }, 'Получаем список виртуальных машин…')
+    const response = await send({ type: 'list', id: p.id, refresh }, 'Получаем список виртуальных машин…')
     if (response) list(response)
     else if (dialog.open && !promptId && selected?.id === p.id && p.autoConnect.length) renderMachines()
   }
@@ -333,7 +333,7 @@ export function createConnections(closeMenus: () => void) {
   search.oninput = renderMachines
   button('add').onclick = () => edit()
   button('edit').onclick = () => edit(selected)
-  button('refresh').onclick = () => select(selected)
+  button('refresh').onclick = () => select(selected, true)
   button('back').onclick = () => select(selected ?? data.profiles[0])
   button('delete').onclick = () => {
     display('removing')
@@ -374,6 +374,11 @@ export function createConnections(closeMenus: () => void) {
     dialog.showModal()
     trigger.setAttribute('aria-expanded', 'true')
     const response = await send({ type: 'state' })
-    if (response) await select(response.profiles.find((p) => p.id === previous) ?? response.profiles[0])
+    if (response)
+      await select(
+        response.profiles.find((p) => p.id === previous) ??
+          response.profiles.find((p) => response.signedIn.includes(p.id)) ??
+          response.profiles[0],
+      )
   }
 }

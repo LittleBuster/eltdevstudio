@@ -54,6 +54,8 @@ import { createBufferPanel, bufferIcons } from './buffer'
 import { createCodexPanel, codexIcons } from './codex'
 import { createConnections } from './ovirt'
 import { createTftpPage } from './tftp'
+import { createValidatorPage, validatorIcons } from './validator'
+import { createMailPage, mailIcons } from './mail'
 import { createTerminalPage, terminalIcons } from './terminal'
 import type { FileTransfer } from '../shared'
 import { hostName, shiftCommandKey, commandKey, fullscreenKey } from './platform.ts'
@@ -81,7 +83,8 @@ const tabs: Tab[] = []
 let active: Tab | undefined
 let panel: Panel | undefined
 let codexMain = false
-type ToolPage = 'tftp' | 'terminal'
+const tools = ['tftp', 'validator', 'terminal', 'mail'] as const
+type ToolPage = typeof tools[number]
 let toolPage: ToolPage | undefined
 let vmOnly = false
 let previousPanel: Exclude<Panel, 'codex'> = 'mcp'
@@ -126,6 +129,8 @@ createIcons({
     ...bufferIcons,
     ...codexIcons,
     ...terminalIcons,
+    ...validatorIcons,
+    ...mailIcons,
     Activity,
     Camera,
     Check,
@@ -230,6 +235,8 @@ const buffer = createBufferPanel({
 
 const tftp = createTftpPage(bytes, closeMenus)
 const terminal = createTerminalPage(bytes, closeMenus)
+const mail = createMailPage(bytes, closeMenus)
+const validator = createValidatorPage(bytes, closeMenus, () => showPage('tftp'))
 function showPage(next?: ToolPage) {
   if (toolPage === next) return
   closeMenus()
@@ -239,11 +246,12 @@ function showPage(next?: ToolPage) {
   document.body.classList.toggle('tool-open', on)
   document.querySelector<HTMLElement>('body > nav')!.inert = on
   document.querySelector('main')!.inert = on
-  pressed('tftp', next === 'tftp')
-  pressed('terminal', next === 'terminal')
+  for (const name of tools) pressed(name, next === name)
   pressed('codex', !on && (codexMain || panel === 'codex'))
   tftp.show(next === 'tftp')
+  validator.show(next === 'validator')
   terminal.show(next === 'terminal')
+  mail.show(next === 'mail')
   codex.show(!on && (codexMain || panel === 'codex'))
   active?.viewer.setVisible(!on && !codexMain)
   if (next === 'terminal') terminal.focus()
@@ -252,7 +260,7 @@ function showPage(next?: ToolPage) {
   else if (active) active.viewer.focus()
   else button('choose').focus()
 }
-for (const name of ['tftp', 'terminal'] as const) {
+for (const name of tools) {
   button(name).onclick = () => showPage(toolPage === name ? undefined : name)
   button(name + '-back').onclick = () => showPage()
 }
@@ -385,6 +393,8 @@ field('initial-panel').onchange = () => {
 
 function closeMenus() {
   tftp.closeMenu()
+  validator.closeMenu()
+  mail.closeMenu()
   terminal.closeMenu()
   codex.closeMenu()
   presetList.close()
@@ -1005,6 +1015,10 @@ window.addEventListener(
 )
 
 bridge.onOpen(open)
+bridge.onInboxOpen((id, uid) => {
+  showPage('mail')
+  mail.openFolder(id, uid)
+})
 bridge.onSessionPolicy((id, allowed) => {
   const tab = tabs.find((item) => item.session.id === id)
   if (!tab) return
@@ -1029,6 +1043,8 @@ bridge.onAction((action) => {
   }
   switch (action) {
     case 'tftp':
+    case 'validator':
+    case 'mail':
     case 'terminal':
       showPage(toolPage === action ? undefined : action)
       break

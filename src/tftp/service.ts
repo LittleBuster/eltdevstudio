@@ -307,6 +307,13 @@ export function createTftp({ settings, choose, reveal, emit, listen69 }: Options
   // Serialize configuration changes, including native folder dialogs and async bind().
   let pending = restore()
   return {
+    get busy() {
+      return active.size > 0
+    },
+    // Local imports share the exact same folder identity and in-flight names
+    // as TFTP, independently of whether remote clients may upload files.
+    folder: () => folder,
+    refreshFiles: scheduleRefresh,
     request(cmd: TftpCommand) {
       const result = pending
         .then(() => request(cmd))

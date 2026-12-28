@@ -10,8 +10,9 @@ if (process.arch !== 'x64' || !(windows || process.platform === 'linux') || proc
   throw Error('Run on Windows or Linux x64 with the matching Electron and Node.js')
 
 const electron = createRequire(import.meta.url)('electron')
-const { productName, version } = JSON.parse(readFileSync('package.json', 'utf8'))
-const name = productName + '-' + version + (windows ? '-windows-x64.exe' : '-linux-x86_64.AppImage')
+const manifest = JSON.parse(readFileSync('package.json', 'utf8'))
+const { name: slug, version } = manifest
+const name = slug + '-' + version + (windows ? '-windows-x64.exe' : '-linux-x86_64.AppImage')
 const release = resolve('release')
 mkdirSync(release, { recursive: true })
 const stage = mkdtempSync(join(release, '.pack-'))
@@ -20,7 +21,7 @@ const output = join(stage, name)
 try {
   cpSync(dirname(electron), dir, { recursive: true, verbatimSymlinks: true })
   const ext = windows ? '.exe' : ''
-  renameSync(join(dir, 'electron' + ext), join(dir, productName + ext))
+  renameSync(join(dir, 'electron' + ext), join(dir, slug + ext))
   const resources = join(dir, 'resources')
   rmSync(join(resources, 'default_app.asar'))
   const app = join(resources, 'app')
@@ -36,10 +37,10 @@ try {
   await verifyBundledCodex(binary)
   if (windows) {
     const { packageWindows } = await import('./package-windows.mjs')
-    await packageWindows(dir, output)
+    await packageWindows(dir, output, manifest)
   } else {
     const { packageLinux } = await import('./package-linux.mjs')
-    await packageLinux(dir, output)
+    await packageLinux(dir, output, manifest)
   }
   renameSync(output, join(release, name))
   console.log(join(release, name))

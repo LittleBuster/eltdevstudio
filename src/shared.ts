@@ -5,6 +5,8 @@ import type { VmInput } from './vm-input'
 import type { OvirtRequest, OvirtState } from './ovirt-api'
 import type { TftpCommand, TftpState, TftpUpdate } from './tftp-api'
 import type { SerialCommand, SerialEvent, SerialResult } from './serial-api'
+import type { ValidatorCommand, ValidatorState } from './validator-api'
+import type { MailCommand, MailState, InboxCommand, InboxState } from './mail-api'
 export type ScreenRequest = { id: string; sessionId: string; cancel?: boolean; automatic?: boolean }
 export type FileProgress = {
   id: string
@@ -24,6 +26,8 @@ export type VmInputRequest = { id: string; sessionId: string } & (
 export type Action =
   | 'connections'
   | 'tftp'
+  | 'validator'
+  | 'mail'
   | 'terminal'
   | 'codex'
   | 'mcp'
@@ -37,6 +41,12 @@ export type Action =
   | 'zoom-out'
   | 'zoom-fit'
 export interface Client {
+  inbox(command: InboxCommand): Promise<InboxState>
+  onInboxUpdate(cb: (state: InboxState) => void): void
+  onInboxOpen(cb: (id: string, uid: number) => void): void
+  mail(command: MailCommand): Promise<MailState>
+  validator(command: ValidatorCommand): Promise<ValidatorState>
+  onValidator(cb: (state: ValidatorState) => void): void
   serial(command: SerialCommand): Promise<SerialResult>
   onSerial(cb: (event: SerialEvent) => void): void
   closeWindow(): void
@@ -57,6 +67,7 @@ export interface Client {
   buffer(request: BufferRequest): Promise<BufferState>
   onBuffer(cb: (state: BufferState) => void): void
   ready(): void
+  firstFrame(id: string, success: boolean): void
   open(): void
   sendFile(sessionId: string): void
   cancelFile(sessionId: string, id: string): void

@@ -6,7 +6,6 @@ header #terminal svg { color: var(--mint); width: 18px; height: 18px }
 header #terminal[aria-pressed=true] { border-color: var(--selected); background: var(--soft); color: var(--mint) }
 #terminal-indicator { background: var(--mint); width: 7px; height: 7px; border-radius: 50% }
 @media (max-width: 1050px) {
-  header :is(#terminal,#connections,#codex,#tftp) { padding-inline: 8px; gap: 6px; font-size: 13px }
   .brand::after { margin-inline: 12px }
 }
 #terminal-page {

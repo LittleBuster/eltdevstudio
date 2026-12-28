@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createConnection } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -10,6 +10,7 @@ import { PassThrough } from 'node:stream'
 import test from 'node:test'
 import { crc32 } from 'node:zlib'
 import { buildSync } from 'esbuild'
+import { profileDirectory } from '../src/app-profile.ts'
 import core from '../src/buffer/core/index.cjs'
 import { summaryFor } from '../src/buffer/core/dev-tools.cjs'
 import { attachmentTool, listen, proxy, screenTool, vmInputTool } from '../src/buffer/transport.ts'
@@ -33,12 +34,33 @@ function socketDirectory(root) {
   return join('/tmp', 'spicebridge512-' + id)
 }
 
+test('GUI and stdio share an existing profile until the new profile contains its own data', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'eds-profile-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const product = 'Eltex Developer Studio'
+  const current = join(root, product)
+  const legacy = join(root, 'SpiceBridge512')
+  assert.equal(profileDirectory(root, product), current)
+  mkdirSync(legacy)
+  assert.equal(profileDirectory(root, product), legacy)
+  mkdirSync(current)
+  assert.equal(profileDirectory(root, product), legacy)
+  mkdirSync(join(current, 'Crashpad'))
+  assert.equal(profileDirectory(root, product), legacy)
+  writeFileSync(join(current, 'ovirt.json'), '{}')
+  assert.equal(profileDirectory(root, product), current)
+})
+
 test('Windows MCP entry answers on the first stdout line and gates embedded tools', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'MCP test '))
-  const productName = 'SpiceBridge512'
+  const productName = 'Eltex Developer Studio'
   const data = join(root, productName)
+  const existing = join(root, 'existing')
+  const legacy = join(existing, 'SpiceBridge512')
   t.after(() => {
-    if (!windows && existsSync(data) && existsSync(socketDirectory(data))) rmdirSync(socketDirectory(data))
+    for (const profile of [data, legacy, join(existing, productName)]) {
+      if (!windows && existsSync(profile) && existsSync(socketDirectory(profile))) rmdirSync(socketDirectory(profile))
+    }
     rmSync(root, { recursive: true, force: true })
   })
   const entry = join(root, 'dist', 'mcp.cjs')
@@ -55,10 +77,10 @@ test('Windows MCP entry answers on the first stdout line and gates embedded tool
     { method: 'notifications/initialized' },
     { id: 2, method: 'tools/list' },
   ].map((msg) => JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\n').join('')
-  function run(args, token) {
+  function run(args, token, appData = root) {
     const child = spawnSync(binary, [entry, ...args], {
       env: {
-        ...process.env, HOME: root, USERPROFILE: root, APPDATA: root,
+        ...process.env, HOME: root, USERPROFILE: root, APPDATA: appData,
         ELECTRON_RUN_AS_NODE: '1', SPICEBRIDGE_SESSION: token,
       },
       input, encoding: 'utf8', windowsHide: true, timeout: 15000,
@@ -76,6 +98,9 @@ test('Windows MCP entry answers on the first stdout line and gates embedded tool
   assert.deepEqual(external, core.allTools.map((tool) => tool.name))
   assert.deepEqual(run(embedded, ''), external)
   assert.deepEqual(run(embedded, randomUUID()), [...external, name, vmInput, attachment])
+  mkdirSync(legacy, { recursive: true })
+  assert.deepEqual(run(['--mcp', '--snapshot-only'], '', existing), external)
+  assert.equal(existsSync(join(existing, productName)), false)
 })
 
 async function stdio(t, call, tools = [...core.allTools, screenTool, attachmentTool, vmInputTool]) {

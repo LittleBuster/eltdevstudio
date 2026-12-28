@@ -204,7 +204,7 @@ jmp .char
 .done:
 ret
 
-title db 'SpiceBridge512  /  SPICE display test',0
+title db 'Eltex Developer Studio  /  SPICE display test',0
 size db '1920 x 1080  /  32 bpp',0
 prompt db 'Press any key',0
 key db 'Last key   '

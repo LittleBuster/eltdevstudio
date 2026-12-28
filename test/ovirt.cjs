@@ -169,8 +169,6 @@ async function exercise(step, { running, stopped, password, invalid, token, orig
     check(!document.body.innerText.includes('ticket-'), 'Secret in UI')
   }
   if (step === 'form' || step === 'removed') {
-    const header = [...document.querySelectorAll('header #tabs, header #terminal, header #tftp, header #codex, header #connections')]
-    check(header.map((e) => e.id).join() === 'connections,codex,tftp,terminal,tabs', 'Header order')
     click('#connections')
     await until(() => visible('#ovirt-address'), 'New server form')
     check(!(await state()).length && !get('#ovirt-password').value, 'Empty server list')
@@ -223,9 +221,39 @@ async function exercise(step, { running, stopped, password, invalid, token, orig
     click(row(running) + ' button')
     await failed()
     check(!visible('#ovirt-window'), 'Dismiss settings after connecting')
+  } else if (step === 'toolbar-wide' || step === 'toolbar-narrow') {
+    const width = step === 'toolbar-wide' ? 1320 : 920
+    await until(() => innerWidth === width, 'Resize to ' + width)
+    const header = [...document.querySelectorAll('header > :is(button, #tabs)')]
+    const panels = [...document.querySelectorAll('body > nav > button')].slice(-4)
+    check(header.map((e) => e.id).join() === 'connections,tftp,validator,terminal,mail,tabs', 'Header order')
+    check(panels.map((e) => e.id).join() === 'clipboard,mcp,codex,settings', 'Session toolbar order')
+    const reachable = (button) => {
+      const { x, y, width, height } = button.getBoundingClientRect()
+      return button.checkVisibility() && !button.disabled && width > 0 && height > 0 &&
+        button.contains(document.elementFromPoint(x + width / 2, y + height / 2))
+    }
+    for (const bar of [get('header'), get('body > nav')]) {
+      check(bar.scrollWidth <= bar.clientWidth + 1, bar.tagName + ' overflows at ' + width)
+    }
+    for (const button of [...header.slice(0, -1), ...panels]) {
+      check(reachable(button), 'Unreachable ' + button.id)
+    }
+    const base = getComputedStyle(panels[0])
+    for (const button of panels.slice(1, 3)) {
+      const style = getComputedStyle(button)
+      for (const prop of ['height', 'paddingInline', 'gap', 'color', 'backgroundColor', 'borderColor', 'fontSize', 'fontWeight']) {
+        check(style[prop] === base[prop], button.id + ' differs from clipboard in ' + prop)
+      }
+      const icon = getComputedStyle(button.querySelector('svg'))
+      check(icon.color === base.color && icon.width === getComputedStyle(panels[0].querySelector('svg')).width,
+        'Mismatched icon for ' + button.id)
+    }
     const tabs = get('#tabs')
-    const rect = (selector) => get(selector).getBoundingClientRect()
-    const left = rect('#connections').left
+    const fixed = header.slice(0, -1).map((button) => button.getBoundingClientRect().left)
+    check(get('#mail').getBoundingClientRect().right < tabs.getBoundingClientRect().left &&
+      tabs.getBoundingClientRect().right <= innerWidth, 'VM tabs fit after Terminal')
+    check(reachable(get('#tabs .select-tab')) && reachable(get('#tabs .close-tab')), 'Active VM tab is accessible')
     const copies = Array.from({ length: 12 }, () => tabs.firstElementChild.cloneNode(true))
     tabs.append(...copies)
     check(
@@ -233,14 +261,8 @@ async function exercise(step, { running, stopped, password, invalid, token, orig
       'Extra VM tabs scroll inside their strip',
     )
     tabs.scrollLeft = tabs.scrollWidth
-    check(
-      rect('#connections').left === left && rect('#connections').right < rect('#codex').left,
-      'Fixed buttons',
-    )
-    check(
-      rect('#codex').right < rect('#tabs').left && rect('#tabs').right <= innerWidth,
-      'VM tabs follow Codex',
-    )
+    check(fixed.every((left, i) => header[i].getBoundingClientRect().left === left), 'Fixed header buttons')
+    check(tabs.scrollLeft > 0 && reachable(get('#tabs .tab:last-child .close-tab')), 'Last VM tab is accessible')
     for (const copy of copies) copy.remove()
   } else if (step === 'restore') {
     await failed()
@@ -323,7 +345,11 @@ app.once('browser-window-created', (_, win) => {
         await run('save')
         await capture('ovirt-machines')
         await run('connect')
-        await capture('header', { x: 0, y: 0, width: 1320, height: 49 })
+        await run('toolbar-wide')
+        await capture('header', { x: 0, y: 0, width: 1320, height: 98 })
+        win.setContentSize(920, 600)
+        await run('toolbar-narrow')
+        win.setContentSize(1320, 840)
         const contents = readFileSync(file, 'utf8')
         for (const secret of [password, token, ...tickets]) assert.ok(!contents.includes(secret))
       } else if (phase === 'restore') {

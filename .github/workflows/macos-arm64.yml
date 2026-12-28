@@ -101,17 +101,20 @@ jobs:
           npm test
           npm run dmg
           npm run test:native
+          npm run test:startup
           npm run test:panel
           npm run test:ovirt
           npm run test:projects
           npm run test:tftp
           npm run test:terminal
+          npm run test:validator
+          npm run test:mail
       - name: Verify the packaged Mac client
         if: runner.os == 'macOS'
         timeout-minutes: 3
         run: |
-          app=release/SpiceBridge512.app
-          bin="$app/Contents/MacOS/SpiceBridge512"
+          app="release/Eltex Developer Studio.app"
+          bin="$app/Contents/MacOS/Eltex Developer Studio"
           test "$(lipo -archs "$bin")" = "${{ matrix.cpu }}"
           test "$(lipo -archs "$app/Contents/Resources/app/build/spice.node")" = "${{ matrix.cpu }}"
           codesign --verify --deep --strict "$app"
@@ -185,7 +188,7 @@ jobs:
         shell: pwsh
         timeout-minutes: 6
         run: |
-          $exe = (Get-Item release/SpiceBridge512-*-windows-x64.exe).FullName
+          $exe = (Get-Item "release/eltex-developer-studio-$($env:VERSION)-windows-x64.exe").FullName
           $node = (Get-Command node.exe).Source
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
           $check = Start-Process -FilePath $exe -ArgumentList '--smoke-test' -Wait -PassThru
@@ -194,8 +197,8 @@ jobs:
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: SpiceBridge512-${{ matrix.target }}
-          path: release/SpiceBridge512-${{ env.VERSION }}-${{ matrix.file }}
+          name: eltex-developer-studio-${{ env.VERSION }}-${{ matrix.target }}
+          path: release/eltex-developer-studio-${{ env.VERSION }}-${{ matrix.file }}
           overwrite: true
           if-no-files-found: error
           compression-level: 0
@@ -219,10 +222,10 @@ jobs:
           set -euo pipefail
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           tag="v$VERSION"
-          gh run download "$GITHUB_RUN_ID" --pattern 'SpiceBridge512-*' --dir artifacts
+          gh run download "$GITHUB_RUN_ID" --pattern "eltex-developer-studio-$VERSION-*" --dir artifacts
           packages=()
           for suffix in arm64.dmg x64.dmg linux-x86_64.AppImage windows-x64.exe; do
-            file="SpiceBridge512-$VERSION-$suffix"
+            file="eltex-developer-studio-$VERSION-$suffix"
             mv artifacts/*/"$file" .
             test -s "$file"
             packages+=("$file")
@@ -235,7 +238,7 @@ jobs:
             fi
             test "$(jq -r .targetCommitish <<<"$existing")" = "$GITHUB_SHA"
           else
-            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "SpiceBridge512 $VERSION" --generate-notes
+            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "Eltex Developer Studio $VERSION" --generate-notes
           fi
           gh release upload "$tag" "${packages[@]}" SHA256SUMS --clobber
           assets="$(gh release view "$tag" --json assets)"

@@ -1,6 +1,18 @@
 import { contextBridge, ipcRenderer as ipc, webUtils } from 'electron'
 import type { Client } from './shared'
 const api: Client = {
+  inbox: (command) => ipc.invoke('inbox', command),
+  onInboxUpdate: (cb) => {
+    ipc.on('inbox-update', (_, state) => cb(state))
+  },
+  onInboxOpen: (cb) => {
+    ipc.on('inbox-open', (_, id, uid) => cb(id, uid))
+  },
+  mail: (command) => ipc.invoke('mail', command),
+  validator: (command) => ipc.invoke('validator', command),
+  onValidator: (cb) => {
+    ipc.on('validator-state', (_, state) => cb(state))
+  },
   serial: (command) => ipc.invoke('serial', command),
   onSerial: (cb) => {
     ipc.on('serial-event', (_, event) => cb(event))
@@ -37,6 +49,7 @@ const api: Client = {
     ipc.on('buffer-state', (_, state) => cb(state))
   },
   ready: () => ipc.send('ready'),
+  firstFrame: (id, success) => ipc.send('first-frame', id, success),
   open: () => ipc.send('open'),
   sendFile: (sessionId) => ipc.send('send-file', sessionId),
   cancelFile: (sessionId, id) => ipc.send('cancel-file', sessionId, id),

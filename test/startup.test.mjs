@@ -1,0 +1,59 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { startupProgress } from '../src/startup.ts'
+
+test('startup waits for each VM, including a frame delivered before oVirt finishes listing', async () => {
+  const views = []
+  const boot = startupProgress(view => views.push(view))
+  boot.publish()
+  boot.add('a')
+  boot.frame('a', true)
+  boot.add('b')
+  boot.add('c')
+  for (const step of ['ui', 'local', 'runtime', 'tftp', 'ovirt', 'chat', 'app']) boot.status(step, 'done')
+  const complete = boot.waitForFrames()
+  boot.frame('a', false)
+  boot.frame('unknown', true)
+  assert.match(views.at(-1).label, /1 из 3/)
+  boot.frame('b', false)
+  await Promise.resolve()
+  assert.match(views.at(-1).label, /2 из 3/)
+  assert.ok(views.at(-1).progress < 100)
+  boot.frame('c', true)
+  await complete
+  assert.equal(views.at(-1).steps.vm, 'warning')
+  assert.equal(views.at(-1).progress, 100)
+  assert.ok(views.every((v, i) => !i || v.progress >= views[i - 1].progress))
+})
+
+test('skipping the wait releases a stalled session and does not cancel other services', async () => {
+  let view
+  const boot = startupProgress(state => { view = state })
+  boot.add('vm')
+  const frames = boot.waitForFrames()
+  boot.release()
+  await frames
+  await boot.run('tftp', async () => { throw Error('unavailable') })
+  await boot.run('chat', async () => 'done')
+  assert.equal(view.steps.tftp, 'warning')
+  assert.equal(view.steps.chat, 'done')
+})
+
+test('the second meter follows the active download without exposing release data', () => {
+  let view
+  const boot = startupProgress(state => { view = state })
+  for (const id of ['runtime', 'app']) {
+    const other = id === 'runtime' ? 'app' : 'runtime'
+    boot.update(id, { phase: 'downloading', latest: '1.2.3', received: 16, total: 32, notes: 'private' })
+    boot.update(other, { phase: 'checking' })
+    assert.deepEqual(view.download, {
+      component: id, phase: 'downloading', version: '1.2.3', received: 16, total: 32,
+    })
+    for (const phase of ['verifying', 'installing']) {
+      boot.update(id, { phase })
+      assert.equal(view.download.phase, phase)
+    }
+    boot.update(id, { phase: 'error' })
+    assert.equal(view.download, undefined)
+  }
+})

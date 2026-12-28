@@ -113,6 +113,61 @@ function fixture(t, initial = account, settings, screens = {}) {
   }
 }
 
+test('warmup and restoring a visible panel wait for the same Codex process and library', async (t) => {
+  for (const panelFirst of [true, false]) {
+    const root = mkdtempSync(join(tmpdir(), 'sb-chat-boot-'))
+    t.after(() => rmSync(root, { recursive: true, force: true }))
+    const library = { projectRoot: root, preferences: preferences(root), state: { path: root, custom: false } }
+    library.preferences.write({ model: 'one', efforts: {}, threadId: 'prev' })
+    const f = fixture(t, account, undefined, { libraries: library })
+    const reply = Promise.withResolvers()
+    f.handlers['thread/resume'] = () => reply.promise
+    const first = panelFirst ? f.request('start') : f.chat.warmup()
+    await tick()
+    let finished = false
+    const second = (panelFirst ? f.chat.warmup() : f.request('start')).then((result) => {
+      finished = true
+      return result
+    })
+    await tick()
+    assert.equal(finished, false)
+    assert.equal(f.chat.busy, true)
+    assert.equal(f.calls('thread/resume').length, 1)
+    reply.resolve({ ...scope, thread: { id: 'prev', cwd, turns: [{ items: [user('Saved message')] }] } })
+    const [status, ready] = await Promise.all(panelFirst ? [second, first] : [first, second])
+    assert.equal(status, 'ready')
+    assert.equal(ready.loading, false)
+    assert.equal(ready.threadId, 'prev')
+    assert.equal(ready.items[0].text, 'Saved message')
+    assert.equal(ready.model, 'one')
+    assert.equal(f.chat.busy, false)
+    assert.equal(await f.chat.warmup(), 'ready')
+    assert.equal(f.instances.length, 1)
+    for (const method of ['initialize', 'account/read', 'model/list', 'thread/list', 'thread/resume'])
+      assert.equal(f.calls(method).length, 1, method)
+    for (const method of ['thread/start', 'turn/start', 'account/login/start'])
+      assert.equal(f.calls(method).length, 0, method)
+    assert.deepEqual(f.pages, [])
+  }
+})
+
+test('warmup with no account leaves login to the user and a failed launch is retryable', async (t) => {
+  const f = fixture(t, null)
+  f.handlers.initialize = () => ({})
+  assert.equal(await f.chat.warmup(), 'error')
+  assert.ok((await f.request('state')).error)
+  f.handlers.initialize = () => ({ userAgent: 'test' })
+  assert.equal((await f.request('start')).status, 'signedOut')
+  assert.equal(await f.chat.warmup(), 'signedOut')
+  assert.equal(f.instances.length, 2)
+  assert.deepEqual(f.pages, [])
+  for (const method of ['account/login/start', 'model/list', 'thread/list', 'turn/start'])
+    assert.equal(f.calls(method).length, 0)
+  f.chat.close()
+  assert.equal(await f.chat.warmup(), 'error')
+  assert.equal(f.instances.length, 2)
+})
+
 test('ChatGPT sign-in stays in the browser, cancellation ignores stale completions and logout clears chat', async (t) => {
   const f = fixture(t, null)
   assert.equal((await f.request('start')).status, 'signedOut')
@@ -396,6 +451,9 @@ test('new and restored chats request full host access and refresh the current in
   await f.request('send', { text: 'Search' })
   const threads = [...f.calls('thread/start'), ...f.calls('thread/resume')]
   const turns = f.calls('turn/start')
+  const { clientInfo } = f.calls('initialize')[0]
+  assert.equal(clientInfo.title, 'Eltex Developer Studio')
+  assert.equal(clientInfo.name, 'spicebridge512')
   assert.equal(threads.length, 2)
   assert.equal(turns.length, 2)
   for (const params of [...threads, ...turns]) {
@@ -403,6 +461,7 @@ test('new and restored chats request full host access and refresh the current in
     assert.equal(params.approvalPolicy, 'never')
   }
   for (const params of threads) {
+    assert.match(params.developerInstructions, /Codex inside Eltex Developer Studio/)
     assert.match(params.developerInstructions, /live web search/)
     assert.doesNotMatch(params.developerInstructions, /off limits|Do not try to access local files/)
   }
@@ -502,6 +561,7 @@ test('only sent attachments can be read, with no VM or general access to host fi
   await assert.rejects(read(other))
   await assert.rejects(read(file, { path: '/etc/hosts' }))
   const body = f.calls('turn/start')[0].input[0].text
+  assert.ok(body.includes('[SpiceBridge512 attachments]'))
   const [preview] = JSON.parse(body.slice(body.indexOf('{'))).files
   assert.equal(preview.id, file.id)
   assert.equal(preview.partial, true)
@@ -940,7 +1000,7 @@ test('App Server verifies full host access, isolated history and local command a
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const isolated = profile(root)
   writeFileSync(join(isolated.config, 'config.toml'), 'default_permissions = "vm"\nweb_search = "disabled"\n')
-  const paths = profile(root, { command: '/fixture/SpiceBridge512', args: ['--mcp', '--embedded'] }, root)
+  const paths = profile(root, { command: '/fixture/Eltex Developer Studio', args: ['--mcp', '--embedded'] }, root)
   assert.equal(paths.home, root)
   assert.equal(paths.config, isolated.config)
   assert.equal(paths.cwd, isolated.cwd)

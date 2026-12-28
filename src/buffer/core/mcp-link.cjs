@@ -109,7 +109,7 @@ function createClient(board,{store,timing={}}={}){
         if(match){ctx.id=match[1];break}
         await pause(timing.invitePoll??200,undefined,{signal});
       }while(Date.now()<until);
-      if(!ctx.id)throw Error('На Ubuntu нажми «MCP → Принять запрос» и повтори вызов. Проверь канал SPICE в SpiceBridge512.');
+      if(!ctx.id)throw Error('На Ubuntu нажми «MCP → Принять запрос» и повтори вызов. Проверь канал SPICE в Eltex Developer Studio.');
       report('Передаю запрос в Ubuntu…');
       await exchange(ctx,'Q512',JSON.stringify({v:1,name,args}));
       ctx.connected=true;

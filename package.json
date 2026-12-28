@@ -1,8 +1,8 @@
 {
-  "name": "spicebridge512",
-  "productName": "SpiceBridge512",
+  "name": "eltex-developer-studio",
+  "productName": "Eltex Developer Studio",
   "version": "0.4.7",
-  "description": "SPICE-клиент для macOS, Linux и Windows",
+  "description": "Среда разработки с виртуальными машинами SPICE, Codex и инструментами для отладки оборудования",
   "private": true,
   "author": "LittleBuster",
   "main": "dist/main.cjs",
@@ -24,8 +24,11 @@
     "test:native": "node --test native/test.mjs",
     "test:fullhd": "electron test/fullhd.cjs",
     "test:panel": "node test/panel-resize.cjs",
+    "test:startup": "node test/startup.cjs",
     "test:tftp": "node test/tftp-ui.cjs",
     "test:terminal": "node test/terminal-ui.cjs",
+    "test:validator": "node test/validator-ui.cjs",
+    "test:mail": "node test/mail-ui.cjs",
     "test:ovirt": "node test/ovirt.cjs && node test/ovirt-https.cjs",
     "test:projects": "node test/project-sidebar.cjs"
   },
@@ -39,8 +42,11 @@
     "@xterm/xterm": "6.0.0",
     "electron": "45.8.2",
     "esbuild": "0.28.2",
+    "imapflow": "2.15.2",
     "lucide": "1.96.0",
     "marked": "18.4.4",
+    "nodemailer": "11.4.1",
+    "postal-mime": "4.3.1",
     "typescript": "5.9.3"
   },
   "type": "module"

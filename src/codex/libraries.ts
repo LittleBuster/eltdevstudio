@@ -16,7 +16,12 @@ import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import type { ChatLibrary } from '../codex-api.ts'
 import { preferences } from './preferences.ts'
 
-const container = 'SpiceBridge512 Chats'
+const container = 'Eltex Developer Studio Chats'
+const legacyContainer = 'SpiceBridge512 Chats'
+export type LibrarySelection = ChatLibrary & { legacy?: boolean }
+const libraryFolder = (location: LibrarySelection) =>
+  join(location.path, location.legacy ? legacyContainer : container)
+const isContainer = (name: string) => name === container || name === legacyContainer
 const windows = process.platform === 'win32'
 const info = (file: string) => lstatSync(file, { throwIfNoEntry: false })
 const invalid = () =>
@@ -35,18 +40,19 @@ export function chatLibraries(root: string, choose: () => Promise<string | undef
   const sessions = join(config, 'sessions')
   const original = join(config, 'sessions.spicebridge-local')
   const standard: ChatLibrary = { path: local, custom: false }
-  let current = standard
+  let current: LibrarySelection = standard
   let index: string | undefined
 
-  function readLocation(): ChatLibrary {
+  function readLocation(): LibrarySelection {
     if (!info(sessions)?.isSymbolicLink()) return standard
     const target = readlinkSync(sessions)
-    if (!isAbsolute(target) || basename(target) !== 'sessions' || basename(dirname(target)) !== container)
+    const name = basename(dirname(target))
+    if (!isAbsolute(target) || basename(target) !== 'sessions' || !isContainer(name))
       throw Error('В профиле Codex уже есть сторонняя ссылка на папку чатов.')
-    return { path: dirname(dirname(target)), custom: true }
+    return { path: dirname(dirname(target)), custom: true, legacy: name === legacyContainer }
   }
 
-  function verify(location: ChatLibrary, create = false) {
+  function verify(location: LibrarySelection, create = false) {
     if (!location.custom) return
     const path = location.path
     if (!isAbsolute(path) || /\.asar([/\\]|$)/i.test(path) || realpathSync(path) !== path) throw invalid()
@@ -54,7 +60,7 @@ export function chatLibraries(root: string, choose: () => Promise<string | undef
     const profile = realpathSync(root)
     if (path === profile || path.startsWith(profile + sep))
       throw Error('Для возврата к локальным чатам выберите стандартную папку.')
-    const data = join(path, container)
+    const data = libraryFolder(location)
     const records = join(data, 'sessions')
     const marker = join(data, 'library.id')
     if (create && !info(data)) {
@@ -68,10 +74,10 @@ export function chatLibraries(root: string, choose: () => Promise<string | undef
     if (!file?.isFile() || file.size !== 36) throw invalid()
     const id = readFileSync(marker, 'utf8')
     if (!/^[\da-f-]{36}$/.test(id)) throw invalid()
-    // A copy in another folder can have the same library.id and thread ids.
-    // Its index must never resolve a chat to the original absolute path.
+    // Keep old cache keys. A copy beside the original can have the same
+    // library.id and thread ids, but needs a separate index and last chat.
     const key = createHash('sha256')
-      .update(JSON.stringify([path, id]))
+      .update(JSON.stringify(location.legacy ? [path, id] : [path, container, id]))
       .digest('hex')
     const parent = join(local, 'indexes')
     if (!info(parent)) mkdirSync(parent, { mode: 0o700 })
@@ -85,7 +91,7 @@ export function chatLibraries(root: string, choose: () => Promise<string | undef
   // The sessions link itself records the selection. Only change it after the
   // old CLI has exited. The default directory stays on the same volume, with
   // rename recovery if the app quit between parking it and installing a link.
-  function activate(next: ChatLibrary) {
+  function activate(next: LibrarySelection) {
     const active = info(sessions)
     const parked = info(original)
     if (parked && !parked.isDirectory()) throw invalid()
@@ -95,7 +101,7 @@ export function chatLibraries(root: string, choose: () => Promise<string | undef
       if (parked) renameSync(original, sessions)
       return
     }
-    const target = join(next.path, container, 'sessions')
+    const target = join(libraryFolder(next), 'sessions')
     if (active?.isSymbolicLink() && readlinkSync(sessions) === target) return
     const temp = join(config, '.select-' + randomUUID())
     // Directory junctions work without Developer Mode on Windows. Windows
@@ -119,10 +125,11 @@ export function chatLibraries(root: string, choose: () => Promise<string | undef
 
   return {
     get state() {
-      return current
+      const { legacy, ...view } = current
+      return view
     },
     get projectRoot() {
-      return current.custom ? join(current.path, container) : root
+      return current.custom ? libraryFolder(current) : root
     },
     get preferences() {
       return preferences(index ?? root)
@@ -130,18 +137,21 @@ export function chatLibraries(root: string, choose: () => Promise<string | undef
     get sqliteHome() {
       return index
     },
-    async pick(reset: boolean): Promise<ChatLibrary | undefined> {
+    async pick(reset: boolean): Promise<LibrarySelection | undefined> {
       if (reset) return current.custom ? standard : undefined
       const dir = await choose()
       if (!dir) return
       try {
         const path = realpathSync(resolve(dir))
         if (path === realpathSync(local)) return current.custom ? standard : undefined
-        const next = {
-          path: basename(path) === container && info(join(path, 'library.id')) ? dirname(path) : path,
-          custom: true,
-        }
-        if (!current.unavailable && current.custom && current.path === next.path) return
+        // A direct folder selection wins if both names exist. Reuse an
+        // old library in place rather than moving its sessions or labels.
+        const explicit = isContainer(basename(path)) && !!info(join(path, 'library.id'))
+        const legacy = explicit
+          ? basename(path) === legacyContainer
+          : !info(join(path, container)) && !!info(join(path, legacyContainer))
+        const next = { path: explicit ? dirname(path) : path, custom: true, legacy }
+        if (!current.unavailable && current.custom && libraryFolder(current) === libraryFolder(next)) return
         verify(next, true)
         return next
       } catch {
@@ -149,7 +159,7 @@ export function chatLibraries(root: string, choose: () => Promise<string | undef
       }
     },
     // profile() has already created and checked the private configuration tree.
-    open(selection?: ChatLibrary) {
+    open(selection?: LibrarySelection) {
       try {
         const previous = readLocation()
         current = previous

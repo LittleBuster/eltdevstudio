@@ -19,7 +19,7 @@ type Options = {
   notify(state: BufferState): void
 }
 type Owner = { client?: SessionClient; closed?: boolean }
-const noTarget = 'Подключите канал MCP в нужной вкладке SpiceBridge512.'
+const noTarget = 'Подключите канал MCP в нужной вкладке Eltex Developer Studio.'
 const busy = 'Канал уже занят. Дождитесь окончания операции.'
 const plain: Modes = { snapshotOnly: false, sessionEditsOnly: false }
 const liveTransfer = new Set(['testing', 'sending', 'receiving'])

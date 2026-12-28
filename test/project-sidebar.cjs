@@ -59,7 +59,7 @@ const model = {
   defaultEffort: 'medium',
   vision: true,
 }
-const defaultLibrary = { path: '/Users/test/Library/Application Support/SpiceBridge512/Codex', custom: false }
+const defaultLibrary = { path: '/Users/test/Library/Application Support/Eltex Developer Studio/Codex', custom: false }
 const libraryRequests = []
 const state = {
   status: 'ready',
@@ -72,7 +72,7 @@ const state = {
   projects: [
     { id: 'protocol', name: 'Сетевой протокол' },
     { id: 'lab', name: 'Тестовый стенд' },
-    { id: 'client', name: 'SpiceBridge512' },
+    { id: 'client', name: 'Eltex Developer Studio' },
   ],
   threads,
   running: false,

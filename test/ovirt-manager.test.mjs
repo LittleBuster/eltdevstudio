@@ -42,7 +42,7 @@ test('startup isolates failing servers, skips unavailable and unselected VMs, an
   })
   const first = await profiles.save(account('lab.invalid'))
   const offline = await profiles.save(account('offline.invalid'))
-  await profiles.save(account('unused.invalid'))
+  await profiles.save({ ...account('unused.invalid'), remember: false })
   profiles.auto(first.id, vm.id, true)
   profiles.auto(first.id, down.id, true)
   profiles.auto(first.id, randomUUID(), true)
@@ -62,6 +62,48 @@ test('startup isolates failing servers, skips unavailable and unselected VMs, an
   const status = await manager.request({ type: 'connect', id: first.id, vmId: down.id })
   assert.match(status.error, /не запущена/)
   assert.equal(opened.length, 1)
+})
+test('startup signs into saved accounts without selected VMs and reuses fresh lists until refresh', async (t) => {
+  let machines = [vm]
+  const { profiles, calls, opened, manager } = setup(t, (url, init) => {
+    if (url.pathname.endsWith('/token')) return Response.json({ access_token: 'token' })
+    assert.equal(url.pathname, '/ovirt-engine/api/vms')
+    assert.equal(new Headers(init.headers).get('authorization'), 'Bearer token')
+    return Response.json({ vm: machines })
+  })
+  const { id } = await profiles.save(account('saved.invalid'))
+  await profiles.save({ ...account('temporary.invalid'), remember: false })
+  assert.equal(await manager.startup(), undefined)
+  assert.deepEqual((await manager.request({ type: 'state' })).signedIn, [id])
+  assert.deepEqual(calls.map((url) => url.hostname), ['saved.invalid', 'saved.invalid'])
+  machines = [down]
+  assert.deepEqual((await manager.request({ type: 'list', id })).machines, [vm])
+  assert.equal(calls.length, 2)
+  assert.deepEqual((await manager.request({ type: 'list', id, refresh: true })).machines, [down])
+  assert.deepEqual((await manager.request({ type: 'list', id })).machines, [down])
+  assert.equal(calls.length, 3)
+  const later = performance.now() + 60_000
+  t.mock.method(performance, 'now', () => later)
+  machines = [vm, down]
+  assert.deepEqual((await manager.request({ type: 'list', id })).machines, [vm, down])
+  assert.equal(calls.length, 4)
+  assert.equal(calls.filter((url) => url.pathname.endsWith('/token')).length, 1)
+  assert.deepEqual(opened, [])
+})
+test('closing the manager during startup cancels login and never attaches to a VM', async (t) => {
+  const entered = Promise.withResolvers()
+  const { profiles, manager, opened } = setup(t, (_, init) => new Promise((_, reject) => {
+    init.signal.addEventListener('abort', () => reject(Error('cancelled')))
+    entered.resolve()
+  }))
+  const profile = await profiles.save(account('saved.invalid'))
+  profiles.auto(profile.id, vm.id, true)
+  const startup = manager.startup()
+  await entered.promise
+  manager.close()
+  assert.equal(await startup, undefined)
+  assert.deepEqual((await manager.request({ type: 'state' })).signedIn, [])
+  assert.deepEqual(opened, [])
 })
 test('identity changes clear auto-connect, reject old-tab retries, and supersede in-flight tickets', async (t) => {
   const pending = Promise.withResolvers()

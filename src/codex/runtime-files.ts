@@ -92,7 +92,7 @@ async function* bytes(response: Response, limit: number) {
 }
 export async function latestRelease(signal: AbortSignal): Promise<Release> {
   const response = await fetch(api, {
-    headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'SpiceBridge512' },
+    headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'eltex-developer-studio' },
     redirect: 'error',
     signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]),
   })
@@ -102,7 +102,7 @@ export async function latestRelease(signal: AbortSignal): Promise<Release> {
 }
 
 async function archiveResponse(version: string, signal: AbortSignal) {
-  const init = { redirect: 'manual', signal, headers: { 'User-Agent': 'SpiceBridge512' } } as const
+  const init = { redirect: 'manual', signal, headers: { 'User-Agent': 'eltex-developer-studio' } } as const
   const response = await fetch(downloadUrl(version), init)
   if (response.status !== 302) return response
   await response.body?.cancel()

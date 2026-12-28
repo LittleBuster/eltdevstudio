@@ -424,7 +424,7 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
         : waiting
           ? s.loginCode
             ? 'Введите этот код в браузере на странице входа ChatGPT. Не сообщайте его другим людям.'
-            : 'После входа вернитесь в SpiceBridge512. Чат откроется автоматически.'
+            : 'После входа вернитесь в Eltex Developer Studio. Чат откроется автоматически.'
           : failed
             ? s.library?.unavailable
               ? 'Подключите диск и повторите запуск или выберите другую папку. Чаты останутся в прежней папке.'

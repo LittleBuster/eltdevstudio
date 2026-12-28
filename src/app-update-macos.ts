@@ -19,13 +19,15 @@ import { basename, dirname, isAbsolute, join } from 'node:path'
 import { promisify } from 'node:util'
 
 const run = promisify(execFile)
-const name = 'SpiceBridge512'
+const name = 'Eltex Developer Studio'
 const bundle = name + '.app'
+// Preserve the installed application's signing identity across the rename.
 const identifier = 'io.github.littlebuster.spicebridge512'
-const prefix = '.spicebridge512-update-'
+const prefix = '.eltex-developer-studio-update-'
+const legacyPrefix = '.spicebridge512-update-'
 const environment = { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', HOME: homedir() }
 const opts = { env: environment, timeout: 120000 }
-const invalid = () => new Error('Не удалось проверить пакет SpiceBridge512.')
+const invalid = () => new Error('Не удалось проверить пакет Eltex Developer Studio.')
 
 async function identity(path: string) {
   const st = await lstat(path, { bigint: true })
@@ -113,7 +115,9 @@ async function verify(path: string, version: string, signal: AbortSignal, team?:
 async function retire(parent: string) {
   const entries = await readdir(parent, { withFileTypes: true })
   for (const entry of entries) {
-    if (!entry.isDirectory() || !/^\.spicebridge512-update-[A-Za-z0-9]{6}$/.test(entry.name)) continue
+    if (!entry.isDirectory()) continue
+    const stagePrefix = [prefix, legacyPrefix].find(p => entry.name.startsWith(p))
+    if (!stagePrefix || !/^[A-Za-z0-9]{6}$/.test(entry.name.slice(stagePrefix.length))) continue
     try {
       const path = join(parent, entry.name),
         st = await lstat(path)
@@ -129,7 +133,7 @@ async function retire(parent: string) {
       await rmdir(join(path, 'image')).catch((e) => {
         if (e.code !== 'ENOENT') throw e
       })
-      const prior = join(path, bundle)
+      const prior = join(path, stagePrefix === legacyPrefix ? 'SpiceBridge512.app' : bundle)
       if ((await lstat(prior).catch(() => null))?.isDirectory()) {
         const inUse = await run('/usr/sbin/lsof', ['-nP', '-t', '+D', prior], {
           ...opts,
@@ -164,7 +168,8 @@ export async function prepareInstall(appPath: string, version: string, signal: A
     app.startsWith('/Volumes/') ||
     app.includes('/AppTranslocation/') ||
     app.includes('/.Trash/') ||
-    app.includes('/.spicebridge512-update-')
+    app.includes('/' + prefix) ||
+    app.includes('/' + legacyPrefix)
   )
     throw invalid()
   const parent = dirname(app)

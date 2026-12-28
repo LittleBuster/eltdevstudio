@@ -90,6 +90,4 @@ body:has(#activity-panel[data-wide]:not([hidden])) :is(#brief-fps,#brief-rtt) { 
 }
 @media (max-width: 1050px) {
   .workspace-presets button { font-size: 0; gap: 0 }
-  nav #clipboard, nav #display, nav #mcp { padding-inline: 6px }
-  nav .divider { margin-inline: 4px }
 }

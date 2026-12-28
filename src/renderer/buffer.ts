@@ -551,7 +551,7 @@ export function createBufferPanel({ open, notify, onTarget, onState }: Controls)
     const { update, remembered } = state
     text(
       'versions',
-      'SpiceBridge512 · ' + update.current + (update.latest ? '     GitHub · ' + update.latest : ''),
+      'Eltex Developer Studio · ' + update.current + (update.latest ? '     GitHub · ' + update.latest : ''),
     )
     text('update-info', updateBusy ? 'Проверяем GitHub…' : update.message)
     auth.hidden = update.authorized

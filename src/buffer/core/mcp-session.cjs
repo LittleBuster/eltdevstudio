@@ -45,7 +45,7 @@ function createSessionClient(board,options={}){
       if(m){ctx.id=m[1];return}
       await pause(timing.invitePoll??150,undefined,{signal:ctx.signal});
     }while(Date.now()<until);
-    throw Error('Приглашение не получено. '+hint+' Проверь канал SPICE в SpiceBridge512.');
+    throw Error('Приглашение не получено. '+hint+' Проверь канал SPICE в Eltex Developer Studio.');
   }
   async function accept(op,abort,report){
     // Leave time for the handshake and final receipt after a late invitation.

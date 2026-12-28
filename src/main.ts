@@ -5,9 +5,9 @@ import {
   ipcMain,
   Menu,
   MessageChannelMain,
+  Notification,
   clipboard,
   utilityProcess,
-  nativeImage,
   net,
   safeStorage,
   screen,
@@ -17,6 +17,10 @@ import type { UtilityProcess, MenuItemConstructorOptions } from 'electron'
 import { createHost } from './buffer/host.ts'
 import { createFileTransfers } from './file-transfer.ts'
 import { createTftp } from './tftp/service.ts'
+import { createValidator } from './validator/service.ts'
+import { createMail } from './mail/service.ts'
+import { createInbox } from './mail/inbox.ts'
+import { desktopAlerts, inboxAlerts } from './notifications.ts'
 import { createSerial } from './serial/service.ts'
 import type { TftpState } from './tftp-api.ts'
 import { createChat } from './codex/chat.ts'
@@ -25,6 +29,7 @@ import { chatLibraries } from './codex/libraries.ts'
 import { startServer, profile, probe } from './codex/server.ts'
 import { createRuntime } from './codex/runtime.ts'
 import { createAppUpdater } from './app-update.ts'
+import { legacyName, profileDirectory } from './app-profile.ts'
 import { listen } from './buffer/transport.ts'
 import { serveStdio } from './buffer/stdio.ts'
 import { mkdtempSync, rmSync, mkdirSync } from 'node:fs'
@@ -35,6 +40,8 @@ import { MAX_VV, parseVV, type Options, type Session } from './vv'
 import { OvirtManager, type OvirtTarget } from './ovirt/manager.ts'
 import { OvirtProfiles } from './ovirt/profiles.ts'
 import { minimumWindow, windowState } from './window-state.ts'
+import { createSplash } from './splash.ts'
+import { startupProgress, type StartupResult } from './startup.ts'
 import type { Action } from './shared'
 
 const macOS = process.platform === 'darwin'
@@ -107,11 +114,22 @@ const fileTransfers = createFileTransfers({
 })
 let ovirt: OvirtManager | undefined
 let tftp: ReturnType<typeof createTftp> | undefined
+let validator: ReturnType<typeof createValidator> | undefined
+let mail: ReturnType<typeof createMail> | undefined
+let inbox: ReturnType<typeof createInbox> | undefined
 let serial: ReturnType<typeof createSerial> | undefined
 let bufferHost: ReturnType<typeof createHost> | undefined
 let chat: ReturnType<typeof createChat> | undefined
 let appUpdater: ReturnType<typeof createAppUpdater> | undefined
-let checkAtStartup: (() => void) | undefined
+let splash: ReturnType<typeof createSplash> | undefined
+const startup = startupProgress(view => splash?.render(view))
+let prepareCodex: Promise<void>
+let pendingFullscreen = false
+const startupProblems: string[] = []
+function startupProblem(message: string) {
+  if (splash) startupProblems.push(message)
+  else emit('problem', message)
+}
 let directId = ''
 // Pass this only to our private Codex child, never in argv or the saved profile.
 let screenToken = ''
@@ -128,9 +146,24 @@ function setupChat() {
     root,
     bundled,
     probe: (file) => probe(file, version),
-    notify: () => chat?.publish(),
+    notify: state => {
+      if (splash) startup.update('runtime', state)
+      chat?.publish()
+    },
   })
   const init = runtime.init()
+  // An early 'start' from a restored sidebar must use the same verified
+  // binary as the background launch, including a just-installed update.
+  prepareCodex = smoke ? init : init.then(async () => {
+    startup.status('local', runtime.state().version ? 'done' : 'warning')
+    await startup.run('runtime', async () => {
+      await runtime.check()
+      return runtime.state().phase === 'error' ? 'warning' : 'done'
+    })
+  }).catch(() => {
+    startup.status('local', 'warning')
+    startup.status('runtime', 'warning')
+  })
   const embedded = {
     command: process.execPath,
     args: windows
@@ -144,7 +177,7 @@ function setupChat() {
     try {
       const selected = await dialog.showOpenDialog(win, {
         title: 'Папка чатов Codex',
-        message: 'Проекты и чаты будут открываться и сохраняться в подпапке «SpiceBridge512 Chats». Выбирайте только свои папки.',
+        message: 'Для новой библиотеки будет создана папка «Eltex Developer Studio Chats». Можно выбрать и прежнюю «SpiceBridge512 Chats». Выбирайте только свои папки.',
         buttonLabel: 'Открыть папку',
         properties: ['openDirectory', 'createDirectory', 'noResolveAliases'],
       })
@@ -158,7 +191,7 @@ function setupChat() {
     libraries,
     version,
     async launch(cb, selection) {
-      await init
+      await prepareCodex
       const paths = profile(root, embedded, app.getPath('home'))
       libraries.open(selection)
       paths.sqliteHome = libraries.sqliteHome
@@ -181,19 +214,18 @@ function setupChat() {
   const updater = (appUpdater = createAppUpdater({
     version,
     appPath: macOS && app.isPackaged ? resolve(process.execPath, '../../..') : '',
-    notify: (state) => emit('app-update-state', state),
+    notify: state => {
+      if (splash) startup.update('app', state)
+      else emit('app-update-state', state)
+    },
     canInstall: () =>
       !appChat.busy &&
+      !tftp?.busy &&
       !fileTransfers.busy &&
       !bufferHost?.busy &&
       !['downloading', 'verifying', 'installing'].includes(runtime.state().phase),
     quit: () => app.quit(),
   }))
-  if (!smoke)
-    checkAtStartup = () => {
-      void init.then(() => runtime.check()).catch(() => {})
-      if (macOS) void updater.request('check').catch(() => {})
-    }
   app.once('before-quit', () => {
     appChat.close()
     runtime.close()
@@ -240,7 +272,7 @@ function setupBuffer() {
         throw Error('Система не разрешила запись в буфер обмена.')
       }
     },
-    releases: () => shell.openExternal('https://github.com/LittleBuster/spicebridge512/releases'),
+    releases: () => shell.openExternal('https://github.com/LittleBuster/eltdevstudio/releases'),
     notify: (state) => {
       emit('buffer-state', state)
       chat?.targetChanged(state.session)
@@ -275,7 +307,7 @@ function emit(name: string, ...args: unknown[]) {
 function launch() {
   const env = { ...process.env, GST_REGISTRY_1_0: join(app.getPath('userData'), 'gst-registry.bin') }
   return utilityProcess.fork(join(__dirname, 'worker.cjs'), [], {
-    serviceName: 'SpiceBridge512 · SPICE',
+    serviceName: 'Eltex Developer Studio · SPICE',
     env,
   })
 }
@@ -296,6 +328,12 @@ function stop(tab: Entry) {
   }, 1200).unref()
 }
 function clear() {
+  inbox?.close()
+  inbox = undefined
+  mail?.close()
+  mail = undefined
+  validator?.close()
+  validator = undefined
   serial?.close()
   serial = undefined
   tftp?.close()
@@ -448,6 +486,7 @@ function addSession(meta: Omit<Session, 'id'>, source: Entry['source']) {
     epoch: 0,
     last: '',
   })
+  startup.add(id)
   emit('session', { ...meta, id })
 }
 function openOvirt(target: OvirtTarget, automatic: boolean) {
@@ -468,12 +507,18 @@ function connections() {
     openOvirt,
   ))
 }
-async function restoreConnections() {
+async function restoreConnections(): Promise<StartupResult> {
   try {
-    const skipped = await connections().startup()
-    if (skipped) emit('problem', skipped)
+    const manager = connections()
+    const skipped = await manager.startup()
+    if (skipped) {
+      startupProblem(skipped)
+      return 'warning'
+    }
+    return (await manager.request({ type: 'state' })).signedIn.length ? 'done' : 'skipped'
   } catch {
-    emit('problem', 'Не удалось прочитать настройки подключений oVirt.')
+    startupProblem('Не удалось прочитать настройки подключений oVirt.')
+    return 'warning'
   }
 }
 async function load(path: string) {
@@ -512,7 +557,10 @@ async function load(path: string) {
       },
       { options: session.options },
     )
-    if (session.fullscreen && !win.isFullScreen()) toggle()
+    if (session.fullscreen && !win.isFullScreen()) {
+      if (splash) pendingFullscreen = true
+      else toggle()
+    }
   } catch (e) {
     emit('problem', e instanceof Error && !('code' in e) ? e.message : 'Не удалось прочитать файл .vv.')
     if (smoke) app.exit(1)
@@ -544,6 +592,7 @@ async function choose() {
   }
 }
 function toggle() {
+  if (splash) return
   if (win && !switching) {
     switching = true
     win.setFullScreen(!win.isFullScreen())
@@ -561,13 +610,13 @@ function menu() {
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
       {
-        label: 'SpiceBridge512',
+        label: 'Eltex Developer Studio',
         submenu: [
-          { label: 'О SpiceBridge512', role: 'about' },
+          { label: 'О Eltex Developer Studio', role: 'about' },
           item('Настройки…', 'Cmd+,', 'settings'),
           { type: 'separator' },
           { label: 'Скрыть', role: 'hide' },
-          { label: 'Завершить SpiceBridge512', role: 'quit' },
+          { label: 'Завершить Eltex Developer Studio', role: 'quit' },
         ],
       },
       {
@@ -605,7 +654,9 @@ function menu() {
           item('Buffer512 и MCP', 'Cmd+Shift+M', 'mcp'),
           item('Чат Codex', 'Cmd+Shift+J', 'codex'),
           item('Сервер TFTP', 'Cmd+Shift+T', 'tftp'),
+          item('Валидатор', 'Cmd+Shift+L', 'validator'),
           item('Терминал', 'Cmd+Shift+U', 'terminal'),
+          item('Почта', 'Cmd+Shift+E', 'mail'),
           item('Буфер обмена', 'Cmd+Shift+C', 'clipboard'),
           { label: 'Полноэкранный режим', accelerator: macOS ? 'Ctrl+Cmd+F' : 'F11', click: toggle },
         ],
@@ -623,8 +674,7 @@ function menu() {
     ]),
   )
 }
-function create() {
-  const saved = smoke ? undefined : windowState(app.getPath('userData'), screen)
+function create(saved: ReturnType<typeof windowState> | undefined) {
   let restoring = saved?.fullscreen ?? false
   const w = new BrowserWindow({
     ...(saved?.bounds ?? { width: 1320, height: 840 }),
@@ -634,7 +684,7 @@ function create() {
       ? { titleBarStyle: 'hidden' as const, trafficLightPosition: { x: 18, y: 18 } }
       : { autoHideMenuBar: true, icon: join(__dirname, '../assets/icon.png') }),
     backgroundColor: '#0d131b',
-    title: 'SpiceBridge512',
+    title: 'Eltex Developer Studio',
     webPreferences: {
       preload: join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -647,6 +697,9 @@ function create() {
   win = w
   if (saved) app.once('before-quit', saved.watch(w))
   const wc = w.webContents
+  // The visible SPICE surface needs requestAnimationFrame while the main
+  // window is still behind the splash. Restore normal throttling on reveal.
+  if (splash) wc.setBackgroundThrottling(false)
   wc.on('did-start-loading', () => {
     serial?.close()
     serial = undefined
@@ -659,9 +712,12 @@ function create() {
   wc.on('render-process-gone', () => {
     clear()
     if (smoke) app.exit(1)
+    else if (splash) w.close()
   })
-  wc.on('did-fail-load', () => {
+  wc.on('did-fail-load', (_event, _code, _description, _url, isMainFrame) => {
+    if (!isMainFrame) return
     if (smoke) app.exit(1)
+    else if (splash) w.close()
   })
   w.on('enter-full-screen', () => {
     switching = false
@@ -675,16 +731,88 @@ function create() {
     emit('fullscreen', false)
   })
   w.on('closed', () => {
+    dismissSplash()
     clear()
     win = null
   })
-  w.once('ready-to-show', () => {
+  w.once('ready-to-show', async () => {
     if (smoke) return
+    if (splash) {
+      await splash.reveal
+      if (w.isDestroyed() || !splash) return
+      dismissSplash()
+      wc.setBackgroundThrottling(true)
+      // Hand off any update still in progress (e.g. user chose Open now).
+      if (macOS) void appUpdater?.request('state').then(state => emit('app-update-state', state))
+      if (startupProblems.length) emit('problem', startupProblems.splice(0).join(' · '))
+      restoring ||= pendingFullscreen
+    }
     w.show()
     if (saved?.maximized && !switching && !fullscreen) w.maximize()
     if (restoring && !fullscreen) toggle()
   })
-  void w.loadFile(join(__dirname, 'index.html'), smoke ? { search: 'smoke' } : {})
+  void w.loadFile(join(__dirname, 'index.html'), smoke ? { search: 'smoke' } : {}).catch(() => {
+    if (!w.isDestroyed()) w.close()
+  })
+}
+function dismissSplash() {
+  const current = splash
+  splash = undefined
+  startup.release()
+  current?.dispose()
+}
+
+async function restoreTftp(): Promise<StartupResult> {
+  const service = (tftp ??= tftpService())
+  // The service serializes this request behind restoring the saved folder
+  // and binding the socket, including any errors from the OS.
+  const state = await service.request({ action: 'state' })
+  if (tftp === service) emit('tftp-state', state)
+  if (state.error) {
+    startupProblem('TFTP · ' + state.error)
+    return 'warning'
+  }
+  return state.running ? 'done' : 'skipped'
+}
+
+async function startServices() {
+  startup.status('ui', 'done')
+  const services = Promise.all([
+    startup.run('tftp', restoreTftp),
+    startup.run('ovirt', async () => {
+      // A file opened from Finder takes precedence over automatic tabs.
+      await enqueue([])
+      if (!ready) return 'skipped'
+      return restoreConnections()
+    }).then(() => startup.waitForFrames()),
+    prepareCodex.then(() => startup.run('chat', async () => {
+      const state = await chat?.warmup()
+      return state === 'ready' ? 'done' : state === 'signedOut' ? 'skipped' : 'warning'
+    })),
+  ])
+  // Check in parallel, but serialize the two installations. A restart
+  // requires explicit consent and must not interrupt a runtime update.
+  const release = startup.run('app', async () => {
+    const updater = appUpdater
+    if (!macOS || !updater) return 'skipped'
+    const state = await updater.request('check')
+    if (state.phase === 'error') return 'warning'
+    if (state.phase === 'available' && state.latest) {
+      await services
+      if (!splash) return 'done'
+      startup.offer(state.latest)
+      const action = await splash.confirm()
+      startup.offer()
+      if (!action) return 'done'
+      const result = await updater.request(action)
+      if (result.phase === 'error') {
+        startupProblem(result.message || 'Не удалось установить обновление приложения.')
+        return 'warning'
+      }
+    }
+    return 'done'
+  })
+  await Promise.all([services, release])
 }
 const on = (name: string, fn: (...args: any[]) => void) =>
   ipcMain.on(name, (evt, ...args) => {
@@ -696,17 +824,16 @@ on('ready', () => {
   // A restored macOS Space may have entered full screen before the
   // renderer subscribed, or the renderer may have been reloaded.
   if (fullscreen) emit('fullscreen', true, true)
-  if (!smoke) {
-    const service = (tftp ??= tftpService())
-    void service.request({ action: 'state' }).then((state) => {
-      if (tftp === service) emit('tftp-state', state)
-    })
+  if (!smoke && first) {
+    inboxService()
+    void startServices().finally(() => splash?.complete())
+  } else {
+    if (!smoke) void restoreTftp()
+    void enqueue([])
   }
-  void enqueue([]).then(() => {
-    if (!smoke && first && ready) void restoreConnections()
-  })
-  checkAtStartup?.()
-  checkAtStartup = undefined
+})
+on('first-frame', (id: string, success: boolean) => {
+  if (tabs.has(id)) startup.frame(id, success === true)
 })
 on('open', choose)
 on('close-window', () => {
@@ -719,10 +846,12 @@ on('drop', (files: string[]) => {
 })
 on('connect', start)
 on('abort', (id: string) => {
+  startup.frame(id, false)
   const entry = tabs.get(id)
   if (entry) stop(entry)
 })
 on('close', (id: string) => {
+  startup.frame(id, false)
   const entry = tabs.get(id)
   if (entry) stop(entry)
   tabs.delete(id)
@@ -786,11 +915,102 @@ function tftpService() {
     },
   })
 }
-ipcMain.handle('tftp', (event, cmd) => {
+const alertsUnavailable = 'Системные уведомления недоступны на этом устройстве.'
+function alertFailed() {
+  emit('problem', 'Не удалось показать уведомление. Проверьте разрешение в настройках системы.')
+}
+function inboxService() {
+  return inbox ??= createInbox({
+    settings: join(app.getPath('userData'), 'inbox.json'),
+    storage,
+    updated: state => emit('inbox-update', state),
+    ...inboxAlerts(Notification, (id, uid) => {
+      if (!ready || !win || win.isDestroyed()) return
+      if (win.isMinimized()) win.restore()
+      win.show()
+      win.focus()
+      emit('inbox-open', id, uid)
+    }, alertFailed),
+  })
+}
+ipcMain.handle('inbox', async (event, cmd) => {
+  if (!ready || !win || event.sender !== win.webContents || event.senderFrame !== event.sender.mainFrame)
+    throw Error('Недоступный запрос входящей почты.')
+  const service = inboxService()
+  if (cmd?.action === 'folder' && cmd.notify === true && !Notification.isSupported())
+    return { ...await service.request({ action: 'state' }), error: alertsUnavailable }
+  return service.request(cmd)
+})
+ipcMain.handle('mail', (event, cmd) => {
+  if (!ready || !win || event.sender !== win.webContents || event.senderFrame !== event.sender.mainFrame)
+    throw Error('Недоступный запрос почты.')
+  mail ??= createMail({
+    settings: join(app.getPath('userData'), 'mail.json'),
+    storage,
+    async pick() {
+      if (!win || picking) return []
+      picking = true
+      try {
+        const result = await dialog.showOpenDialog(win, {
+          title: 'Вложения к письму',
+          buttonLabel: 'Прикрепить',
+          properties: ['openFile', 'multiSelections'],
+        })
+        return result.canceled ? [] : result.filePaths
+      } finally {
+        picking = false
+      }
+    },
+  })
+  return mail.request(cmd)
+})
+ipcMain.handle('validator', async (event, cmd) => {
+  if (!ready || !win || event.sender !== win.webContents || event.senderFrame !== event.sender.mainFrame)
+    throw Error('Недоступный запрос валидатора.')
+  if (!validator) {
+    const service = (tftp ??= tftpService())
+    await service.request({ action: 'state' })
+    if (tftp !== service || !ready) throw Error('Окно закрыто.')
+    const alerts = desktopAlerts(Notification, alertFailed)
+    validator ??= createValidator({
+      settings: join(app.getPath('userData'), 'validator.json'),
+      storage,
+      notify(name, folder) {
+        alerts.show('validator', 'Валидатор · Файл загружен в TFTP', name,
+          () => shell.showItemInFolder(join(folder, name)))
+      },
+      dismiss: alerts.dismiss,
+      async chooseSave(name) {
+        if (!win || picking) return
+        picking = true
+        try {
+          const result = await dialog.showSaveDialog(win, {
+            title: 'Сохранить прошивку',
+            defaultPath: name,
+            buttonLabel: 'Сохранить',
+            properties: ['createDirectory', 'showOverwriteConfirmation'],
+          })
+          if (!result.canceled) return result.filePath
+        } finally {
+          picking = false
+        }
+      },
+      folder: service.folder,
+      refresh: service.refreshFiles,
+      emit: (state) => emit('validator-state', state),
+    })
+  }
+  if (cmd?.action === 'notifications' && cmd.enabled === true && !Notification.isSupported())
+    return { ...await validator.request({ action: 'state' }), error: alertsUnavailable }
+  return validator.request(cmd)
+})
+ipcMain.handle('tftp', async (event, cmd) => {
   if (!win || event.sender !== win.webContents || event.senderFrame !== event.sender.mainFrame ||
     !cmd || typeof cmd.action !== 'string')
     throw Error('Недоступный запрос TFTP.')
-  return (tftp ??= tftpService()).request(cmd)
+  const result = await (tftp ??= tftpService()).request(cmd)
+  validator?.folderChanged()
+  return result
 })
 ipcMain.handle('ovirt', async (event, request) => {
   if (!win || !ready || event.sender !== win.webContents || event.senderFrame !== event.sender.mainFrame)
@@ -856,7 +1076,7 @@ ipcMain.handle('screenshot', async (evt, bytes: ArrayBuffer) => {
   const png = Buffer.from(bytes)
   if (!png.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) return false
   const { filePath, canceled } = await dialog.showSaveDialog(win, {
-    defaultPath: 'SpiceBridge512-' + new Date().toISOString().slice(0, 19).replaceAll(':', '-') + '.png',
+    defaultPath: 'eltex-developer-studio-' + new Date().toISOString().slice(0, 19).replaceAll(':', '-') + '.png',
     filters: [{ name: 'Изображение PNG', extensions: ['png'] }],
   })
   if (!filePath || canceled) return false
@@ -876,7 +1096,7 @@ function verify() {
     frame = !smokeSession
   function check() {
     if (ui && frame && native && smokeReady) {
-      console.log('SpiceBridge512 ready: renderer and SPICE' + (smokeSession ? ' + remote frame' : ''))
+      console.log('Eltex Developer Studio ready: renderer and SPICE' + (smokeSession ? ' + remote frame' : ''))
       probe.kill()
       app.exit(0)
     }
@@ -902,7 +1122,21 @@ function verify() {
     app.exit(1)
   }, 60000).unref()
 }
-app.setName('SpiceBridge512')
+const productName = 'Eltex Developer Studio'
+if (windows && !rpc) app.setAppUserModelId('io.github.littlebuster.spicebridge512')
+const appData = app.getPath('appData')
+const defaultProfile = join(appData, productName)
+if (!smoke && !app.commandLine.hasSwitch('user-data-dir') && app.getPath('userData') === defaultProfile) {
+  const directory = profileDirectory(appData, productName)
+  if (directory !== defaultProfile) {
+    // Electron selects the OS credential service before ready. Keep the
+    // existing service name during initialization, then use the new UI name.
+    app.setName(legacyName)
+    app.setPath('userData', directory)
+    if (!rpc) app.setPath('sessionData', directory)
+  }
+}
+app.whenReady().then(() => app.setName(productName))
 if (rpc || smoke) {
   // A Codex stdio process must never acquire the GUI's Chromium profile locks.
   const sandbox = mkdtempSync(join(app.getPath('temp'), 'spicebridge-run-'))
@@ -929,25 +1163,41 @@ if (rpc) {
   app.on('open-file', (event, path) => {
     event.preventDefault()
     void enqueue([path])
-    if (win) {
+    if (splash) splash.focus()
+    else if (win) {
       win.show()
       win.focus()
     }
   })
   app.on('second-instance', (_, args) => {
-    win?.show()
-    win?.focus()
+    if (splash) splash.focus()
+    else {
+      win?.show()
+      win?.focus()
+    }
     void enqueue(fromArgs(args))
   })
   app.on('window-all-closed', () => app.quit())
-  app.on('before-quit', clear)
+  app.on('before-quit', () => {
+    dismissSplash()
+    clear()
+  })
   app.whenReady().then(() => {
-    if (!app.isPackaged) app.dock?.setIcon(nativeImage.createFromPath(join(__dirname, '../assets/icon.png')))
+    // Standalone Electron scripts can embed the viewer without a launcher.
+    const standalone = app.isPackaged || app.getAppPath() === resolve(__dirname, '..')
+    const saved = smoke ? undefined : windowState(app.getPath('userData'), screen)
+    if (saved && (standalone || process.argv.includes('--splash'))) {
+      splash = createSplash(screen.getDisplayMatching(saved.bounds))
+      startup.publish()
+    }
+    // The packaged app inherits its macOS icon from the bundle. Only Electron in
+    // development needs a Dock override, with the same insets as the ICNS.
+    if (!app.isPackaged) app.dock?.setIcon(join(__dirname, '../build/dock.png'))
     menu()
     setupBuffer()
     setupChat()
     if (smoke) verify()
-    create()
+    create(saved)
     setInterval(poll, 350).unref()
   })
 }

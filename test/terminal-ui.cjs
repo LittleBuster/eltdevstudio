@@ -41,7 +41,7 @@ const bootLines = [
   '\x1b[1;36mU-Boot 2025.10\x1b[0m  (Oct 06 2025 - 08:42:16 +0000)',
   '',
   'CPU:   ARM Cortex-A53, 4 cores at 1.2 GHz',
-  'Model: SB512 development board',
+  'Model: EDS development board',
   'DRAM:  512 MiB',
   'MMC:   mmc@10000000: 0',
   'Loading Environment from SPIFlash... \x1b[32mOK\x1b[0m',

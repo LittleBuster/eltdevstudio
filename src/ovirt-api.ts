@@ -28,7 +28,7 @@ export type OvirtRequest =
   | { type: 'state' | 'cancel' }
   | { type: 'accept'; id: string }
   | { type: 'save'; draft: OvirtDraft }
-  | { type: 'list'; id: string }
+  | { type: 'list'; id: string; refresh?: boolean }
   | { type: 'remove'; id: string }
   | { type: 'auto'; id: string; vmId: string; enabled: boolean }
   | { type: 'connect'; id: string; vmId: string }
