@@ -32,6 +32,7 @@ import {
 import { bridge } from './viewer'
 import type { ChatState, ChatItem, ChatRequest } from '../codex-api'
 import type { BufferState } from '../buffer-api'
+import { autoMcpStatus } from './buffer'
 import { copyButton, markdown, node } from './codex-content'
 import { listbox } from './listbox'
 import { updates } from './update-view'
@@ -157,7 +158,8 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
   const projects = projectSidebar(request, switchChat, focus)
   const usage = weeklyIndicator(() => request({ action: 'usage' }))
   let guestId: string | undefined
-  let channel: Pick<BufferState, 'target' | 'invitation' | 'session'> | undefined
+  let channel: Pick<BufferState, 'target' | 'invitation' | 'session' | 'auto' | 'autoCode' | 'autoGit'> | undefined
+  let codeHidden = false
   const rows = new Map<
     string,
     { text: string; status?: string; image?: boolean; files?: string; node: HTMLElement }
@@ -192,12 +194,14 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
     pending.add(payload.action)
     dismissed = ''
     controls()
+    const inPicker = payload.action === 'vmFolders' || payload.action === 'bindProject'
     try {
       const next = await bridge.codex(payload)
-      apply(next)
+      // The folder picker reports its own errors, including when a VM is offline.
+      apply(inPicker && next.error ? { ...next, error: undefined } : next)
       return next
     } catch {
-      error('Нет ответа от Codex. Откройте чат ещё раз.')
+      if (!inPicker) error('Нет ответа от Codex. Откройте чат ещё раз.')
     } finally {
       pending.delete(payload.action)
       controls()
@@ -280,18 +284,19 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
   function renderPairing() {
     const target = state?.target
     const linked = target && channel?.target?.id === target.id
-    const key = linked && channel?.session
-    const invitation = linked && channel?.invitation
-    const code = state?.pairingCode
-    const loading = pending.has('pairMcp')
+    const auto = linked && channel ? autoMcpStatus(channel) : undefined
+    const key = linked && (auto ? channel?.auto === 'connected' : channel?.session)
+    const invitation = linked && !auto && channel?.invitation
+    const manualCode = channel?.auto === 'manual' && !codeHidden ? channel.autoCode : undefined
+    const code = auto ? manualCode : linked ? state?.pairingCode : undefined
+    const loading = !auto && pending.has('pairMcp')
     const active = target && guestId === target.id
-    set(
-      'target-name',
-      target ? (key ? 'Ключ MCP · ' : 'Канал SPICE · ') + target.title : 'Подключить ВМ через MCP',
-    )
+    const label = auto?.label ?? (key ? 'Ключ MCP' : 'Канал SPICE')
+    set('target-name', target ? label + ' · ' + target.title : 'Подключить ВМ через MCP')
     button('target').classList.toggle('linked', !!key)
-    button('target').title = target ? 'Канал MCP · ' + target.title : 'Открыть панель MCP'
-    el('pair').hidden = !linked || state?.status !== 'ready' || history || (!!key && !code && !loading)
+    button('target').title = auto?.note ?? (target ? 'Канал MCP · ' + target.title : 'Открыть панель MCP')
+    el('pair').hidden =
+      !linked || state?.status !== 'ready' || history || ((!!auto || !!key) && !code && !loading)
     el('pair').toggleAttribute('data-active', !!invitation || !!code || loading)
     set(
       'pair-title',
@@ -318,10 +323,15 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
     )
   }
   button('pair-start').onclick = () => {
-    if (channel?.invitation && channel.target && channel.target.id === state?.target?.id)
+    if (channel?.invitation && !channel.auto && channel.target && channel.target.id === state?.target?.id)
       void request({ action: 'pairMcp', sessionId: channel.target.id, invitation: channel.invitation })
   }
-  button('pair-hide').onclick = () => void request({ action: 'hidePairing' })
+  button('pair-hide').onclick = () => {
+    if (channel?.auto === 'manual') {
+      codeHidden = true
+      renderPairing()
+    } else void request({ action: 'hidePairing' })
+  }
 
   function controls() {
     if (!state) return
@@ -339,6 +349,9 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
       pending.has('createProject') ||
       pending.has('renameProject') ||
       pending.has('removeProject') ||
+      pending.has('vmFolders') ||
+      pending.has('bindProject') ||
+      pending.has('retryProject') ||
       pending.has('renameThread') ||
       pending.has('moveThread')
     const blocked =
@@ -424,7 +437,7 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
         : waiting
           ? s.loginCode
             ? 'Введите этот код в браузере на странице входа ChatGPT. Не сообщайте его другим людям.'
-            : 'После входа вернитесь в SpiceBridge512. Чат откроется автоматически.'
+            : 'После входа вернитесь в Eltex Developer Studio. Чат откроется автоматически.'
           : failed
             ? s.library?.unavailable
               ? 'Подключите диск и повторите запуск или выберите другую папку. Чаты останутся в прежней папке.'
@@ -877,16 +890,20 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
   return {
     closeMenu,
     showProjects: projects.showSidebar,
-    bufferState({ target, invitation, session }: BufferState) {
+    bufferState({ target, invitation, session, auto, autoCode, autoGit }: BufferState) {
+      const sameCode =
+        target?.id === channel?.target?.id && channel?.auto === auto && channel?.autoCode === autoCode
       if (
-        target?.id === channel?.target?.id &&
+        sameCode &&
+        channel?.autoGit === autoGit &&
         channel?.invitation === invitation &&
         channel?.session === session
       )
         return
-      if (invitation && !visible && invitation !== channel?.invitation)
+      if (!sameCode) codeHidden = false
+      if (!auto && invitation && !visible && invitation !== channel?.invitation)
         notify('Buffer512 ждёт ответа. Откройте Codex и нажмите «Получить код».')
-      channel = { target, invitation, session }
+      channel = { target, invitation, session, auto, autoCode, autoGit }
       renderPairing()
     },
     setMain(on: boolean) {

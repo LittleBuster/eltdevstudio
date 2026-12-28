@@ -33,6 +33,8 @@ const common = [
 ]
 mkdirSync('build', { recursive: true })
 if (macArch) {
+  // Electron's development Dock override needs a PNG, not an ICNS path.
+  run('sips', ['-s', 'format', 'png', 'assets/icon.icns', '--out', 'build/dock.png'])
   buildPdfReader()
   run('bash', ['scripts/build-spice.sh'])
   const bundle = [...common, '-arch', macArch, '-fvisibility=hidden', '-bundle', '-undefined', 'dynamic_lookup']

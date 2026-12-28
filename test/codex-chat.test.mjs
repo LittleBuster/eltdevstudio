@@ -6,6 +6,7 @@ import { basename, join } from 'node:path'
 import { setImmediate as tick } from 'node:timers/promises'
 import { groups } from '../src/buffer-config.ts'
 import { createChat, loginUrl } from '../src/codex/chat.ts'
+import { vmProjects } from '../src/buffer/vm-projects.ts'
 import { preferences } from '../src/codex/preferences.ts'
 import { checkPolicy, initialize, profile, startServer } from '../src/codex/server.ts'
 
@@ -112,6 +113,61 @@ function fixture(t, initial = account, settings, screens = {}) {
     turn: (method, item) => emit(method, { threadId: 'current', turnId: 'turn', ...item }),
   }
 }
+
+test('warmup and restoring a visible panel wait for the same Codex process and library', async (t) => {
+  for (const panelFirst of [true, false]) {
+    const root = mkdtempSync(join(tmpdir(), 'sb-chat-boot-'))
+    t.after(() => rmSync(root, { recursive: true, force: true }))
+    const library = { projectRoot: root, preferences: preferences(root), state: { path: root, custom: false } }
+    library.preferences.write({ model: 'one', efforts: {}, threadId: 'prev' })
+    const f = fixture(t, account, undefined, { libraries: library })
+    const reply = Promise.withResolvers()
+    f.handlers['thread/resume'] = () => reply.promise
+    const first = panelFirst ? f.request('start') : f.chat.warmup()
+    await tick()
+    let finished = false
+    const second = (panelFirst ? f.chat.warmup() : f.request('start')).then((result) => {
+      finished = true
+      return result
+    })
+    await tick()
+    assert.equal(finished, false)
+    assert.equal(f.chat.busy, true)
+    assert.equal(f.calls('thread/resume').length, 1)
+    reply.resolve({ ...scope, thread: { id: 'prev', cwd, turns: [{ items: [user('Saved message')] }] } })
+    const [status, ready] = await Promise.all(panelFirst ? [second, first] : [first, second])
+    assert.equal(status, 'ready')
+    assert.equal(ready.loading, false)
+    assert.equal(ready.threadId, 'prev')
+    assert.equal(ready.items[0].text, 'Saved message')
+    assert.equal(ready.model, 'one')
+    assert.equal(f.chat.busy, false)
+    assert.equal(await f.chat.warmup(), 'ready')
+    assert.equal(f.instances.length, 1)
+    for (const method of ['initialize', 'account/read', 'model/list', 'thread/list', 'thread/resume'])
+      assert.equal(f.calls(method).length, 1, method)
+    for (const method of ['thread/start', 'turn/start', 'account/login/start'])
+      assert.equal(f.calls(method).length, 0, method)
+    assert.deepEqual(f.pages, [])
+  }
+})
+
+test('warmup with no account leaves login to the user and a failed launch is retryable', async (t) => {
+  const f = fixture(t, null)
+  f.handlers.initialize = () => ({})
+  assert.equal(await f.chat.warmup(), 'error')
+  assert.ok((await f.request('state')).error)
+  f.handlers.initialize = () => ({ userAgent: 'test' })
+  assert.equal((await f.request('start')).status, 'signedOut')
+  assert.equal(await f.chat.warmup(), 'signedOut')
+  assert.equal(f.instances.length, 2)
+  assert.deepEqual(f.pages, [])
+  for (const method of ['account/login/start', 'model/list', 'thread/list', 'turn/start'])
+    assert.equal(f.calls(method).length, 0)
+  f.chat.close()
+  assert.equal(await f.chat.warmup(), 'error')
+  assert.equal(f.instances.length, 2)
+})
 
 test('ChatGPT sign-in stays in the browser, cancellation ignores stale completions and logout clears chat', async (t) => {
   const f = fixture(t, null)
@@ -396,6 +452,9 @@ test('new and restored chats request full host access and refresh the current in
   await f.request('send', { text: 'Search' })
   const threads = [...f.calls('thread/start'), ...f.calls('thread/resume')]
   const turns = f.calls('turn/start')
+  const { clientInfo } = f.calls('initialize')[0]
+  assert.equal(clientInfo.title, 'Eltex Developer Studio')
+  assert.equal(clientInfo.name, 'spicebridge512')
   assert.equal(threads.length, 2)
   assert.equal(turns.length, 2)
   for (const params of [...threads, ...turns]) {
@@ -403,6 +462,7 @@ test('new and restored chats request full host access and refresh the current in
     assert.equal(params.approvalPolicy, 'never')
   }
   for (const params of threads) {
+    assert.match(params.developerInstructions, /Codex inside Eltex Developer Studio/)
     assert.match(params.developerInstructions, /live web search/)
     assert.doesNotMatch(params.developerInstructions, /off limits|Do not try to access local files/)
   }
@@ -502,6 +562,7 @@ test('only sent attachments can be read, with no VM or general access to host fi
   await assert.rejects(read(other))
   await assert.rejects(read(file, { path: '/etc/hosts' }))
   const body = f.calls('turn/start')[0].input[0].text
+  assert.ok(body.includes('[SpiceBridge512 attachments]'))
   const [preview] = JSON.parse(body.slice(body.indexOf('{'))).files
   assert.equal(preview.id, file.id)
   assert.equal(preview.partial, true)
@@ -940,7 +1001,7 @@ test('App Server verifies full host access, isolated history and local command a
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const isolated = profile(root)
   writeFileSync(join(isolated.config, 'config.toml'), 'default_permissions = "vm"\nweb_search = "disabled"\n')
-  const paths = profile(root, { command: '/fixture/SpiceBridge512', args: ['--mcp', '--embedded'] }, root)
+  const paths = profile(root, { command: '/fixture/Eltex Developer Studio', args: ['--mcp', '--embedded'] }, root)
   assert.equal(paths.home, root)
   assert.equal(paths.config, isolated.config)
   assert.equal(paths.cwd, isolated.cwd)
@@ -1000,6 +1061,81 @@ test('App Server verifies full host access, isolated history and local command a
   ])
   await server.close()
   await assert.rejects(server.rpc('inspect'))
+})
+
+test('bound projects follow drafts, chat moves, resume and restart without changing Codex cwd', async t => {
+  const projectRoot = mkdtempSync(join(tmpdir(), 'studio-bound-projects-'))
+  t.after(() => rmSync(projectRoot, { recursive: true, force: true }))
+  const a = { id: '84c14cf2-cb35-4328-9222-fcc613572ada', path: '/home/dev/A', git: false }
+  const b = { id: '4c3a492b-1e9b-44dc-aca8-678e195c0516', path: '/home/dev/B', git: true }
+  let active = a.id, client = {}, catalog = [a, b]
+  const switches = []
+  function open() {
+    const projectLink = vmProjects({
+      current: () => client,
+      unavailable: () => undefined,
+      busy: () => false,
+      read: async () => ({ active, folders: catalog }),
+      async switchTo(_, id) {
+        switches.push(id)
+        active = id
+        client = {}
+      },
+      notify: () => queueMicrotask(() => projectLink.refresh()),
+    })
+    const f = fixture(t, account, preferences(projectRoot), { projectRoot, projectLink })
+    f.handlers['thread/resume'] = ({ threadId }) => ({ ...scope, thread: { id: threadId, cwd } })
+    return { ...f, projectLink }
+  }
+  const f = open()
+  await f.chat.warmup()
+  const one = (await f.request('createProject', { name: 'One' })).projects[0].id
+  const two = (await f.request('createProject', { name: 'Two' })).projects[0].id
+  assert.ok((await f.request('bindProject', { id: one, folderId: a.id })).error)
+  assert.deepEqual((await f.request('vmFolders')).vmFolders.folders, catalog)
+  assert.ok((await f.request('bindProject', { id: one, folderId: '/home/dev/A' })).error)
+  assert.equal((await f.request('bindProject', { id: one, folderId: a.id })).error, undefined)
+  await f.request('bindProject', { id: two, folderId: b.id })
+  await f.request('moveThread', { id: 'prev', projectId: one })
+  assert.deepEqual(switches, [], 'changing inactive projects must not select a guest folder')
+  await f.request('new', { projectId: two })
+  await tick()
+  assert.equal((await f.request('state')).vmProject.status, 'ready')
+  assert.equal(active, b.id)
+  await f.request('resume', { id: 'prev' })
+  await tick()
+  assert.equal(f.calls('thread/resume')[0].cwd, cwd)
+  assert.equal(active, a.id)
+  await f.request('moveThread', { id: 'prev', projectId: two })
+  await tick()
+  assert.deepEqual(switches, [b.id, a.id, b.id])
+  f.chat.close()
+
+  active = a.id
+  const restored = open()
+  await restored.chat.warmup()
+  await tick()
+  assert.equal(active, b.id)
+  assert.equal((await restored.request('state')).vmProject.status, 'ready')
+  client = {}
+  catalog = [a]
+  active = a.id
+  restored.projectLink.refresh()
+  await tick()
+  assert.equal((await restored.request('state')).vmProject.status, 'error')
+  await restored.request('send', { text: 'Read project' })
+  await assert.rejects(restored.invoke('project_summary'), /недоступна/)
+  assert.deepEqual(restored.operations, [])
+  restored.emit('turn/completed', { threadId: 'prev', turn: { id: 'turn', status: 'completed' } })
+  catalog = [a, b]
+  await restored.request('retryProject')
+  await tick()
+  assert.equal(active, b.id)
+  client = undefined
+  assert.equal((await restored.request('state')).vmProject.status, 'waiting')
+  const unbound = await restored.request('bindProject', { id: two })
+  assert.equal(unbound.vmProject, undefined)
+  assert.equal(unbound.projects[0].vmFolder, undefined)
 })
 
 test('projects group drafts and live chats locally while Codex and MCP keep the same scope', async (t) => {

@@ -4,7 +4,30 @@ import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { windowState } from '../src/window-state.ts'
+import { splashBounds, windowState } from '../src/window-state.ts'
+
+test('splash centers on the full display despite a side Dock and menu bar', () => {
+  const bounds = { x: -1681, y: -241, width: 1681, height: 1051 }
+  const workArea = { x: -1601, y: -211, width: 1601, height: 1021 }
+  const { x, y, width, height } = splashBounds({ bounds, workArea })
+  assert.equal(width, 880)
+  assert.equal(height, 466)
+  assert.ok(Math.abs(x + width / 2 - (bounds.x + bounds.width / 2)) <= 0.5)
+  assert.ok(Math.abs(y + height / 2 - (bounds.y + bounds.height / 2)) <= 0.5)
+})
+
+test('splash scales to 94% of limited work areas and clamps only the obstructed axis', () => {
+  const narrow = splashBounds({
+    bounds: { x: 0, y: 0, width: 800, height: 601 },
+    workArea: { x: 100, y: 24, width: 700, height: 577 },
+  })
+  assert.deepEqual(narrow, { x: 100, y: 126, width: 658, height: 349 })
+  const short = splashBounds({
+    bounds: { x: 0, y: 0, width: 1279, height: 520 },
+    workArea: { x: 0, y: 20, width: 1279, height: 400 },
+  })
+  assert.deepEqual(short, { x: 285, y: 44, width: 709, height: 376 })
+})
 
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'sb512-window-'))

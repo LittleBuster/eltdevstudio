@@ -1,6 +1,6 @@
 'use strict';
 // This module only handles release metadata. Never pass it clipboard data.
-const API = 'https://api.github.com/repos/LittleBuster/spicebridge512/releases';
+const API = 'https://api.github.com/repos/LittleBuster/eltdevstudio/releases';
 const versionPattern = /^v?(0|[1-9]\d{0,7})\.(0|[1-9]\d{0,7})\.(0|[1-9]\d{0,7})$/;
 function parse(value) {
   return typeof value === 'string' && versionPattern.exec(value)?.slice(1).map(Number);
@@ -31,7 +31,7 @@ function createUpdates(current, {request=globalThis.fetch, timeout=6000}={}) {
   async function check(signal) {
     const get=path=>request(API+path, {
       method:'GET', redirect:'error', signal,
-      headers:{Accept:'application/vnd.github+json','User-Agent':'SpiceBridge512/'+current,
+      headers:{Accept:'application/vnd.github+json','User-Agent':'eltex-developer-studio/'+current,
         ...(secret?{Authorization:'Bearer '+secret}:{})}
     });
     let r=await get('/latest');
@@ -51,7 +51,7 @@ function createUpdates(current, {request=globalThis.fetch, timeout=6000}={}) {
         return state('error','Лимит запросов GitHub исчерпан. Повтори проверку позже.');
       if(!secret)return state('error','GitHub не смог вернуть сведения об обновлении.');
       if([401,403,404].includes(r.status))
-        return state('unauthorized','Проверь срок действия токена и доступ на чтение к LittleBuster/spicebridge512.');
+        return state('unauthorized','Проверь срок действия токена и доступ на чтение к LittleBuster/eltdevstudio.');
       return state('error','GitHub не смог вернуть сведения об обновлении.');
     }
     const result=await metadata(r);

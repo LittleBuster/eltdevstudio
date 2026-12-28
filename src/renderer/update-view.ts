@@ -121,7 +121,7 @@ export function updates(notify: (s: string) => void, checkCodex: () => Promise<u
     show('app-version', available ? '↑ ' + state.latest : state.version ? 'v' + state.version : '')
     button('app-updates').classList.toggle('fresh', available)
     app.classList.toggle('cx-failed', state.phase === 'error')
-    show('app-update-title', available ? 'Доступна новая версия SpiceBridge512' : 'Обновление SpiceBridge512')
+    show('app-update-title', available ? 'Доступна новая версия Eltex Developer Studio' : 'Обновление Eltex Developer Studio')
     progress('app', state)
     if (available && notes !== state.notes) {
       notes = state.notes

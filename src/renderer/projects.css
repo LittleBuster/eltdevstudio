@@ -94,3 +94,49 @@
 #codex-project-menu button { display: flex; justify-content: start; width: 100%; padding-inline: 9px }
 #codex-project-menu strong, #codex-project-menu p { display: block; color: #b5c6cf; padding: 6px 9px; overflow-wrap: anywhere }
 #codex-project-menu .lucide-trash-2 { color: var(--alert) }
+
+/* The active folder travels with the chat between the workspace and the side panel. */
+#codex-vm-project {
+  flex: none; padding: 3px 15px; background: #101c24; border-bottom: 1px solid #293941;
+  color: #b7c9d4; font-size: 12px;
+}
+#codex-vm-project button { height: 27px; padding: 0 5px; gap: 6px; font-size: inherit; color: #d7e5ec }
+#codex-vm-project button svg { width: 15px; height: 15px }
+#codex-vm-project #codex-vm-folder { min-width: 0; justify-content: flex-start; margin-right: auto }
+#codex-vm-folder-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 540 }
+#codex-vm-folder svg:first-child, #codex-vm-project[data-status=ready] #codex-vm-project-status { color: var(--mint) }
+#codex-vm-folder svg:last-child { color: var(--hint) }
+#codex-vm-folder:disabled { opacity: 1 }
+#codex-vm-project-status, #codex-vm-project-retry { flex: none }
+#codex-vm-project[data-status=error] { background: #271e22; color: #ffb59f; border-color: #543038 }
+#codex-vm-project #codex-vm-project-retry { color: var(--mint); background: var(--soft); border-color: #4ce4af44 }
+#codex-vm-project-message { padding: 0 5px 3px; max-height: 3.2em; overflow: auto; overflow-wrap: anywhere }
+
+#codex-folder-window { width: 540px }
+#codex-folder-target {
+  flex: 1; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  color: var(--hint); font-size: 13px;
+}
+#codex-folder-window .cx-folder-binding {
+  display: flex; gap: 12px; align-items: center; padding: 12px 14px; border: 1px solid #30504b;
+  background: #132926; border-radius: 10px;
+}
+.cx-folder-binding > div { flex: 1; min-width: 0; overflow-wrap: anywhere }
+#codex-folder-path { display: block; color: #a7e6d3; margin-top: 3px; font-size: 13px; user-select: text }
+#codex-folder-window p:last-child { color: var(--hint); margin-bottom: 0 }
+#codex-folder-info { margin-block: 9px; color: #b9ccd7; font-size: 13px; overflow-wrap: anywhere }
+#codex-folder-info.error { color: var(--alert) }
+#codex-folder-list {
+  display: grid; gap: 6px; max-height: min(295px, 42vh); padding: 3px;
+  overflow: auto; scrollbar-color: #384852 transparent; scrollbar-width: thin; overscroll-behavior: contain;
+}
+#codex-folder-list button {
+  text-align: left; height: auto; min-width: 0; white-space: normal; gap: 11px; padding: 10px;
+  background: #17252e; border-color: #324650;
+}
+#codex-folder-list button:hover:enabled { border-color: var(--selected); background: var(--soft) }
+#codex-folder-list button[data-bound=true] { opacity: 1; background: transparent }
+#codex-folder-list button[data-bound=true] strong { color: var(--hint) }
+#codex-folder-list button span { min-width: 0; flex: 1; overflow-wrap: anywhere }
+#codex-folder-list small { display: block; margin-top: 3px; font-size: 12px; color: var(--hint) }
+#codex-folder-list strong, #codex-folder-list svg { color: var(--mint); font-weight: 560 }

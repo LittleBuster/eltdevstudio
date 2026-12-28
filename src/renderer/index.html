@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; base-uri 'none'; form-action 'none'">
-  <title>SpiceBridge512</title>
+  <title>Eltex Developer Studio</title>
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./buffer.css">
   <link rel="stylesheet" href="./codex.css">
@@ -11,19 +11,33 @@
   <link rel="stylesheet" href="./activity.css">
   <link rel="stylesheet" href="./ovirt.css">
   <link rel="stylesheet" href="./tftp.css">
+  <link rel="stylesheet" href="./xterm.css">
+  <link rel="stylesheet" href="./terminal.css">
+  <link rel="stylesheet" href="./validator.css">
+  <link rel="stylesheet" href="./mail.css">
+  <link rel="stylesheet" href="./notes.css">
   <script defer src="./ui.js"></script>
 </head>
 <body>
   <header>
-    <div class="brand"><img src="../assets/icon.png" width="34" height="34" alt="">SpiceBridge<span>512</span></div>
+    <div class="brand" title="Eltex Developer Studio"><img src="../assets/icon.png" width="34" height="34" alt=""><strong><span>Eltex</span> Developer Studio</strong></div>
     <button id="connections" title="Настройки подключений (⇧⌘O)" aria-haspopup="dialog" aria-controls="ovirt-window">
       <i data-lucide="server"></i>Подключения
     </button>
-    <button id="codex" title="Чат Codex (⇧⌘J)" aria-controls="codex-panel">
-      <i data-lucide="square-terminal"></i>Codex<span id="codex-indicator" hidden></span>
-    </button>
     <button id="tftp" title="Сервер TFTP (⇧⌘T)" aria-pressed="false" aria-controls="tftp-page">
       <i data-lucide="hard-drive-upload"></i>TFTP<span id="tftp-indicator" hidden></span>
+    </button>
+    <button id="validator" title="Валидатор прошивок (⇧⌘L)" aria-pressed="false" aria-controls="validator-page">
+      <i data-lucide="shield-check"></i>Валидатор<span id="validator-indicator" hidden></span>
+    </button>
+    <button id="terminal" title="Последовательный терминал (⇧⌘U)" aria-pressed="false" aria-controls="terminal-page">
+      <i data-lucide="terminal"></i>Терминал<span id="terminal-indicator" hidden></span>
+    </button>
+    <button id="mail" title="Почта (⇧⌘E)" aria-pressed="false" aria-controls="mail-page">
+      <i data-lucide="mail"></i>Почта<span id="mail-indicator" hidden></span>
+    </button>
+    <button id="notes" title="Заметки (⇧⌘N)" aria-pressed="false" aria-controls="notes-page">
+      <i data-lucide="notebook-pen"></i>Заметки<span id="notes-indicator" hidden></span>
     </button>
     <div id="tabs" role="group" aria-label="Вкладки виртуальных машин"></div>
     <div class="space"></div>
@@ -91,6 +105,9 @@
     <span class="divider"></span>
     <button id="clipboard" title="Буфер обмена (⇧⌘C)" aria-controls="clipboard-panel"><i data-lucide="clipboard"></i>Буфер</button>
     <button id="mcp" title="MCP и передача кода (⇧⌘M)" aria-controls="mcp-panel"><i data-lucide="cable"></i>MCP</button>
+    <button id="codex" title="Чат Codex (⇧⌘J)" aria-controls="codex-panel">
+      <i data-lucide="square-terminal"></i>Codex<span id="codex-indicator" hidden></span>
+    </button>
     <button id="settings" title="Настройки (⌘,)" aria-controls="settings-panel"><i data-lucide="settings"></i></button>
   </nav>
 
@@ -334,6 +351,16 @@
           <div id="codex-thread-list"></div>
         </div>
         <div id="codex-chat" hidden>
+          <div id="codex-vm-project" hidden>
+            <div class="mcp-line">
+              <button id="codex-vm-folder" aria-haspopup="dialog" aria-controls="codex-folder-window">
+                <i data-lucide="folder-open"></i><span id="codex-vm-folder-name"></span><i data-lucide="chevron-right"></i>
+              </button>
+              <span id="codex-vm-project-status" role="status"></span>
+              <button id="codex-vm-project-retry" hidden><i data-lucide="refresh-cw"></i>Повторить</button>
+            </div>
+            <div id="codex-vm-project-message" role="status" hidden></div>
+          </div>
           <div id="codex-log">
             <div id="codex-empty">
               <div class="cx-mark"><i data-lucide="square-terminal"></i></div>
@@ -484,7 +511,7 @@
             </div>
             <button id="mcp-connect" class="secondary" disabled>Подключить</button>
           </div>
-          <p id="mcp-link-note">Для прямого обмена откройте файл .vv.</p>
+          <p id="mcp-link-note">Подключите ВМ через oVirt или откройте файл .vv. Studio начнёт поиск Buffer512 автоматически.</p>
         </div>
 
         <div id="mcp-tabs" role="tablist" aria-label="Инструменты Buffer512">
@@ -531,7 +558,7 @@
             <dl class="mcp-metrics" id="mcp-index-stats"></dl>
             <p class="hint" id="mcp-index-date"></p>
           </div>
-          <p class="helper" id="mcp-index-hint">Запустите сессию MCP с доступом к индексу в Buffer512 на Ubuntu. В Codex вызовите <code>project_summary</code>.</p>
+          <p class="helper" id="mcp-index-hint">Включите «Автоприём MCP» для папки в Buffer512 на ВМ. После подключения вызовите <code>project_summary</code> в Codex.</p>
           <div class="block">
             <div class="mcp-line"><h3>Снимок на Mac</h3><div class="space"></div>
               <button id="mcp-forget" class="mcp-danger" hidden><i data-lucide="trash-2"></i>Удалить</button></div>
@@ -626,6 +653,7 @@
         <div class="block">
           <h3>Сочетания клавиш</h3>
           <div class="row">Чат Codex <kbd>⇧ ⌘ J</kbd></div>
+          <div class="row">Терминал <kbd>⇧ ⌘ U</kbd></div>
           <div class="row">MCP и код <kbd>⇧ ⌘ M</kbd></div>
           <div class="row">Открыть файл <kbd>⌘ O</kbd></div>
           <div class="row">Снимок экрана <kbd>⇧ ⌘ S</kbd></div>
@@ -705,6 +733,470 @@
       </section>
     </div>
   </section>
+  <section id="notes-page" aria-label="Заметки" hidden>
+    <div class="notes-head">
+      <h2>Заметки</h2>
+      <div id="notes-location"></div>
+      <button id="notes-refresh" title="Обновить список с диска" hidden><i data-lucide="refresh-cw"></i></button>
+      <div class="space"></div>
+      <button id="notes-new" class="primary" hidden><i data-lucide="plus"></i>Новая заметка</button>
+      <button id="notes-back" title="Вернуться к рабочему месту"><i data-lucide="x"></i></button>
+    </div>
+    <div id="notes-problem" role="alert" hidden>
+      <span></span>
+      <button id="notes-copy">Сохранить копию</button>
+      <button id="notes-discard">Отменить правки</button>
+      <button id="notes-dismiss" title="Закрыть сообщение"><i data-lucide="x"></i></button>
+    </div>
+    <div id="notes-setup" class="notes-empty">
+      <i data-lucide="notebook-pen"></i>
+      <h2>Где хранить заметки?</h2>
+      <p>Выберите папку на компьютере. Заметки в формате Markdown и TXT откроются вместе с подпапками.</p>
+      <button id="notes-choose" class="primary"><i data-lucide="folder-open"></i><span>Выбрать папку</span></button>
+    </div>
+    <div id="notes-work" hidden>
+      <section class="notes-tree" aria-label="Группировка заметок">
+        <button id="notes-all"><i data-lucide="files"></i>Все заметки<small></small></button>
+        <button id="notes-root"><i data-lucide="inbox"></i>Без папки<small></small></button>
+        <div class="notes-tree-head">
+          <h3>Папки</h3>
+          <div class="space"></div>
+          <button id="notes-edit-folder" title="Переименовать папку" hidden><i data-lucide="pencil"></i></button>
+          <button id="notes-delete-folder" title="Удалить пустую папку" hidden><i data-lucide="trash-2"></i></button>
+          <button id="notes-new-folder" title="Создать папку"><i data-lucide="folder-plus"></i></button>
+        </div>
+        <div id="notes-folders"></div>
+      </section>
+      <section class="notes-index" aria-label="Список заметок">
+        <label class="notes-search"><i data-lucide="search"></i><input id="notes-search" type="search" aria-label="Поиск по названию" placeholder="Поиск по названию" spellcheck="false"></label>
+        <div id="notes-list"></div>
+      </section>
+      <div id="notes-blank" class="notes-empty">
+        <i data-lucide="file-pen-line"></i><h2></h2><p></p>
+      </div>
+      <section id="notes-document" aria-label="Текст заметки" hidden>
+        <div class="notes-bar">
+          <i data-lucide="folder"></i><span id="notes-path"></span>
+          <button id="notes-preview" aria-pressed="false"><i data-lucide="eye"></i><span>Просмотр</span></button>
+          <div class="divider"></div>
+          <button id="notes-rename" title="Переименовать заметку"><i data-lucide="pencil"></i></button>
+          <button id="notes-move" title="Переместить в папку"><i data-lucide="folder-input"></i></button>
+          <button id="notes-delete" title="Удалить заметку"><i data-lucide="trash-2"></i></button>
+        </div>
+        <h1 id="notes-title"></h1>
+        <textarea id="notes-editor" aria-label="Редактор заметки" placeholder="Начните писать…" spellcheck="false"></textarea>
+        <div id="notes-rendered" class="cx-markdown" tabindex="0" hidden></div>
+        <div class="notes-meta">
+          <span id="notes-format"></span><span id="notes-size"></span>
+          <div class="space"></div><span id="notes-status" role="status"></span>
+          <button id="notes-save" title="Сохранить (⌘S)"><i data-lucide="save"></i></button>
+        </div>
+      </section>
+    </div>
+    <dialog id="notes-dialog" aria-labelledby="notes-heading">
+      <form>
+        <h2 id="notes-heading"></h2>
+        <p id="notes-hint"></p>
+        <input id="notes-name" aria-label="Название" autocomplete="off" placeholder="Название" spellcheck="false">
+        <div id="notes-destinations" role="group" aria-label="Выберите папку" hidden></div>
+        <p id="notes-error" role="alert" hidden></p>
+        <div class="notes-actions">
+          <button type="button" class="secondary" id="notes-cancel">Отмена</button>
+          <button class="primary" type="submit" id="notes-confirm"></button>
+        </div>
+      </form>
+    </dialog>
+  </section>
+  <section id="mail-page" aria-label="Почта" hidden>
+    <div class="mail-head">
+      <h2>Почта</h2>
+      <div class="mail-modes" role="group" aria-label="Режим почты">
+        <button id="mail-incoming" aria-pressed="true"><i data-lucide="inbox"></i>Входящие</button>
+        <button id="mail-outgoing" aria-pressed="false"><i data-lucide="square-pen"></i>Написать</button>
+      </div>
+      <span id="mail-sender"></span>
+      <div class="space"></div>
+      <button id="mail-settings" aria-expanded="false" aria-controls="mail-config" hidden><i data-lucide="settings-2"></i><span></span></button>
+      <button id="mail-back" title="Вернуться к рабочему месту"><i data-lucide="x"></i></button>
+    </div>
+    <div id="mail-notice" role="status" hidden></div>
+    <div id="mail-setup" hidden>
+      <form class="mail-card" id="mail-config" autocomplete="off" novalidate>
+        <div class="mail-title"><div class="mail-mark"><i data-lucide="mail"></i></div>
+          <div><h2 id="mail-config-title"></h2><p id="mail-config-hint"></p></div>
+        </div>
+        <div class="mail-server">
+          <label><span id="mail-host-label"></span><input id="mail-host" maxlength="253" spellcheck="false" required></label>
+          <label>Порт<input id="mail-port" inputmode="numeric" maxlength="5" value="587" required></label>
+          <div class="dropdown">
+            <label id="mail-security-label">Шифрование</label>
+            <button type="button" id="mail-security" role="combobox" aria-labelledby="mail-security-label" aria-expanded="false" aria-controls="mail-security-menu">
+              <span></span><i data-lucide="chevron-down"></i>
+            </button>
+            <div class="menu" id="mail-security-menu" role="listbox" aria-label="Шифрование" hidden>
+              <div role="option" data-value="starttls">STARTTLS</div>
+              <div role="option" data-value="tls">SSL/TLS</div>
+            </div>
+          </div>
+        </div>
+        <div class="mail-pair">
+          <label>Логин<input id="mail-login" placeholder="Логин или почтовый адрес" maxlength="320" spellcheck="false" required></label>
+          <label>Пароль<input id="mail-password" type="password" autocomplete="new-password" placeholder="Введите пароль" maxlength="4096"></label>
+          <label class="mail-out-field">Почта отправителя<input id="mail-from" placeholder="user@example.org" maxlength="254" spellcheck="false" required></label>
+          <label class="mail-out-field">Имя отправителя<input id="mail-name" placeholder="Необязательно" maxlength="128"></label>
+        </div>
+        <label class="mail-remember"><i data-lucide="lock-keyhole"></i>Сохранить данные входа на этом устройстве
+          <input type="checkbox" id="mail-remember" role="switch" checked>
+        </label>
+        <div class="mail-actions">
+          <button type="button" id="mail-forget" hidden><i data-lucide="trash-2"></i>Забыть аккаунт</button>
+          <div class="space"></div>
+          <button type="button" id="mail-cancel" hidden>Отмена</button>
+          <button type="submit" class="primary" id="mail-save" disabled><i data-lucide="log-in"></i>Проверить и войти</button>
+        </div>
+      </form>
+      <div class="mail-card" id="mail-certificate" hidden>
+        <div class="mail-title"><div class="mail-mark"><i data-lucide="shield-alert"></i></div>
+          <div><h2 id="mail-cert-title"></h2><p id="mail-cert-host"></p></div>
+        </div>
+        <dl>
+          <dt>Владелец</dt><dd id="mail-subject-name"></dd>
+          <dt>Кем выдан</dt><dd id="mail-issuer"></dd>
+          <dt>Действует до</dt><dd id="mail-expires"></dd>
+        </dl>
+        <h3>Отпечаток SHA-256</h3>
+        <code id="mail-fingerprint"></code>
+        <p id="mail-trust-info"></p>
+        <div class="mail-actions">
+          <button id="mail-reject" class="secondary">Отмена</button>
+          <div class="space"></div>
+          <button id="mail-trust" class="primary"><i data-lucide="shield-check"></i><span></span></button>
+        </div>
+      </div>
+    </div>
+    <div id="mail-inbox" hidden>
+      <div id="mail-nav">
+        <div class="mail-actions"><h3>Папки</h3><div class="space"></div>
+          <button id="mail-folder-add" title="Новая папка с фильтром по теме"><i data-lucide="folder-plus"></i></button>
+        </div>
+        <div id="mail-folders" aria-label="Папки входящих"></div>
+        <div class="mail-imap-info"><span id="mail-source"></span><span id="mail-sync-status"></span></div>
+      </div>
+      <div id="mail-list">
+        <div class="mail-actions">
+          <label class="mail-search"><i data-lucide="search"></i><input id="mail-query" type="search" placeholder="Тема или отправитель" aria-label="Поиск по теме или отправителю"></label>
+          <button id="mail-refresh" title="Обновить входящие"><i data-lucide="refresh-cw"></i></button>
+        </div>
+        <div id="mail-messages" aria-label="Письма"></div>
+        <button id="mail-more" hidden>Загрузить ещё</button>
+      </div>
+      <div id="mail-reader">
+        <div id="mail-placeholder"><i data-lucide="mail-open"></i><span>Выберите письмо</span></div>
+        <article id="mail-message" hidden>
+          <h2 id="mail-read-subject"></h2>
+          <div class="mail-actions"><strong id="mail-author"></strong><time id="mail-date"></time></div>
+          <p id="mail-read-address"></p>
+          <div id="mail-read-files" hidden></div>
+          <div id="mail-body"></div>
+        </article>
+      </div>
+    </div>
+    <dialog id="mail-folder-dialog" class="mcp-dialog" aria-labelledby="mail-folder-title">
+      <form id="mail-rule" autocomplete="off">
+        <div class="mail-title"><div class="mail-mark"><i data-lucide="folder"></i></div><h2 id="mail-folder-title"></h2></div>
+        <label>Название папки<input id="mail-folder-name" maxlength="64" required placeholder="Например, Сборки"></label>
+        <label>Тема содержит<input id="mail-contains" maxlength="256" required placeholder="Например, [build]"></label>
+        <p id="mail-match-count"></p>
+        <p id="mail-folder-info">Фильтр работает без учёта регистра. Письма останутся на сервере и во «Всех входящих».</p>
+        <label class="mail-alerts">Системные уведомления
+          <input type="checkbox" id="mail-folder-notify" role="switch" aria-describedby="mail-notify-info">
+        </label>
+        <p id="mail-notify-info">О новых письмах в этой папке, пока приложение открыто.</p>
+        <p id="mail-folder-error" role="alert" hidden></p>
+        <div class="mail-actions">
+          <button type="button" id="mail-folder-delete" hidden><i data-lucide="trash-2"></i>Удалить папку</button>
+          <div class="space"></div>
+          <button type="button" id="mail-folder-cancel">Отмена</button>
+          <button class="primary" id="mail-folder-save" type="submit">Создать</button>
+        </div>
+      </form>
+    </dialog>
+    <div id="mail-workspace" hidden>
+      <div id="mail-compose">
+        <div class="mail-actions">
+          <i data-lucide="square-pen"></i><h3>Новое письмо</h3>
+          <div class="space"></div>
+          <button id="mail-clear" aria-label="Очистить письмо" title="Очистить письмо"><i data-lucide="trash-2"></i></button>
+        </div>
+        <div class="mail-line">
+          <label for="mail-to">Кому</label>
+          <input id="mail-to" placeholder="Адреса через запятую" autocomplete="off" spellcheck="false" maxlength="16384">
+          <button id="mail-copies" aria-expanded="false" aria-controls="mail-extra">Копия и СК</button>
+        </div>
+        <div id="mail-extra" hidden>
+          <label class="mail-line"><span>Копия</span><input id="mail-cc" placeholder="Получатели копии" autocomplete="off" spellcheck="false" maxlength="16384"></label>
+          <label class="mail-line"><span>Скрытая копия</span><input id="mail-bcc" placeholder="Скрытые получатели" autocomplete="off" spellcheck="false" maxlength="16384"></label>
+        </div>
+        <label class="mail-line"><span>Тема</span><input id="mail-subject" placeholder="Тема письма" maxlength="500"></label>
+        <textarea id="mail-text" placeholder="Напишите сообщение…" aria-label="Текст письма"></textarea>
+        <div id="mail-files" aria-label="Вложения" hidden></div>
+        <div class="mail-actions">
+          <button id="mail-attach" title="До 20 файлов общим размером до 20 МиБ"><i data-lucide="paperclip"></i>Прикрепить</button>
+          <span id="mail-size"></span>
+          <div class="space"></div>
+          <button id="mail-send" class="primary" disabled><i data-lucide="send"></i>Отправить</button>
+        </div>
+      </div>
+      <div id="mail-side">
+        <div class="mail-account">
+          <div class="mail-actions"><i data-lucide="server"></i><h3>Сервер SMTP</h3></div>
+          <strong id="mail-endpoint"></strong>
+          <div id="mail-protection"><i data-lucide="lock-keyhole"></i><span></span></div>
+          <p id="mail-persistence"></p>
+          <button id="mail-verify" class="secondary"><i data-lucide="radio-tower"></i>Проверить связь</button>
+        </div>
+        <div class="mail-actions"><i data-lucide="history"></i><h3>Отправки за сеанс</h3></div>
+        <div id="mail-history"></div>
+        <div id="mail-empty"><i data-lucide="send"></i><span>Отправок пока нет</span></div>
+      </div>
+    </div>
+    <dialog id="mail-confirm" class="mcp-dialog" aria-labelledby="mail-question">
+      <h2 id="mail-question"></h2><p id="mail-consequence"></p>
+      <div class="mail-actions"><div class="space"></div><button id="mail-no" autofocus>Отмена</button><button id="mail-yes" class="secondary"></button></div>
+    </dialog>
+  </section>
+  <section id="validator-page" aria-label="Валидатор прошивок" hidden>
+    <div class="val-head">
+      <h2>Валидатор</h2><span id="validator-host"></span><div class="space"></div>
+      <button id="validator-settings" title="Адрес сервера и API-ключ" aria-expanded="false" aria-controls="validator-config" hidden>
+        <i data-lucide="key-round"></i>Подключение
+      </button>
+      <button id="validator-back" title="Вернуться к рабочему месту"><i data-lucide="x"></i></button>
+    </div>
+    <div id="validator-error" role="alert" hidden></div>
+    <div class="val-gate" id="validator-config" hidden>
+      <form class="val-card" id="validator-form" autocomplete="off">
+        <div class="val-mark"><i data-lucide="shield-check"></i></div>
+        <h2>Подключение к Валидатору</h2>
+        <p id="validator-hint">Укажите адрес сайта и ключ из настроек Валидатора, чтобы искать прошивки и сохранять их на диск или в папку TFTP.</p>
+        <label for="validator-origin">Адрес сайта</label>
+        <input id="validator-origin" type="text" inputmode="url" autocomplete="off" placeholder="https://validator.example.org" spellcheck="false" maxlength="2048" required>
+        <label for="validator-key">API-ключ</label>
+        <input id="validator-key" type="password" placeholder="Введите API-ключ" spellcheck="false" autocomplete="new-password" maxlength="4096" required>
+        <div class="val-key-note"><i data-lucide="lock-keyhole"></i><span id="validator-key-status"></span></div>
+        <div class="val-card-actions">
+          <button type="button" id="validator-forget" title="Удалить ключ на этом устройстве и отключиться" hidden><i data-lucide="trash-2"></i>Удалить ключ</button>
+          <button type="button" id="validator-cancel" hidden>Отмена</button>
+          <button class="primary" type="submit" id="validator-save" disabled><i data-lucide="log-in"></i><span>Сохранить и войти</span></button>
+        </div>
+      </form>
+    </div>
+    <div class="val-gate" id="validator-certificate" hidden>
+      <section class="val-card" aria-labelledby="validator-cert-title">
+        <div class="val-mark"><i data-lucide="shield-alert"></i></div>
+        <h2 id="validator-cert-title">Доверять сертификату?</h2>
+        <p id="validator-cert-host"></p>
+        <p>Сверьте отпечаток SHA-256 с администратором перед подтверждением.</p>
+        <code id="validator-fingerprint"></code>
+        <div class="val-card-actions">
+          <button id="validator-reject" class="secondary">Отклонить</button>
+          <button id="validator-trust" class="primary"><i data-lucide="shield-check"></i>Доверять</button>
+        </div>
+      </section>
+    </div>
+    <div id="validator-workspace" hidden>
+      <section class="val-catalog">
+        <form id="validator-filters" autocomplete="off">
+          <div class="val-search-row">
+            <label class="val-query">
+              <i data-lucide="search"></i>
+              <input id="validator-search" type="search" aria-label="Поиск по имени или пути файла" placeholder="Имя или путь прошивки" maxlength="256" spellcheck="false">
+            </label>
+            <div class="dropdown">
+              <button type="button" id="validator-department" role="combobox" aria-label="Отдел" aria-expanded="false" aria-controls="validator-department-menu">
+                <span>Все отделы</span><i data-lucide="chevron-down"></i>
+              </button>
+              <div id="validator-department-menu" role="listbox" class="menu" aria-label="Отдел" hidden>
+                <div role="option" data-value="">Все отделы</div>
+                <div role="option" data-value="ESR">ESR</div>
+                <div role="option" data-value="MES">MES</div>
+                <div role="option" data-value="ME">ME</div>
+                <div role="option" data-value="XPON">XPON</div>
+              </div>
+            </div>
+            <button type="submit" id="validator-find" class="primary">Найти</button>
+          </div>
+          <div class="val-flags">
+            <label title="Включить прошивки других пользователей"><input id="validator-all" type="checkbox" role="switch">Все пользователи</label>
+            <label title="Оставить самую свежую версию каждого файла"><input id="validator-latest" type="checkbox" role="switch" checked>Только последние версии</label>
+          </div>
+        </form>
+        <div class="val-heading">
+          <h3>Прошивки</h3><span id="validator-count" class="val-count"></span><div class="space"></div>
+          <button id="validator-delete-all" title="Удалить с сервера все мои одобренные файлы по всем отделам и версиям" aria-haspopup="dialog">
+            <i data-lucide="trash-2"></i>Очистить всё
+          </button>
+          <button id="validator-prev" title="Предыдущая страница"><i data-lucide="chevron-left"></i></button>
+          <span id="validator-number" aria-live="polite"></span>
+          <button id="validator-next" title="Следующая страница"><i data-lucide="chevron-right"></i></button>
+        </div>
+        <div id="validator-delete-status" hidden>
+          <div role="status">
+            <strong id="validator-delete-summary"></strong>
+            <progress id="validator-delete-progress" aria-label="Удаление прошивок с сервера" hidden></progress>
+            <p id="validator-delete-message" hidden></p>
+          </div>
+          <button id="validator-delete-stop" title="Не начинать удаление следующих файлов" hidden>Остановить</button>
+        </div>
+        <div class="val-scroll" id="validator-list">
+          <table aria-label="Проверенные прошивки">
+            <thead><tr><th>Название и путь</th><th>Отдел</th><th>Размер</th><th>Загружено</th><th>Комментарий</th><th aria-label="Действия с прошивкой"></th></tr></thead>
+            <tbody id="validator-files"></tbody>
+          </table>
+        </div>
+        <div class="val-empty" id="validator-empty" hidden>
+          <i data-lucide="search"></i><strong></strong><p></p>
+        </div>
+      </section>
+      <section class="val-side" aria-label="Загрузки и мониторинг">
+        <div class="val-destination">
+          <div class="val-inline">
+            <i data-lucide="folder-open"></i><h3>Папка TFTP</h3><div class="space"></div>
+            <button id="validator-tftp" title="Перейти на вкладку TFTP"><span>К TFTP</span><i data-lucide="arrow-up-right"></i></button>
+          </div>
+          <p id="validator-folder"></p>
+        </div>
+        <div id="validator-watch">
+          <div class="val-toggles">
+            <button id="validator-monitor" aria-pressed="false" aria-describedby="validator-monitor-info">
+              <i data-lucide="radar"></i>Мониторинг<span class="val-switch"></span>
+            </button>
+            <button id="validator-notifications" aria-pressed="false" title="Системные уведомления о новых файлах после загрузки в TFTP">
+              <i data-lucide="bell"></i>Уведомления<span class="val-switch"></span>
+            </button>
+          </div>
+          <p id="validator-monitor-info"></p>
+          <div id="validator-check" hidden></div>
+          <div id="validator-monitor-error" role="alert" hidden></div>
+        </div>
+        <div class="val-heading">
+          <h3>Загрузки</h3><span id="validator-transfer-count" class="val-count"></span><div class="space"></div>
+          <button id="validator-clear" title="Очистить историю загрузок"><i data-lucide="trash-2"></i></button>
+        </div>
+        <div class="val-scroll" id="validator-transfers" aria-label="Журнал загрузок"></div>
+        <div class="val-empty" id="validator-idle">
+          <i data-lucide="download"></i><strong>Загрузок пока нет</strong><p>Скачайте прошивку из списка или включите мониторинг.</p>
+        </div>
+      </section>
+    </div>
+    <dialog id="validator-delete-dialog" data-phase="confirm" aria-labelledby="validator-delete-title" aria-describedby="validator-delete-scope validator-delete-copies">
+      <div class="val-inline">
+        <div class="val-mark"><i data-lucide="trash-2"></i></div>
+        <div>
+          <h2 id="validator-delete-title"></h2>
+          <p id="validator-delete-host"></p>
+        </div>
+      </div>
+      <p id="validator-delete-scope"></p>
+      <div class="val-inline val-delete-subhead">
+        <strong id="validator-delete-count"></strong>
+        <span id="validator-delete-examples"></span>
+      </div>
+      <ul id="validator-delete-preview"></ul>
+      <p id="validator-delete-copies">Отменить удаление на сервере нельзя. Копии на диске и в папке TFTP останутся.</p>
+      <p id="validator-delete-warning" role="alert" hidden></p>
+      <div class="val-card-actions" id="validator-delete-actions">
+        <button id="validator-delete-dismiss" autofocus>Отмена</button>
+        <button id="validator-delete-confirm"><i data-lucide="trash-2"></i><span>Удалить с сервера</span></button>
+      </div>
+    </dialog>
+  </section>
+  <section id="terminal-page" aria-label="Последовательный терминал" hidden>
+    <section id="terminal-config" aria-label="Настройки порта">
+      <div class="term-ports-head">
+        <h2>Порты</h2><span id="terminal-count">0</span><div class="space"></div>
+        <button id="terminal-refresh" title="Обновить список портов"><i data-lucide="refresh-cw"></i></button>
+      </div>
+      <label class="term-filter">
+        <i data-lucide="search"></i><input id="terminal-filter" type="search" aria-label="Поиск порта" placeholder="Поиск порта или устройства" autocomplete="off">
+      </label>
+      <div class="term-devices">
+        <div id="terminal-ports" role="group" aria-label="Доступные порты"></div>
+        <p id="terminal-no-ports" hidden></p>
+      </div>
+      <div id="terminal-options">
+        <h3>Параметры подключения</h3>
+        <div class="term-field">
+          <label for="terminal-baud">Скорость, бод</label>
+          <div class="dropdown term-rate">
+            <input id="terminal-baud" type="text" inputmode="numeric" maxlength="7" autocomplete="off" spellcheck="false">
+            <button id="terminal-presets" role="combobox" aria-controls="terminal-presets-menu" aria-expanded="false" title="Стандартные скорости" aria-label="Стандартные скорости"><span hidden></span><i data-lucide="chevron-down"></i></button>
+            <div class="menu" id="terminal-presets-menu" role="listbox" aria-label="Скорость в бодах" hidden></div>
+          </div>
+        </div>
+        <div id="terminal-fields"></div>
+        <label class="term-field" title="Показывать на экране ввод с клавиатуры, если устройство не возвращает его само">
+          Локальное эхо<input id="terminal-echo" type="checkbox" role="switch">
+        </label>
+      </div>
+      <div class="term-controls">
+        <button id="terminal-toggle" class="primary" disabled><i data-lucide="plug"></i><span>Подключить</span></button>
+      </div>
+    </section>
+    <section class="term-console" aria-label="Консоль устройства">
+      <div class="term-toolbar">
+        <button id="terminal-settings" title="Порты и параметры" aria-controls="terminal-config" aria-expanded="true"><i data-lucide="panel-left"></i></button>
+        <h2>Терминал</h2>
+        <span id="terminal-status" role="status">Нет подключения</span><div class="space"></div>
+        <div class="term-layout" role="group" aria-label="Раскладка терминалов">
+          <button id="terminal-layout-1" title="Один терминал" aria-pressed="true"><i data-lucide="square"></i></button>
+          <button id="terminal-layout-2" title="Два терминала рядом" aria-pressed="false"><i data-lucide="columns-2"></i></button>
+          <button id="terminal-layout-4" title="Четыре терминала (2 × 2)" aria-pressed="false"><i data-lucide="grid-2x2"></i></button>
+        </div>
+        <div class="dropdown term-font">
+          <button id="terminal-font" role="combobox" aria-controls="terminal-font-menu" aria-expanded="false" title="Размер шрифта во всех терминалах" aria-label="Размер шрифта в пикселях"><i data-lucide="type"></i><span></span><i data-lucide="chevron-down"></i></button>
+          <div class="menu" id="terminal-font-menu" role="listbox" aria-label="Размер шрифта в пикселях" hidden></div>
+        </div>
+        <span class="divider"></span>
+        <button id="terminal-break" title="Отправить сигнал BREAK" disabled><i data-lucide="activity"></i>Break</button>
+        <span class="divider"></span>
+        <button id="terminal-search" title="Найти в терминале (⌘F)" aria-expanded="false" aria-controls="terminal-find" disabled><i data-lucide="search"></i></button>
+        <button id="terminal-clear" title="Очистить экран и историю" disabled><i data-lucide="eraser"></i></button>
+        <button id="terminal-fullscreen" title="На весь экран"><i data-lucide="maximize"></i></button>
+        <button id="terminal-back" title="Вернуться к рабочему месту"><i data-lucide="x"></i></button>
+      </div>
+      <div class="term-tabbar">
+        <div id="terminal-tabs" role="group" aria-label="Вкладки портов"></div>
+        <button id="terminal-add" title="Новый терминал"><i data-lucide="plus"></i></button>
+      </div>
+      <div id="terminal-error" role="alert" hidden>
+        <i data-lucide="triangle-alert"></i><span></span><button title="Скрыть сообщение"><i data-lucide="x"></i></button>
+      </div>
+      <div class="term-viewport">
+        <div id="terminal-screen"></div>
+        <div id="terminal-welcome">
+          <div><i data-lucide="terminal"></i></div>
+          <h2>Последовательный порт</h2>
+          <p>Выберите порт и скорость подключения.<br>Для работы с консолью виртуальная машина не нужна.</p>
+          <button id="terminal-reveal" class="secondary" hidden>Показать порты</button>
+        </div>
+        <div id="terminal-find" hidden>
+          <input id="terminal-query" type="search" placeholder="Найти в терминале" aria-label="Найти в терминале" autocomplete="off" spellcheck="false">
+          <span id="terminal-matches"></span>
+          <button id="terminal-prev" title="Предыдущее совпадение (Shift + Enter)"><i data-lucide="arrow-up"></i></button>
+          <button id="terminal-next" title="Следующее совпадение (Enter)"><i data-lucide="arrow-down"></i></button>
+          <button id="terminal-dismiss" title="Закрыть поиск (Esc)"><i data-lucide="x"></i></button>
+        </div>
+      </div>
+      <div class="term-info">
+        <i data-lucide="cable"></i><span id="terminal-path"></span>
+        <span id="terminal-format"></span><div class="space"></div>
+        <span class="term-rx" title="Принято"><i data-lucide="arrow-down"></i>RX <span id="terminal-rx">0 Б</span></span>
+        <span class="term-tx" title="Передано"><i data-lucide="arrow-up"></i>TX <span id="terminal-tx">0 Б</span></span>
+        <span id="terminal-size"></span>
+      </div>
+    </section>
+  </section>
   <footer>
     <span class="dot" id="spice-led"></span>SPICE
     <span class="divider"></span>
@@ -775,7 +1267,7 @@
           </dl>
           <div class="ov-print">Отпечаток сертификата сервера · SHA-256<code id="ovirt-fingerprint" dir="ltr"></code></div>
           <div class="ov-print" id="ovirt-previous" hidden>Предыдущий отпечаток<code id="ovirt-previous-fingerprint" dir="ltr"></code></div>
-          <p>Сверьте отпечаток с администратором перед входом. Доверие сохранится только для этого профиля в SpiceBridge512.</p>
+          <p>Сверьте отпечаток с администратором перед входом. Доверие сохранится только для этого профиля в Eltex Developer Studio.</p>
           <div class="ov-actions">
             <button id="ovirt-reject" class="secondary">Отмена</button>
             <button id="ovirt-accept" class="primary"><i data-lucide="shield-check"></i>Доверять и войти</button>
@@ -824,6 +1316,28 @@
       <button class="secondary" id="guest-image-cancel" autofocus>Отмена</button>
       <button class="primary" id="guest-image-accept" disabled>Прикрепить</button>
     </div>
+  </dialog>
+  <dialog class="mcp-dialog" id="codex-folder-window" aria-labelledby="codex-folder-title">
+    <div class="mcp-line mcp-dialog-head">
+      <i data-lucide="folder-open"></i><h2 id="codex-folder-title">Папка на ВМ</h2>
+      <div class="space"></div><button id="codex-folder-close" title="Закрыть"><i data-lucide="x"></i></button>
+    </div>
+    <div class="cx-folder-binding">
+      <div>
+        <strong id="codex-folder-project"></strong>
+        <bdi id="codex-folder-path"></bdi>
+      </div>
+      <button id="codex-folder-unbind" class="secondary" hidden>Отвязать</button>
+    </div>
+    <p>При открытии любого чата проекта Studio автоматически переключит Buffer512 на привязанную папку.</p>
+    <div class="mcp-line">
+      <h3 id="codex-folder-heading">Разрешённые папки</h3>
+      <bdi id="codex-folder-target"></bdi>
+      <button id="codex-folder-refresh" title="Обновить список папок"><i data-lucide="refresh-cw"></i></button>
+    </div>
+    <div id="codex-folder-info" role="status" hidden></div>
+    <div id="codex-folder-list" role="group" aria-labelledby="codex-folder-heading"></div>
+    <p>В Buffer512 на Ubuntu включите «Автоприём MCP». Для других папок откройте «Папки Studio» → «Добавить папку». Если нужен Git, сначала отметьте «+ Git».</p>
   </dialog>
   <dialog class="mcp-dialog" id="codex-account-window" aria-labelledby="codex-account-title">
     <div class="mcp-line mcp-dialog-head">
@@ -875,7 +1389,7 @@
     <div class="mcp-line mcp-dialog-head">
       <img src="../assets/icon.png" width="46" height="46" alt="">
       <div>
-        <h2 id="app-update-title">Обновление SpiceBridge512</h2>
+        <h2 id="app-update-title">Обновление Eltex Developer Studio</h2>
         <span id="app-versions"></span>
       </div>
     </div>
@@ -883,7 +1397,7 @@
       <h3>Что нового</h3>
       <div id="app-notes" tabindex="0" class="cx-markdown"></div>
     </div>
-    <progress id="app-progress" max="100" aria-label="Обновление SpiceBridge512"></progress>
+    <progress id="app-progress" max="100" aria-label="Обновление Eltex Developer Studio"></progress>
     <div class="mcp-line" role="status">
       <span id="app-stage"></span><div class="space"></div><strong id="app-percent"></strong>
     </div>
@@ -902,7 +1416,7 @@
       <h2 id="mcp-config-title">MCP для внешнего Codex</h2>
       <div class="space"></div><button data-dismiss title="Закрыть"><i data-lucide="x"></i></button>
     </div>
-    <p>Встроенный чат подключается автоматически. Для внешнего Codex добавьте блок в <code>~/.codex/config.toml</code> и перезапустите Codex. Если раздел <code>spicebridge512</code> уже есть, замените его вместе с подразделами.</p>
+    <p>Встроенный чат подключается автоматически. Для внешнего Codex добавьте блок в <code>~/.codex/config.toml</code> и перезапустите Codex. Если сервер уже настроен, замените его раздел вместе с подразделами.</p>
     <div class="mcp-setup-grid">
       <div>
         <h3>Без подтверждений в Codex</h3>
@@ -937,15 +1451,19 @@
       <div class="space"></div><button data-dismiss title="Закрыть"><i data-lucide="x"></i></button>
     </div>
     <ol>
-      <li>Откройте <b>.vv</b> и запустите Buffer512 на Ubuntu. Для обмена нужен работающий <code>spice-vdagent</code> и разрешение на передачу текста.</li>
-      <li>Нажмите «Подключить» в панели MCP. Прямой канал SPICE привяжется к этой машине, даже если вы перейдёте в другую вкладку. Системный буфер Mac в обмене не участвует.</li>
-      <li>Откройте Codex в верхней строке (⇧⌘J) и войдите через ChatGPT. Встроенный чат подключается к MCP автоматически. Настройки подключения нужны только для внешнего Codex. Для ручной передачи достаточно вкладки «Код».</li>
+      <li>Подключите ВМ через oVirt или откройте <b>.vv</b>. Studio сразу начнёт искать Buffer512 через SPICE. Для обмена нужен работающий <code>spice-vdagent</code> и разрешение на передачу текста.</li>
+      <li>На доверенной ВМ откройте Buffer512, выберите папку проекта и включите <b>«Автоприём MCP»</b>. Если нужен Git, сначала отметьте «+ Git». Оставьте вкладку MCP в Buffer512 открытой.</li>
+      <li>Studio подключит проект без сверки кода, даже если чат закрыт. Чтобы проверить доступ, откройте Codex, войдите через ChatGPT и вызовите <code>project_summary</code>. Настраивать сервер нужно только для внешнего Codex.</li>
     </ol>
     <details open>
-      <summary>Сессия MCP, индекс и Git</summary>
-      <p>После подключения канала откройте Codex. В Buffer512 на Ubuntu выберите папку и нажмите «Сессия MCP». В чате нажмите «Получить код». Сверьте восемь цифр, проверьте путь и права на Ubuntu. Нажмите «Разрешить» только при совпадении. Во внешнем Codex для получения кода вызовите <code>start_edit_session</code>.</p>
-      <p>Для чтения выберите «Только индекс». Доступ к правкам позволяет изменять и удалять файлы. Git включается отдельно. При работе с Git выберите корень репозитория.</p>
-      <p>Сессия действует и при простое. Оставьте вкладку MCP в Buffer512 на Ubuntu открытой. Отозвать доступ можно там же или командой <code>end_edit_session</code>.</p>
+      <summary>Доступ к проекту и повторное подключение</summary>
+      <p>При автоприёме клиент с доступом к буферу ВМ может читать, изменять и удалять файлы выбранной папки. «+ Git» разрешает также push и удаление веток. Чтобы отозвать доступ, отключите «Автоприём MCP» на ВМ.</p>
+      <p>Если закрыть Buffer512 на ВМ, Studio продолжит поиск и восстановит связь при следующем запуске Buffer512. Если поиск приостановлен на ВМ, нажмите там «Возобновить поиск».</p>
+      <p>Прямой канал закреплён за одной ВМ. Кнопка «Отключить» в Studio останавливает поиск на ней. Для возобновления выберите вкладку ВМ и нажмите «Подключить».</p>
+    </details>
+    <details>
+      <summary>Подключение вручную</summary>
+      <p>Для ручного доступа выберите папку и нажмите «Сессия MCP» в Buffer512 на ВМ. Сверьте восемь цифр с кодом в панели MCP или Codex, проверьте путь и права. Нажмите «Разрешить» на ВМ только при совпадении. Для чтения без правок выберите «Только индекс».</p>
     </details>
     <details>
       <summary>Снимок, память проекта и разовые запросы</summary>
@@ -970,7 +1488,7 @@
     <p id="mcp-update-info" role="status"></p>
     <details id="mcp-auth">
       <summary>Войти в GitHub</summary>
-      <p>Для проверки без входа нажмите «Проверить». При необходимости укажите fine-grained token только для <code>LittleBuster/spicebridge512</code> с правом <code>Contents — Read-only</code>.</p>
+      <p>Для проверки без входа нажмите «Проверить». При необходимости укажите fine-grained token только для <code>LittleBuster/eltdevstudio</code> с правом <code>Contents — Read-only</code>.</p>
       <input id="mcp-token" type="password" maxlength="255" spellcheck="false" autocomplete="off" placeholder="Токен GitHub" aria-label="Токен GitHub">
       <div class="mcp-line">
         <label class="mcp-line"><input id="mcp-remember" type="checkbox" role="switch">Запомнить на Mac</label>

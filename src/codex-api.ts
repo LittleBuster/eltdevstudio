@@ -34,7 +34,10 @@ export type ChatItem = {
   files?: string[]
   status?: 'running' | 'done' | 'error' | 'stopped'
 }
-export type ChatProject = { id: string; name: string }
+export type VmFolder = { id: string; path: string; git: boolean }
+export type VmFolders = { active: string; folders: VmFolder[] }
+export type VmProjectState = { status: 'waiting' | 'switching' | 'ready' | 'error'; message?: string }
+export type ChatProject = { id: string; name: string; vmFolder?: VmFolder }
 export type ChatThread = { id: string; title: string; updatedAt: number; projectId?: string }
 export type ChatLibrary = { path: string; custom: boolean; unavailable?: boolean }
 export type ChatState = {
@@ -50,6 +53,8 @@ export type ChatState = {
   effort: string
   vmUse?: string
   projectId?: string
+  vmFolders?: VmFolders
+  vmProject?: VmProjectState
   projects: ChatProject[]
   threadId?: string
   threads: ChatThread[]
@@ -73,6 +78,8 @@ export type ChatRequest =
         | 'logout'
         | 'stop'
         | 'history'
+        | 'vmFolders'
+        | 'retryProject'
         | 'chooseLibrary'
         | 'defaultLibrary'
         | 'usage'
@@ -83,6 +90,7 @@ export type ChatRequest =
   | { action: 'vmUse'; sessionId?: string }
   | { action: 'new'; projectId?: string }
   | { action: 'createProject'; name: string }
+  | { action: 'bindProject'; id: string; folderId?: string }
   | { action: 'renameProject' | 'renameThread'; id: string; name: string }
   | { action: 'removeProject'; id: string }
   | { action: 'moveThread'; id: string; projectId?: string }

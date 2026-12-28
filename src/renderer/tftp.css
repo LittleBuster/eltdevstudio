@@ -10,12 +10,6 @@ header #tftp[aria-pressed=true] { border-color: var(--selected); background: var
 }
 #tftp-indicator:empty { min-width: 7px; height: 7px; padding: 0 }
 #tftp-indicator.tf-alert { background: var(--alert) }
-.tftp-open .tab.active, .tftp-open header #codex {
-  color: #bac9d0; background: transparent; border-color: var(--line);
-}
-.tftp-open > nav, .tftp-open > main { visibility: hidden }
-.tftp-open.fullscreen header { visibility: visible; transform: none }
-.tftp-open.fullscreen > nav { display: none }
 #tftp-page {
   position: fixed; inset: 49px 0 36px; display: flex; flex-direction: column;
   background: #0e161d; color: var(--text); font-size: 13px;

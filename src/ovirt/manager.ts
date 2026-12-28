@@ -7,6 +7,7 @@ import { parseVV } from '../vv.ts'
 
 type Prepared = Awaited<ReturnType<OvirtProfiles['prepare']>>
 type Approval = { id: string; draft: Prepared; peer: OvirtTrust; timer: NodeJS.Timeout }
+const listMaxAge = 30_000
 
 export type OvirtTarget = {
   profileId: string
@@ -30,7 +31,7 @@ function message(error: unknown) {
 }
 
 export class OvirtManager {
-  private sessions = new Map<string, { client: OvirtClient; machines: OvirtVm[] }>()
+  private sessions = new Map<string, { client: OvirtClient; machines: OvirtVm[]; listedAt: number }>()
   private restoring = new Map<string, Promise<void>>()
   private lifetime = new AbortController()
   private pending?: AbortController
@@ -113,7 +114,8 @@ export class OvirtManager {
     }
     signal.throwIfAborted()
     const profile = await this.profiles.save(draft, signal, peer)
-    if (!this.lifetime.signal.aborted) this.sessions.set(profile.id, { client, machines })
+    if (!this.lifetime.signal.aborted)
+      this.sessions.set(profile.id, { client, machines, listedAt: performance.now() })
     return this.state(profile.id)
   }
 
@@ -129,6 +131,7 @@ export class OvirtManager {
   private async refresh(profile: OvirtProfile, signal: AbortSignal) {
     const { id, address, username } = profile
     const existing = this.sessions.get(id)
+    if (existing) existing.listedAt = -Infinity // A failed refresh must not make an older list look current.
     const client =
       existing?.client ??
       this.client(address, username, await this.profiles.password(id), this.savedTrust(profile))
@@ -139,7 +142,7 @@ export class OvirtManager {
     const current = this.profiles.get(id)
     if (this.sessions.get(id) !== existing || address !== current.address || username !== current.username)
       throw Error('Настройки сервера изменились. Обновите список.')
-    this.sessions.set(id, { client, machines })
+    this.sessions.set(id, { client, machines, listedAt: performance.now() })
   }
 
   private connect(profile: OvirtProfile, vmId: string, automatic: boolean) {
@@ -214,10 +217,14 @@ export class OvirtManager {
               return await this.login(approval.draft, op.signal, approval.peer)
             }
             if (req.type === 'list') {
-              // Opening the dialog during startup shouldn't prompt Keychain
-              // twice or race a second login for the same profile.
               const profile = this.profiles.get(req.id)
+              const session = this.sessions.get(req.id)
+              // Reuse a freshly loaded list, but never a SPICE ticket. An
+              // explicit refresh always asks the engine for current status.
+              if (!req.refresh && session && performance.now() - session.listedAt < listMaxAge)
+                return this.state(req.id)
               try {
+                // Reuse a pending startup login rather than prompting Keychain twice.
                 await (this.restoring.get(req.id) ?? this.refresh(profile, op.signal))
               } catch (error) {
                 if (!(error instanceof UntrustedPeer)) throw error
@@ -245,7 +252,7 @@ export class OvirtManager {
   async startup() {
     const skipped: string[] = []
     const { signal } = this.lifetime
-    const profiles = this.profiles.list().filter((p) => p.saved && p.autoConnect.length)
+    const profiles = this.profiles.list().filter((p) => p.saved)
     await Promise.all(
       profiles.map(async (profile) => {
         try {

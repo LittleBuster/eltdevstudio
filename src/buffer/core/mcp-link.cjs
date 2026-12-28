@@ -31,6 +31,8 @@ function channel(board,tag,id,signal,ctx){
       const line=(await board.read(512,signal,onDelay,mcpTimeout)).trim();
       signal.throwIfAborted();
       if(line==='B512 STOP '+id)throw Error('Запрос отменён на другом компьютере.');
+      if(ctx.studio&&tag==='R512'&&/^B512 EDIT [-_A-Za-z0-9]{16}$/.test(line))
+        throw Error('Сессия на Ubuntu сменилась до получения ответа.');
       if(!line.startsWith(prefix)||Buffer.byteLength(line)>512)return '';
       let frame='C512 '+line.slice(5);
       if(frame.startsWith('C512 S ')){
@@ -62,7 +64,7 @@ async function exchange(ctx,tag,sendText){
       if(profile)for(const d of [profile.up,profile.down])d.packet=Math.min(512,d.packet);
       return profile;
     }},
-    receiveLimit:tag==='Q512'?maxRequest:tag==='W512'?65536:tag==='I512'?32768:['E512','R512'].includes(tag)?512:
+    receiveLimit:tag==='Q512'?maxRequest:tag==='W512'?65536:tag==='I512'||(tag==='R512'&&ctx.catalog)?32768:['E512','R512'].includes(tag)?512:
       (tag==='H512'||tag==='K512'||(tag==='J512'&&ctx.op==='check'))?512:200000
   });
   signal.throwIfAborted();
@@ -109,7 +111,7 @@ function createClient(board,{store,timing={}}={}){
         if(match){ctx.id=match[1];break}
         await pause(timing.invitePoll??200,undefined,{signal});
       }while(Date.now()<until);
-      if(!ctx.id)throw Error('На Ubuntu нажми «MCP → Принять запрос» и повтори вызов. Проверь канал SPICE в SpiceBridge512.');
+      if(!ctx.id)throw Error('На Ubuntu нажми «MCP → Принять запрос» и повтори вызов. Проверь канал SPICE в Eltex Developer Studio.');
       report('Передаю запрос в Ubuntu…');
       await exchange(ctx,'Q512',JSON.stringify({v:1,name,args}));
       ctx.connected=true;

@@ -4,14 +4,15 @@ import { pipeline } from 'node:stream/promises'
 import type { AppUpdate } from './codex-api.ts'
 import { macUpdateArch, prepareInstall, type MacArch } from './app-update-macos.ts'
 
-const project = 'LittleBuster/spicebridge512'
+const packageName = 'eltex-developer-studio'
+const project = 'LittleBuster/eltdevstudio'
 const latest = 'https://api.github.com/repos/' + project + '/releases/latest'
 const versionPattern = /^(?:0|[1-9]\d{0,7})(?:\.(?:0|[1-9]\d{0,7})){2}$/
 const hosts = new Set([
   'https://release-assets.githubusercontent.com',
   'https://objects.githubusercontent.com',
 ])
-const headers = { 'User-Agent': 'SpiceBridge512' }
+const headers = { 'User-Agent': packageName }
 type Options = {
   version: string
   appPath: string
@@ -30,7 +31,7 @@ function newer(a: string, b: string) {
 }
 
 export function parseAppRelease(info: unknown, installed: string, arch = macUpdateArch()): Release | null {
-  const invalid = () => new Error('Не удалось проверить сведения о выпуске SpiceBridge512.')
+  const invalid = () => new Error('Не удалось проверить сведения о выпуске Eltex Developer Studio.')
   if (!arch) return null
   if (!info || typeof info !== 'object' || !versionPattern.test(installed)) throw invalid()
   const { tag_name: tag, body, draft, prerelease, assets } = info as Record<string, unknown>
@@ -44,9 +45,14 @@ export function parseAppRelease(info: unknown, installed: string, arch = macUpda
     throw invalid()
   const version = tag.slice(1)
   if (!newer(version, installed)) return null
-  const name = 'SpiceBridge512-' + version + '-' + arch + '.dmg'
+  const suffix = '-' + version + '-' + arch + '.dmg'
+  const name = packageName + suffix
   const url = 'https://github.com/' + project + '/releases/download/' + tag + '/' + name
-  const matches = Array.isArray(assets) ? assets.filter((a) => a?.name === name) : []
+  if (!Array.isArray(assets)) throw invalid()
+  const matches = assets.filter((a) => a?.name === name)
+  // Renaming the repository does not replace existing binaries. An old
+  // release contains a different .app and cannot update this installation.
+  if (!matches.length && assets.some(a => a?.name === 'SpiceBridge512' + suffix)) return null
   const asset = matches[0]
   if (
     matches.length !== 1 ||
@@ -154,7 +160,7 @@ export function createAppUpdater(options: Options, prepare = prepareInstall, arc
       emit({
         phase: 'available',
         ...details,
-        message: 'Дождитесь завершения операции Codex или Buffer512, затем повторите установку.',
+        message: 'Дождитесь завершения операций Codex, Buffer512 и передачи файлов, затем повторите установку.',
       })
     if (!options.canInstall()) {
       wait()
@@ -163,7 +169,7 @@ export function createAppUpdater(options: Options, prepare = prepareInstall, arc
     if (!appPath) {
       emit({
         phase: 'error',
-        message: 'Для установки обновлений запустите SpiceBridge512 из папки «Программы».',
+        message: 'Для установки обновлений запустите Eltex Developer Studio из папки «Программы».',
       })
       return
     }
@@ -186,7 +192,7 @@ export function createAppUpdater(options: Options, prepare = prepareInstall, arc
       await download(build, job.path, signal, progress)
       signal.throwIfAborted()
       emit({ phase: 'verifying', latest: build.version, progress: 92 })
-      failure = 'Не удалось подтвердить подпись, версию или совместимость SpiceBridge512 с этим Mac.'
+      failure = 'Не удалось подтвердить подпись, версию или совместимость Eltex Developer Studio с этим Mac.'
       await job.verify(build.version)
       signal.throwIfAborted()
       if (!options.canInstall()) {
@@ -201,7 +207,7 @@ export function createAppUpdater(options: Options, prepare = prepareInstall, arc
         phase: 'installing',
         latest: build.version,
         progress: 100,
-        message: 'SpiceBridge512 перезапускается…',
+        message: 'Eltex Developer Studio перезапускается…',
       })
       options.quit()
     } catch {
@@ -215,7 +221,7 @@ export function createAppUpdater(options: Options, prepare = prepareInstall, arc
     async request(action: Action): Promise<AppUpdate> {
       if (signal.aborted || busy || state.phase === 'installing') return { ...state }
       if (!arch) {
-        return { ...state, message: 'Для этой платформы скачайте обновление из выпусков SpiceBridge512 на GitHub.' }
+        return { ...state, message: 'Для этой платформы скачайте обновление из выпусков Eltex Developer Studio на GitHub.' }
       }
       busy = true
       try {
@@ -228,9 +234,9 @@ export function createAppUpdater(options: Options, prepare = prepareInstall, arc
           try {
             release = await check(version, signal, arch)
             if (release) emit({ phase: 'available', latest: release.version, notes: release.notes })
-            else emit({ phase: 'current', message: 'Новых выпусков SpiceBridge512 нет.' })
+            else emit({ phase: 'current', message: 'Новых выпусков Eltex Developer Studio нет.' })
           } catch {
-            emit({ phase: 'error', message: 'Не удалось проверить обновления SpiceBridge512 на GitHub.' })
+            emit({ phase: 'error', message: 'Не удалось проверить обновления Eltex Developer Studio на GitHub.' })
           }
         } else if (action === 'install' && release && state.phase === 'available') await install(release)
       } finally {

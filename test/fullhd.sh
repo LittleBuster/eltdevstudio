@@ -15,7 +15,7 @@ cat > "$work/test.vv" <<'VV'
 type=spice
 host=127.0.0.1
 port=51241
-title=SpiceBridge512 Full HD
+title=Eltex Developer Studio Full HD
 VV
 trap cleanup EXIT
 trap 'exit 130' INT TERM

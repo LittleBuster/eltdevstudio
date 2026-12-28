@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { serveStdio } from './buffer/stdio.ts'
+import { profileDirectory } from './app-profile.ts'
 
 async function main() {
   const args = process.argv.slice(2)
@@ -11,7 +12,7 @@ async function main() {
   const roaming = process.env.APPDATA || join(homedir(), 'AppData', 'Roaming')
   const root = args[0]?.startsWith('--user-data-dir=')
     ? args.shift()!.slice('--user-data-dir='.length)
-    : join(roaming, productName)
+    : profileDirectory(roaming, productName)
   if (!isAbsolute(root) || args[0] !== '--mcp') return 64
   return serveStdio(root, version, args)
 }

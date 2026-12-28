@@ -14,7 +14,7 @@ import { profile, startServer, initialize, probe } from '../src/codex/server.ts'
 import { listen } from '../src/buffer/transport.ts'
 import { fixture as pdfFixture } from '../test/pdf-fixture.mjs'
 
-const app = resolve(process.argv[2] || 'release/SpiceBridge512.app')
+const app = resolve(process.argv[2] || 'release/Eltex Developer Studio.app')
 const binary = resolve(process.argv[3] || join(app, 'Contents/Resources/codex/codex'))
 const screenToken = randomUUID()
 const networkProof = randomUUID()
@@ -162,11 +162,11 @@ const provider = createServer(async (req, res) => {
       content: [{ type: 'output_text', text }],
     })
     event({ type: 'response.output_item.added', item: item('') })
-    for (const delta of ['Привет, ', 'SpiceBridge', '512!']) {
+    for (const delta of ['Привет, ', 'Eltex ', 'Developer Studio!']) {
       await wait(70)
       event({ type: 'response.output_text.delta', delta })
     }
-    event({ type: 'response.output_item.done', item: item('Привет, SpiceBridge512!') })
+    event({ type: 'response.output_item.done', item: item('Привет, Eltex Developer Studio!') })
   }
   event({
     type: 'response.completed',
@@ -180,7 +180,7 @@ provider.listen(0, '127.0.0.1')
 await once(provider, 'listening')
 const base = 'http://127.0.0.1:' + provider.address().port
 const paths = profile(root, {
-  command: join(app, 'Contents/MacOS/SpiceBridge512'),
+  command: join(app, 'Contents/MacOS/Eltex Developer Studio'),
   args: ['--user-data-dir=' + root, '--mcp', '--embedded'],
 })
 const file = join(paths.config, 'config.toml')
@@ -352,7 +352,7 @@ async function send(text, attachments = {}) {
     [],
   )
   checkState(state)
-  assert.equal(state.items.at(-1)?.text, 'Привет, SpiceBridge512!')
+  assert.equal(state.items.at(-1)?.text, 'Привет, Eltex Developer Studio!')
   return state
 }
 try {
@@ -410,7 +410,7 @@ try {
   assert.equal(user?.image, true)
   assert.equal(user?.text, 'Подключись к MCP')
   assert.ok(!JSON.stringify(resumed).includes('data:image/'))
-  assert.equal(resumed.items.at(-1)?.text, 'Привет, SpiceBridge512!')
+  assert.equal(resumed.items.at(-1)?.text, 'Привет, Eltex Developer Studio!')
   assert.equal(screens, 0)
   await send('Посмотри на экран виртуальной машины.')
   assert.equal(screens, 1)

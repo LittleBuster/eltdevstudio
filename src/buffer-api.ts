@@ -77,6 +77,9 @@ export type UpdateState = {
 }
 export type BufferState = {
   target: { id: string; title: string } | null
+  auto?: 'searching' | 'pairing' | 'connected' | 'manual'
+  autoCode?: string
+  autoGit?: boolean
   invitation?: string
   clients: number
   session: boolean

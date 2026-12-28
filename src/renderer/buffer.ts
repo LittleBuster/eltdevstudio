@@ -60,6 +60,25 @@ const codeLimit = 256 * 1024
 const input = (id: string) => el(id) as HTMLInputElement
 const sending = (s?: BufferState) => s && ['sending', 'receiving', 'testing'].includes(s.transfer.phase)
 
+export function autoMcpStatus({ auto, autoGit }: Pick<BufferState, 'auto' | 'autoGit'>) {
+  switch (auto) {
+    case 'searching':
+      return {
+        label: 'Поиск Buffer512',
+        note: 'Ищем Buffer512 на ВМ. Если включён «Автоприём MCP», Studio подключится автоматически.',
+      }
+    case 'pairing':
+      return { label: 'Подключение MCP', note: 'Buffer512 найден. Ждём открытия проекта на ВМ.' }
+    case 'connected':
+      return {
+        label: autoGit ? 'MCP + Git' : 'MCP без Git',
+        note: 'Проект подключён. Доступны индекс и правки. Git ' + (autoGit ? 'включён.' : 'выключен.'),
+      }
+    case 'manual':
+      return { label: 'Сверка MCP', note: 'Ручной режим. Сверьте код и папку в Buffer512 на ВМ.' }
+  }
+}
+
 function confirm(question: string, detail: string, yes: string): Promise<boolean> {
   const box = dialog('confirm')
   if (box.open) return Promise.resolve(false)
@@ -180,42 +199,50 @@ export function createBufferPanel({ open, notify, onTarget, onState }: Controls)
 
   function renderConnection() {
     const target = state?.target
+    const auto = state?.target && autoMcpStatus(state)
     text('vm', target?.title || active?.title || 'Нет подключения')
     el('vm').title = target?.title || active?.title || ''
     const blocked = active && !active.clipboardAllowed
     const status = target
       ? 'Прямой канал SPICE'
       : !active
-        ? 'Откройте файл .vv'
+        ? 'Подключите ВМ'
         : !connected
           ? 'Нет связи с машиной'
           : blocked
             ? 'Буфер запрещён в .vv'
             : !agent
               ? 'Ожидание spice-vdagent'
-              : 'Канал SPICE доступен'
+              : 'Поиск приостановлен'
     text('link-status', status)
     el('vm').closest('.mcp-top')!.toggleAttribute('data-linked', !!target)
     const link = button('connect')
     link.disabled = requesting || !state || (!target && (!active || !connected || blocked || !agent))
     link.setAttribute('aria-pressed', String(!!target))
     text('connect', target ? 'Отключить' : 'Подключить')
-    text(
-      'link-note',
-      target && active?.id !== target.id
-        ? 'Канал закреплён за другой вкладкой. Для смены машины сначала отключите его.'
-        : state?.invitation
-          ? 'Buffer512 ждёт ответа. Откройте Codex и нажмите «Получить код». Сверьте восемь цифр перед подтверждением на ВМ.'
-          : state?.session
-            ? 'Ключ сессии получен. Права на папку подтверждаются в Buffer512 на ВМ. Завершить сессию можно там же.'
-            : target
-              ? `Для доступа к проекту выберите папку в Buffer512 на ВМ и нажмите «Сессия MCP». Затем откройте Codex на ${hostName}.`
-              : `Обмен с Buffer512 идёт через гостевой буфер, без системного буфера ${hostName}.`,
-    )
+    link.title = target
+      ? 'Отключить канал и остановить поиск на этой ВМ'
+      : 'Подключить канал и запустить поиск Buffer512'
+    const code = state?.auto === 'manual' && state.autoCode
+    let note
+    if (target && active?.id !== target.id)
+      note = 'Канал закреплён за другой вкладкой. Для смены машины сначала отключите его.'
+    else if (auto) note = auto.note + (code ? ' Код сверки · ' + code : '')
+    else if (state?.invitation)
+      note = 'Buffer512 ждёт ответа. Откройте Codex и нажмите «Получить код». Сверьте восемь цифр на ВМ.'
+    else if (state?.session)
+      note = 'Ключ сессии получен. Права на папку подтверждаются в Buffer512 на ВМ. Завершить сессию можно там же.'
+    else if (target) note = 'Для ручного доступа выберите папку в Buffer512 на ВМ и нажмите «Сессия MCP».'
+    else if (active && connected && !blocked && agent)
+      note = 'Нажмите «Подключить», чтобы возобновить поиск Buffer512 на этой ВМ.'
+    else note = `Обмен с Buffer512 идёт через гостевой буфер, без системного буфера ${hostName}.`
+    text('link-note', note)
     if (!state) return
     const { clients, session, busy, probing, transfer } = state
-    el('led').dataset.state = busy || sending(state) || probing ? 'connecting' : target ? 'connected' : ''
-    el('brief').title = target ? 'Прямой канал · ' + target.title : 'MCP и передача кода'
+    const waiting = auto && state.auto !== 'connected'
+    el('led').dataset.state =
+      busy || sending(state) || probing || waiting ? 'connecting' : target ? 'connected' : ''
+    el('brief').title = target ? (auto?.label ?? 'Прямой канал') + ' · ' + target.title : 'MCP и передача кода'
     const task = probing
       ? 'Проверка'
       : busy
@@ -232,15 +259,17 @@ export function createBufferPanel({ open, notify, onTarget, onState }: Controls)
     )
     text(
       'session',
-      session
-        ? 'Сессия MCP'
-        : state.invitation
-          ? 'Приглашение от Buffer512'
-          : busy
-            ? 'Выполняется запрос'
-            : clients
-              ? 'Нет активной сессии'
-              : 'Ожидание Codex',
+      auto
+        ? auto.label
+        : session
+          ? 'Сессия MCP'
+          : state.invitation
+            ? 'Приглашение от Buffer512'
+            : busy
+              ? 'Выполняется запрос'
+              : clients
+                ? 'Нет активной сессии'
+                : 'Ожидание Codex',
     )
     el('updates').classList.toggle('fresh', state.update.status === 'available')
     el('code').toggleAttribute('data-active', transfer.phase === 'sending' || transfer.phase === 'receiving')
@@ -254,7 +283,7 @@ export function createBufferPanel({ open, notify, onTarget, onState }: Controls)
       if (
         !(await confirm(
           'Отключить прямой канал?',
-          'Текущая операция прервётся. Чтобы отозвать доступ на Ubuntu, завершите сессию в Buffer512 или вызовите end_edit_session до отключения.',
+          'Обмен прервётся, поиск Buffer512 на этой ВМ остановится. Чтобы возобновить поиск, нажмите «Подключить».',
           'Отключить',
         ))
       )
@@ -363,9 +392,11 @@ export function createBufferPanel({ open, notify, onTarget, onState }: Controls)
     )
     const hint = !state?.target
       ? 'Для передачи подключите прямой канал SPICE.'
-      : state.session || (state.busy && !state.probing)
-        ? 'Для ручного обмена завершите операцию и сессию MCP.'
-        : 'До 256 КиБ в UTF-8. Сначала нажмите «Принимать» у получателя, затем «Передать» у отправителя.'
+      : state.auto === 'connected'
+        ? 'Для ручного обмена нажмите «Завершить сессию» в Buffer512 на ВМ. После обмена возобновите поиск.'
+        : state.session || (state.busy && !state.probing)
+          ? 'Для ручного обмена завершите операцию и сессию MCP.'
+          : 'До 256 КиБ в UTF-8. Сначала нажмите «Принимать» у получателя, затем «Передать» у отправителя.'
     text('editor-hint', size > codeLimit ? 'Слишком большой текст. Лимит передачи — 256 КиБ.' : hint)
     el('editor-hint').classList.toggle('error', size > codeLimit)
   }
@@ -551,7 +582,7 @@ export function createBufferPanel({ open, notify, onTarget, onState }: Controls)
     const { update, remembered } = state
     text(
       'versions',
-      'SpiceBridge512 · ' + update.current + (update.latest ? '     GitHub · ' + update.latest : ''),
+      'Eltex Developer Studio · ' + update.current + (update.latest ? '     GitHub · ' + update.latest : ''),
     )
     text('update-info', updateBusy ? 'Проверяем GitHub…' : update.message)
     auth.hidden = update.authorized

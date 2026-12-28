@@ -1,5 +1,20 @@
 import { build } from 'esbuild'
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
+import { dirname } from 'node:path'
+
+// Resolve the host's Node-API binary before bundling. At runtime the app has
+// no node_modules tree for node-gyp-build to search.
+const bindings = createRequire(import.meta.resolve('@serialport/bindings-cpp'))
+const serialAddon = bindings('node-gyp-build').path(dirname(bindings.resolve('@serialport/bindings-cpp/package.json')))
+const serialPlugin = {
+  name: 'serialport',
+  setup(build) {
+    build.onLoad({ filter: /[\\/]@serialport[\\/]bindings-cpp[\\/]dist[\\/]serialport-bindings\.js$/ }, () => ({
+      contents: "exports.binding = require(__dirname + '/serialport.node')",
+    }))
+  },
+}
 
 async function buildHTML() {
   const source = 'src/renderer/index.html'
@@ -30,10 +45,11 @@ const shared = { bundle: true, logLevel: 'info', outdir: 'dist', legalComments: 
 await Promise.all([
   build({
     ...shared,
-    entryPoints: ['src/main.ts', 'src/preload.ts', 'src/worker.ts', 'src/mcp.ts'],
+    entryPoints: ['src/main.ts', 'src/preload.ts', 'src/splash-preload.ts', 'src/worker.ts', 'src/mcp.ts'],
     platform: 'node',
     format: 'cjs',
     target: 'node22',
+    plugins: [serialPlugin],
     external: ['electron'],
     outExtension: { '.js': '.cjs' },
   }),
@@ -45,7 +61,12 @@ await Promise.all([
     define: { 'process.platform': JSON.stringify(process.platform) },
   }),
   buildHTML(),
-  ...['style.css', 'buffer.css', 'codex.css', 'projects.css', 'activity.css', 'ovirt.css', 'tftp.css'].map(
+  copyFile('assets/splash.png', 'dist/splash.png'),
+  copyFile('src/renderer/splash.html', 'dist/splash.html'),
+  copyFile('src/renderer/splash.css', 'dist/splash.css'),
+  copyFile(serialAddon, 'dist/serialport.node'),
+  copyFile('node_modules/@xterm/xterm/css/xterm.css', 'dist/xterm.css'),
+  ...['style.css', 'buffer.css', 'codex.css', 'projects.css', 'activity.css', 'ovirt.css', 'tftp.css', 'terminal.css', 'validator.css', 'mail.css', 'notes.css'].map(
     (name) => copyFile('src/renderer/' + name, 'dist/' + name),
   ),
 ])

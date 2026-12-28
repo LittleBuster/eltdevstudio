@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { createHash, randomUUID } from 'node:crypto'
 import {
+  cpSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -70,7 +72,7 @@ test('restart and A → B → A restore the selected library, labels, last threa
   assert.equal(existsSync(file), false)
   label(next, 'bravo')
   writeFileSync(file, 'external B')
-  const again = make(join(a, 'SpiceBridge512 Chats'))
+  const again = make(join(a, 'Eltex Developer Studio Chats'))
   again.open()
   assert.equal(again.preferences.read().threadId, 'bravo')
   again.open(await again.pick(false))
@@ -79,7 +81,7 @@ test('restart and A → B → A restore the selected library, labels, last threa
   assert.equal(chatProjects(again.projectRoot, account).list[0].name, 'alpha')
   assert.equal(readFileSync(file, 'utf8'), 'external A')
   assert.equal(
-    readFileSync(join(b, 'SpiceBridge512 Chats', 'sessions', 'example.jsonl'), 'utf8'),
+    readFileSync(join(b, 'Eltex Developer Studio Chats', 'sessions', 'example.jsonl'), 'utf8'),
     'external B',
   )
   again.open(await again.pick(true))
@@ -88,6 +90,36 @@ test('restart and A → B → A restore the selected library, labels, last threa
   assert.equal(again.preferences.read().threadId, 'default')
   assert.equal(readFileSync(file, 'utf8'), 'local')
   assert.equal(readFileSync(auth, 'utf8'), 'private-placeholder')
+})
+
+test('legacy library keeps its chats and cache on restart and alongside a renamed copy', async (t) => {
+  const { make, sessions, a, root } = setup(t)
+  const old = join(a, 'SpiceBridge512 Chats')
+  const copy = join(a, 'Eltex Developer Studio Chats')
+  const id = randomUUID()
+  mkdirSync(join(old, 'sessions'), { recursive: true })
+  writeFileSync(join(old, 'library.id'), id)
+  writeFileSync(join(old, 'sessions', 'old.jsonl'), 'old')
+  const first = make(a)
+  first.open(await first.pick(false))
+  assert.equal(first.projectRoot, old)
+  assert.equal(existsSync(copy), false)
+  const key = createHash('sha256').update(JSON.stringify([a, id])).digest('hex')
+  assert.equal(first.sqliteHome, join(root, 'Chat', 'indexes', key))
+  label(first, 'alpha')
+  cpSync(old, copy, { recursive: true })
+  const restart = make(copy)
+  restart.open()
+  assert.equal(restart.projectRoot, old)
+  assert.equal(restart.preferences.read().threadId, 'alpha')
+  assert.equal(readFileSync(join(sessions, 'old.jsonl'), 'utf8'), 'old')
+  restart.open(await restart.pick(false))
+  assert.equal(restart.projectRoot, copy)
+  assert.notEqual(restart.sqliteHome, first.sqliteHome)
+  const back = make(old)
+  back.open(await back.pick(false))
+  assert.equal(back.sqliteHome, first.sqliteHome)
+  assert.equal(chatProjects(back.projectRoot, account).list[0].name, 'alpha')
 })
 
 test('missing volume presents recovery, never recreates it or loses the local history', async (t) => {

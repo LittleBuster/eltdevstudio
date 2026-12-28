@@ -45,7 +45,7 @@ function createSessionClient(board,options={}){
       if(m){ctx.id=m[1];return}
       await pause(timing.invitePoll??150,undefined,{signal:ctx.signal});
     }while(Date.now()<until);
-    throw Error('Приглашение не получено. '+hint+' Проверь канал SPICE в SpiceBridge512.');
+    throw Error('Приглашение не получено. '+hint+' Проверь канал SPICE в Eltex Developer Studio.');
   }
   async function accept(op,abort,report){
     // Leave time for the handshake and final receipt after a late invitation.
@@ -108,7 +108,7 @@ function createSessionClient(board,options={}){
   // The host may outlive its stdio peer or lose the pinned SPICE tab.
   // Never reuse a grant, snapshot in memory or index lease after disconnect.
   const lifetime=new AbortController();
-  async function call(name,args={},signal,report=()=>{}){
+  async function invoke(name,args={},signal,report=()=>{},studio=false){
     lifetime.signal.throwIfAborted();
     const abort=signal?AbortSignal.any([signal,lifetime.signal]):lifetime.signal;
     const event=activity.begin(describe(name));
@@ -118,7 +118,7 @@ function createSessionClient(board,options={}){
       if(abort.aborted)throw Error('Запрос отменён.');
       const sessionTool=sessionTools.some(t=>t.name===name);
       let result;
-      if(name==='start_edit_session'||name==='end_edit_session'||hasResult(name)||sessionChanges.some(t=>t.name===name)||
+      if(studio||name==='start_edit_session'||name==='end_edit_session'||hasResult(name)||sessionChanges.some(t=>t.name===name)||
           (isChange(name)&&(edits.active()||options.sessionEditsOnly))){
         result=await edits.call(name,args,abort,report,event);
       }else if(isChange(name)){
@@ -129,11 +129,13 @@ function createSessionClient(board,options={}){
         if(name==='project_status'){
           const status=await viewer();
           const local=status==='detected'?'обнаружен':status==='not_seen'?'не обнаружен':'не удалось проверить';
-          const current=await snapshot();
-          const details=current?('Снимок · файлов '+current.files.length+' · '+new Date(current.created).toISOString()+
+          const current=options.boundProject?null:await snapshot();
+          const details=options.boundProject?'Открыта привязанная папка ВМ. Используй project_tree, read_source и search_code.':
+            current?('Снимок · файлов '+current.files.length+' · '+new Date(current.created).toISOString()+
             (current===live?' · в памяти MCP':' · сохранён на Mac')):'Активного снимка нет.';
-          result='Канал SPICE на Mac · '+local+'. Последний ответ Ubuntu в этом процессе · '+
-            (lastContact||'пока нет')+'. Для проверки сейчас используй check_connection.\n'+details+'\n'+edits.status();
+          const hint=edits.active()?'':' Последний ответ Ubuntu в этом процессе · '+
+            (lastContact||'пока нет')+'. Для проверки сейчас используй check_connection.';
+          result='Канал SPICE на Mac · '+local+'.'+hint+'\n'+details+'\n'+edits.status();
         }else if(name==='close_project'){
           if(vault)await vault.forget();
           hadSaved=false;
@@ -159,7 +161,26 @@ function createSessionClient(board,options={}){
       else edits.resume();
     }
   }
+  // Studio controls and signed tool calls share one register and one grant.
+  // Only these two local methods can route private controls to the edit client.
+  let queue;
+  function enqueue(task){
+    const result=queue?queue.then(task):task();
+    const next=result.then(release,release);
+    function release(){if(queue===next)queue=undefined}
+    queue=next;
+    return result;
+  }
+  function call(name,args,signal,report){
+    return enqueue(()=>invoke(name,args,signal,report));
+  }
+  call.folders=signal=>enqueue(()=>invoke('__studio_folders',{},signal,undefined,true));
+  call.selectFolder=(id,signal)=>enqueue(()=>invoke('__studio_select',{id},signal,undefined,true));
   call.active=edits.active;
+  call.access=edits.access;
+  call.owns=edits.owns;
+  call.accept=edits.accept;
+  call.heartbeat=edits.heartbeat;
   call.revoke=edits.revoke;
   call.close=()=>{
     lifetime.abort();

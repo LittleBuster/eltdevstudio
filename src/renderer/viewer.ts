@@ -107,6 +107,7 @@ export class Viewer {
   private cleanup = new AbortController()
   private active = false
   private visible = false
+  private awaitingFrame = true
   private frameCount = 0
   private tick = 0
   private timeout = 0
@@ -219,6 +220,7 @@ export class Viewer {
         break
       case 'error':
       case 'disconnected':
+        this.reportFrame(false)
         this.cancelGuestRequests('Соединение с виртуальной машиной прервано.')
         window.clearTimeout(this.timeout)
         this.release()
@@ -295,10 +297,18 @@ export class Viewer {
           }
         }
         this.draw()
+        // A hidden session pauses here. Its surface is uploaded and ready
+        // to display as soon as the user switches to this tab.
+        if (!this.visible) this.reportFrame(true)
         return
       }
     }
     this.publish()
+  }
+  private reportFrame(success: boolean) {
+    if (!this.awaitingFrame) return
+    this.awaitingFrame = false
+    bridge.firstFrame(this.session.id, success)
   }
   private draw() {
     if (!this.visible || this.request || !this.stats.width) return
@@ -306,6 +316,7 @@ export class Viewer {
       this.request = 0
       if (this.visible && this.stats.width) {
         this.display.draw(this.view, this.filter)
+        this.reportFrame(true)
         this.frameCount++
       }
     })
@@ -385,7 +396,10 @@ export class Viewer {
     if (this.visible) {
       this.layout()
       this.publish()
-    } else this.release()
+    } else {
+      if (this.stats.width) this.reportFrame(true)
+      this.release()
+    }
     this.resizeGuest()
   }
   reconnect() {

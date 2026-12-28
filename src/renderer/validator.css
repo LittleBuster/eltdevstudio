@@ -1,0 +1,253 @@
+header #validator {
+  flex: none; margin-left: 8px; padding: 0 13px; font-weight: 560; gap: 8px;
+  background: #192630; border-color: #3a505a;
+}
+header #validator svg { width: 18px; height: 18px; color: var(--mint) }
+header #validator[aria-pressed=true] { border-color: var(--selected); background: var(--soft); color: var(--mint) }
+#validator-indicator {
+  display: grid; place-items: center; min-width: 18px; height: 18px; border-radius: 12px;
+  padding-inline: 5px; background: var(--mint); font-weight: 650; color: #0a2722; font-size: 11px;
+}
+#validator-indicator:empty { min-width: 7px; height: 7px; padding: 0 }
+#validator-indicator.val-alert { background: var(--alert) }
+@media (max-width: 1120px) {
+  header :is(#terminal,#connections,#tftp,#validator) { padding-inline: 8px; gap: 6px; font-size: 13px }
+  header:has(#tabs:not(:empty)) .brand { font-size: 0; letter-spacing: 0 }
+  header:has(#tabs:not(:empty)) .brand img { margin-right: 0 }
+}
+#validator-page {
+  position: fixed; inset: 49px 0 36px; display: flex; flex-direction: column;
+  background: #0e161d; font-size: 13px; font-variant-numeric: tabular-nums;
+  --pad: clamp(16px, 1.8vw, 30px); --cyan: #66d9ff;
+}
+.fullscreen #validator-page { bottom: 0 }
+#validator-page svg { width: 17px; height: 17px; flex: none; stroke-width: 1.8 }
+#validator-page h2 { font-size: 19px; letter-spacing: -.02em }
+#validator-page h3 { font-weight: 600; font-size: 15px }
+.val-inline, .val-head, .val-heading, .val-key-note, .val-card-actions, .val-search-row, .val-flags,
+.val-flags label, .val-query, .val-file { display: flex; align-items: center; gap: 9px }
+.val-head {
+  min-height: 64px; padding-inline: var(--pad) calc(var(--pad) - 7px); gap: 16px;
+  background: var(--bar); border-bottom: 1px solid var(--line); white-space: nowrap;
+}
+#validator-host, #validator-folder, #validator-page td, .val-file strong, .val-file small, .val-transfer strong {
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; user-select: text;
+}
+#validator-host { color: #a9bfcd }
+#validator-host:not(:empty)::before {
+  content: ''; display: inline-block; vertical-align: 2px; margin: 0 8px 0 4px; width: 7px; height: 7px;
+  background: var(--mint); border-radius: 50%; box-shadow: 0 0 0 4px #58efbd14;
+}
+#validator-settings { color: #bed0da; border-color: #374c59; font-weight: 520; padding-inline: 12px }
+#validator-settings[aria-expanded=true] { color: var(--mint); border-color: var(--selected) }
+#validator-settings svg, #validator-page button:enabled:not(.primary):hover { color: var(--mint) }
+#validator-back { margin-left: -6px }
+#validator-error { background: #381f24; color: #ffc0b7; padding: 9px var(--pad); border-bottom: 1px solid #694042 }
+#validator-page input:not([type=checkbox]) {
+  border-radius: 7px; background: #0b1218; border: 1px solid #364852; color: var(--text);
+  height: 38px; padding: 0 11px; font-size: 13px; min-width: 0;
+}
+#validator-page input:focus { outline: none; border-color: var(--selected); box-shadow: 0 0 0 2px #58efbd16 }
+#validator-page input::placeholder { color: #8ca2af }
+.val-gate {
+  flex: 1; display: flex; min-height: 0; overflow: auto; padding: 16px;
+  background: radial-gradient(ellipse at 50% 32%, #14342f6b 0, transparent 62%), #0b131a;
+}
+.val-card {
+  width: min(100%, 500px); display: flex; flex-direction: column; margin: auto;
+  padding: 28px 30px; background: #111b23; border: 1px solid #324750; border-radius: 15px; box-shadow: 0 12px 40px #0002;
+}
+.val-mark {
+  display: grid; place-items: center; width: 48px; height: 48px; border-radius: 12px; color: var(--mint);
+  background: var(--soft); border: 1px solid #2d6557; margin-bottom: 16px;
+}
+#validator-page .val-mark svg { width: 26px; height: 26px }
+.val-card p, .val-empty p, #validator-monitor-info { color: #a9bfcc; line-height: 1.55; margin: 9px 0 0 }
+.val-card label { font-weight: 570; margin: 18px 0 7px }
+.val-key-note { font-size: 12px; color: var(--hint); margin-top: 12px; gap: 7px }
+#validator-page .val-key-note svg { color: var(--mint); width: 15px; height: 15px }
+.val-card-actions { justify-content: flex-end; gap: 8px; margin-top: 22px }
+.val-card-actions button { height: 35px; font-size: 13px }
+#validator-forget { color: var(--alert); margin-right: auto; margin-left: -8px }
+#validator-page #validator-forget:enabled:hover { background: #43262b; color: #ffbeb4 }
+#validator-certificate .val-mark { background: #ffca8510; border-color: #856638; color: #ffca85 }
+#validator-cert-host { color: var(--text); user-select: text; overflow-wrap: anywhere }
+#validator-fingerprint {
+  margin-top: 12px; padding: 12px; color: #d3e2e8; border: 1px solid var(--line); border-radius: 7px;
+  background: #0b1218; font: 12px/1.6 Menlo, Consolas, monospace; overflow-wrap: anywhere; user-select: text;
+}
+#validator-workspace {
+  display: grid; grid-template-columns: minmax(0, 1fr) clamp(322px, 30vw, 490px); flex: 1; min-height: 0;
+}
+.val-catalog, .val-side { display: flex; flex-direction: column; min-width: 0; min-height: 0 }
+.val-catalog { border-right: 1px solid #34424b; background: #101920 }
+#validator-filters { padding: 18px var(--pad) 16px; background: #131e27; border-bottom: 1px solid var(--line) }
+.val-search-row { gap: 12px }
+.val-query { position: relative; flex: 1; min-width: 0 }
+.val-query svg { position: absolute; left: 11px; color: var(--hint); pointer-events: none }
+#validator-page #validator-search { width: 100%; padding-left: 36px }
+#validator-department { anchor-name: --validator-dept; height: 38px; width: 146px }
+#validator-department-menu { position-anchor: --validator-dept }
+#validator-find { min-width: 90px; height: 38px }
+.val-flags { margin-top: 14px; gap: 24px }
+.val-flags label { font-size: 12px; color: #bfced7; font-weight: 480 }
+.val-flags input { margin-left: 0 }
+.val-heading {
+  height: 52px; flex: none; padding-inline: var(--pad) calc(var(--pad) - 6px);
+  border-bottom: 1px solid #293842;
+}
+.val-count { background: #24333e; color: #b6c8d3; font-weight: 580; font-size: 11px; padding: 2px 7px; border-radius: 6px }
+#validator-number { font-size: 12px; color: #adbfcb }
+.val-heading button, .val-transfer button { min-width: 28px; height: 28px; color: #afc4cf }
+.val-scroll, .val-side { min-height: 0; overflow: auto; scrollbar-color: #40545f transparent; scrollbar-width: thin }
+#validator-page table { border-collapse: separate; border-spacing: 0; table-layout: fixed; width: 100%; font-size: 12px }
+#validator-page th, #validator-page td { padding: 0 8px; text-align: left; border-bottom: 1px solid #24333e; color: #c4d2da }
+#validator-page th {
+  position: sticky; top: 0; z-index: 1; height: 32px; font-size: 11px; font-weight: 520; background: #142029; color: var(--hint);
+}
+#validator-page tr > :first-child { padding-left: var(--pad) }
+#validator-page th:nth-child(2) { width: 75px }
+#validator-page th:nth-child(3) { width: 92px }
+#validator-page th:nth-child(4) { width: 85px }
+#validator-page th:nth-child(5) { width: 19% }
+#validator-page th:last-child { width: calc(264px + var(--pad)) }
+#validator-page tr > :last-child { padding-right: var(--pad); text-align: right; text-overflow: clip }
+#validator-page tbody tr:hover { background: #17252f }
+#validator-page td { height: 62px }
+.val-file { gap: 11px; font-size: 13px; color: var(--text) }
+.val-file svg { color: #9ab6c6 }
+.val-file div { min-width: 0 }
+.val-file strong { display: block; font-weight: 560 }
+#validator-page td small { display: block; font-size: 11.5px; color: var(--hint); margin-top: 3px }
+.val-group { background: #1a303e; color: #8edafa; padding: 3px 7px; border-radius: 5px; font-size: 11px; font-weight: 600 }
+.val-actions { display: flex; gap: 7px; justify-content: flex-end }
+.val-actions button { height: 29px; font-weight: 520; gap: 6px; padding-inline: 8px }
+.val-download { color: var(--mint); border-color: #2e5e54; background: var(--soft) }
+.val-download:hover:enabled { border-color: var(--selected); background: #58efbd24 }
+.val-save { color: #c5dbe6; border-color: #3a505e; background: #192630 }
+.val-save:hover:enabled { border-color: #508175; background: #1d3139 }
+.val-actions .val-delete { min-width: 30px; color: #e49a93; border-color: #553b3e; background: #fc8f8008 }
+#validator-delete-all {
+  height: 29px; margin-right: 10px; font-size: 12px; font-weight: 540;
+  color: #ffaba1; border-color: #664346; background: #fc8f800c;
+}
+#validator-page :is(.val-delete, #validator-delete-all):enabled:hover {
+  color: #ffc0b7; border-color: #b8615b; background: #43262b;
+}
+#validator-delete-dialog {
+  width: min(558px, 94vw); max-height: 94vh; padding: 23px 26px; border-radius: 15px;
+  color: var(--text); background: #111b23; border: 1px solid #3c515d; box-shadow: 0 16px 75px #0008;
+  overflow: auto; overflow-wrap: anywhere; scrollbar-color: #40545f transparent;
+}
+#validator-delete-dialog::backdrop { background: #01070bc9; backdrop-filter: blur(5px) }
+#validator-delete-dialog .val-mark {
+  width: 43px; height: 43px; margin: 0 3px 0 0; flex: none;
+  color: #ffaba1; border-color: #714548; background: #3b252b;
+}
+#validator-delete-host { color: var(--hint); font-size: 12px; margin-top: 2px; user-select: text }
+#validator-delete-scope, #validator-delete-copies { margin-top: 14px; color: #cedae1; line-height: 1.5 }
+.val-delete-subhead { margin-block: 15px 7px; justify-content: space-between; font-size: 12px }
+#validator-delete-examples { color: var(--hint) }
+#validator-delete-preview {
+  padding: 0; margin: 0; list-style: none; max-height: min(35vh, 302px); overflow: auto; user-select: text;
+  background: #0b1319; border: 1px solid #30404c; border-radius: 8px; scrollbar-color: #40545f transparent;
+}
+#validator-delete-preview li { padding: 8px 12px }
+#validator-delete-preview li + li { border-top: 1px solid #25353f }
+#validator-delete-preview strong { font-weight: 560 }
+#validator-delete-preview small { display: block; margin-top: 3px; font-size: 12px; color: #a9bfcc }
+#validator-delete-copies { color: #b3c5d1; font-size: 12px }
+#validator-delete-warning { margin-top: 10px; color: var(--alert) }
+#validator-delete-actions { margin-top: 18px }
+#validator-delete-dismiss, #validator-delete-stop { border-color: #3d5462; background: #192630 }
+#validator-delete-confirm { background: #ff9a8b; color: #351713; border-color: #ffb1a6; font-weight: 620; padding-inline: 14px }
+#validator-page #validator-delete-confirm:enabled:hover { background: #ffb1a6; color: #351713 }
+#validator-delete-status {
+  display: flex; align-items: center; gap: 14px; flex: none; padding: 12px var(--pad);
+  border-bottom: 1px solid #354550; background: #15252b; font-size: 12px;
+}
+#validator-delete-status > div { flex: 1; overflow-wrap: anywhere; min-width: 0 }
+#validator-delete-status strong { color: var(--mint); font-weight: 580 }
+#validator-delete-status.val-delete-partial strong { color: #ffba97 }
+#validator-delete-status button { height: 30px }
+#validator-delete-message { color: #bfced7; max-height: 4.2em; overflow: auto; margin-top: 4px; user-select: text }
+#validator-page progress {
+  display: block; width: 100%; height: 6px; appearance: none; border: none;
+  background: #2a3b46; border-radius: 4px; overflow: hidden; accent-color: var(--mint);
+}
+#validator-page progress::-webkit-progress-bar { background: transparent }
+#validator-page progress::-webkit-progress-value { background: var(--mint); border-radius: 4px }
+#validator-delete-progress { margin: 6px 0 0 }
+#validator-delete-progress:indeterminate {
+  background: linear-gradient(var(--mint), var(--mint)) left center / 25% 100% no-repeat #2a3b46;
+  animation: val-wait 1.1s ease-in-out infinite alternate;
+}
+@keyframes val-wait { to { background-position: right center } }
+.val-destination, #validator-watch { flex: none; padding: 16px var(--pad); border-bottom: 1px solid var(--line) }
+.val-destination { background: #131e27 }
+.val-destination svg, #validator-tftp { color: var(--mint) }
+#validator-tftp { height: 28px; margin-right: -8px; font-size: 12px; font-weight: 520; gap: 4px }
+#validator-tftp svg { width: 15px; height: 15px }
+#validator-folder { color: #c1d0d9; margin-top: 8px; line-height: 1.5 }
+.val-toggles { display: flex; flex-wrap: wrap; gap: 8px }
+.val-toggles button {
+  flex: 1 1 176px; min-width: max-content; justify-content: flex-start; font-weight: 570;
+  height: 38px; padding: 0 9px; gap: 7px; background: #18262f; border-color: #38525d;
+}
+.val-toggles button[aria-pressed=true] { color: var(--mint); border-color: #389d82; background: var(--soft) }
+.val-switch { flex: none; margin-left: auto; width: 32px; height: 18px; border-radius: 12px; background: #47606d; padding: 3px }
+.val-switch::before { content: ''; display: block; background: #fff; height: 12px; width: 12px; border-radius: 50%; transition: transform .12s }
+.val-toggles [aria-pressed=true] .val-switch { background: var(--mint) }
+.val-toggles [aria-pressed=true] .val-switch::before { transform: translateX(14px); background: #0b211c }
+#validator-monitor-info, #validator-check, #validator-monitor-error { font-size: 12px; overflow-wrap: anywhere }
+#validator-monitor-info { max-height: 58px; overflow: auto; scrollbar-width: thin }
+#validator-check { margin-top: 5px; color: var(--mint) }
+#validator-monitor-error, .val-failure { color: var(--alert); margin-top: 7px }
+#validator-transfers { min-height: 130px; flex: 1 }
+.val-transfer { padding: 14px var(--pad); border-bottom: 1px solid #24333e }
+.val-transfer strong { font-weight: 540 }
+.val-transfer svg { color: var(--mint) }
+.val-transfer .val-inline:first-child { height: 26px }
+.val-transfer .val-inline:first-child > :last-child { margin-left: auto }
+.val-transfer button { margin-right: -5px }
+.val-transfer button svg { color: currentColor }
+#validator-page .val-cancel:enabled:hover { color: var(--alert) }
+.val-transfer progress { margin: 9px 0 }
+.val-meta { margin-top: 6px; color: var(--hint); font-size: 12px; white-space: nowrap }
+.val-meta span:nth-child(2) { color: var(--mint); font-weight: 540 }
+.val-meta span:last-child { margin-left: auto }
+.val-transfer[data-status=error] .val-meta span:nth-child(2) { color: var(--alert) }
+.val-transfer[data-status=cancelled] .val-meta span:nth-child(2) { color: var(--hint) }
+.val-failure { font-size: 12px; overflow-wrap: anywhere }
+.val-empty { display:flex; flex: 1; align-items:center; justify-content:center; flex-direction:column; padding: 16px var(--pad); color: var(--hint); text-align: center }
+.val-empty strong { font-size: 14px; font-weight: 540; color: #d7e5ed }
+.val-empty p { max-width: 315px }
+#validator-page .val-empty svg { width: 32px; height: 32px; margin-bottom: 13px; color: #6ea299; stroke-width: 1.4 }
+@media (max-width: 1300px) {
+  #validator-page tr > :nth-child(5) { display:none }
+}
+@media (max-width: 1120px) {
+  #validator-page th:last-child { width: calc(122px + var(--pad)) }
+  .val-actions button { padding-inline: 0; min-width: 30px }
+  .val-actions span { display: none }
+}
+@media (max-width: 1160px) {
+  #validator-page td { height: 56px }
+  .val-search-row { gap: 8px }
+  #validator-department { width: 128px }
+  #validator-find { min-width: 79px }
+}
+@media (max-height: 680px) {
+  #validator-delete-dialog { padding: 17px 22px }
+  #validator-delete-scope, #validator-delete-copies, #validator-delete-actions { margin-top: 10px }
+  .val-delete-subhead { margin-top: 10px }
+  .val-head { min-height: 51px }
+  .val-heading { height: 43px }
+  #validator-filters, .val-destination, #validator-watch { padding-block: 11px }
+  .val-toggles button { height: 33px }
+  .val-flags { margin-top: 10px }
+  .val-card { padding: 18px 25px }
+  .val-mark { margin-bottom: 10px; width: 38px; height: 38px }
+  .val-card label { margin-top: 11px }
+  .val-card-actions { margin-top: 14px }
+}

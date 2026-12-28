@@ -106,7 +106,10 @@ export function createRuntime(options: Options, io = files) {
     // On Linux and Windows only the pinned pair from the app is eligible.
     if (io.bundledOnly) {
       if (active) emit({ phase: 'idle' })
-      else emit({ phase: 'error', message: 'Не удалось проверить комплект Codex. Переустановите SpiceBridge512.' })
+      else emit({
+        phase: 'error',
+        message: 'Не удалось проверить комплект Codex. Переустановите Eltex Developer Studio.',
+      })
       return
     }
     try {
@@ -141,7 +144,7 @@ export function createRuntime(options: Options, io = files) {
     await init()
     if (signal.aborted) return
     if (io.bundledOnly) {
-      if (active) emit({ phase: 'ready', message: 'Codex обновляется вместе со SpiceBridge512.' })
+      if (active) emit({ phase: 'ready', message: 'Codex обновляется вместе с Eltex Developer Studio.' })
       return
     }
     emit({ phase: 'checking' })

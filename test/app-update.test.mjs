@@ -10,7 +10,7 @@ import { macUpdateArch, matchesMacExecutable } from '../src/app-update-macos.ts'
 
 const body = Buffer.from('QA DMG')
 function metadata(arch = 'arm64') {
-  const name = 'SpiceBridge512-0.10.0-' + arch + '.dmg'
+  const name = 'eltex-developer-studio-0.10.0-' + arch + '.dmg'
   return {
     tag_name: 'v0.10.0',
     draft: false,
@@ -23,7 +23,7 @@ function metadata(arch = 'arm64') {
         size: body.length,
         digest: 'sha256:' + createHash('sha256').update(body).digest('hex'),
         browser_download_url:
-          'https://github.com/LittleBuster/spicebridge512/releases/download/v0.10.0/' + name,
+          'https://github.com/LittleBuster/eltdevstudio/releases/download/v0.10.0/' + name,
       },
     ],
   }
@@ -40,7 +40,7 @@ function fixture(t, respond, override = {}, arch = 'arm64') {
     actions = []
   const updater = createAppUpdater(
     {
-      appPath: join(dir, 'SpiceBridge512.app'),
+      appPath: join(dir, 'Eltex Developer Studio.app'),
       version: '0.9.9',
       canInstall: () => true,
       notify: (s) => events.push(s),
@@ -96,9 +96,10 @@ for (const [arch, cpu] of [['arm64', 0x0100000c], ['x64', 0x01000007]]) {
     const data = metadata(arch)
     const wrong = metadata(arch === 'x64' ? 'arm64' : 'x64')
     assert.throws(() => parseAppRelease(wrong, '0.9.9', arch))
-    data.assets.unshift(...wrong.assets, { name: 'SpiceBridge512-0.10.0-x64.exe' })
+    data.assets.unshift(...wrong.assets, { name: 'eltex-developer-studio-0.10.0-windows-x64.exe' })
     const u = fixture(t, (n) => n === 1 ? Response.json(data) : new Response(body), {}, arch)
     assert.equal((await u.request('check')).phase, 'available')
+    assert.equal(u.calls[0], 'https://api.github.com/repos/LittleBuster/eltdevstudio/releases/latest')
     await u.request('install')
     assert.equal(u.calls[1], metadata(arch).assets[0].browser_download_url)
     assert.deepEqual(u.actions, ['prepare', 'verify', 'start', 'quit'])
@@ -143,6 +144,27 @@ test('release metadata requires one exact, stable arm64 artifact with a GitHub d
     { browser_download_url: 'https://github.com/other/file' },
   ])
     assert.throws(() => parse({ ...data, assets: [{ ...data.assets[0], ...diff }] }))
+})
+
+test('pre-rename DMGs are never offered or installed, even when their tag is newer', async (t) => {
+  const data = metadata()
+  const old = data.assets[0]
+  old.name = 'SpiceBridge512-0.10.0-arm64.dmg'
+  old.browser_download_url = 'https://github.com/LittleBuster/eltdevstudio/releases/download/v0.10.0/' + old.name
+  const updater = fixture(t, () => Response.json(data))
+  assert.equal((await updater.request('check')).phase, 'current')
+  await updater.request('install')
+  assert.equal(updater.calls.length, 1)
+  assert.deepEqual(updater.actions, [])
+
+  const current = metadata().assets[0]
+  data.assets.push(current)
+  assert.equal(parseAppRelease(data, '0.9.9', 'arm64').url, current.browser_download_url)
+  const url = current.browser_download_url
+  for (const former of ['eltex-developer-studio', 'spicebridge512']) {
+    current.browser_download_url = url.replace('/eltdevstudio/', '/' + former + '/')
+    assert.throws(() => parseAppRelease(data, '0.9.9', 'arm64'))
+  }
 })
 
 test('no published releases is a normal result and dismiss invalidates the previous offer', async (t) => {
@@ -220,10 +242,10 @@ test(
     const helper = join(root, 'installer')
     execFileSync('/usr/bin/clang', ['-Os', '-Wall', '-Werror', 'scripts/install-update.c', '-o', helper])
     function app(label, exit) {
-      const bundle = join(root, label, 'SpiceBridge512.app'),
+      const bundle = join(root, label, 'Eltex Developer Studio.app'),
         bin = join(bundle, 'Contents', 'MacOS')
       mkdirSync(bin, { recursive: true })
-      writeFileSync(join(bin, 'SpiceBridge512'), '#!/bin/sh\nexit ' + exit + '\n', { mode: 0o700 })
+      writeFileSync(join(bin, 'Eltex Developer Studio'), '#!/bin/sh\nexit ' + exit + '\n', { mode: 0o700 })
       return bundle
     }
     function identity(path) {

@@ -1,13 +1,21 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { lstatSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { ChatProject, ChatState, ChatThread } from '../codex-api.ts'
+import type { ChatProject, ChatState, ChatThread, VmFolder } from '../codex-api.ts'
 
-// Only explicit, local labels and assignments. A record here never grants
-// access to a thread, changes Codex's cwd or selects a guest project in MCP.
+// The path is for display and identity checks only. Only Ubuntu can grant
+// access to a folder, and Studio selects it by its guest-issued ID.
 type Label = { projectId?: string; title?: string }
 const maxBytes = 4 * 1024 * 1024
 const reserved = /^без\s+проекта$/iu
+function storedFolder(value: unknown): VmFolder | undefined {
+  if (!value || typeof value !== 'object') return
+  const { id, path, git } = value as Partial<VmFolder>
+  if (typeof id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id)) return
+  if (typeof path !== 'string' || !path.startsWith('/') || Buffer.byteLength(path) > 4096 ||
+    /[\p{Cc}\p{Cf}\p{Cs}]/u.test(path) || typeof git !== 'boolean') return
+  return { id, path, git }
+}
 export function validThreadId(value: unknown): value is string {
   return typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value)
 }
@@ -55,7 +63,8 @@ export function chatProjects(root?: string, account?: ChatState['account']) {
             const name = cleanName(p?.name, 80)
             if (!name || reserved.test(name) || names.has(name.toLowerCase())) continue
             if (!validThreadId(p.id) || ids.has(p.id)) continue
-            projects.push({ id: p.id, name })
+            const vmFolder = storedFolder(p.vmFolder)
+            projects.push({ id: p.id, name, ...(vmFolder && { vmFolder }) })
             ids.add(p.id)
             names.add(name.toLowerCase())
           }
@@ -135,7 +144,14 @@ export function chatProjects(root?: string, account?: ChatState['account']) {
     },
     rename(id: string, name: string) {
       checkProject(id)
-      const next = projects.map((p) => (p.id === id ? { id, name: checkName(name, id) } : p))
+      const next = projects.map((p) => (p.id === id ? { ...p, name: checkName(name, id) } : p))
+      save(next, labels, draftId)
+    },
+    bind(id: string, folder?: VmFolder) {
+      checkProject(id)
+      const vmFolder = storedFolder(folder)
+      if (folder !== undefined && !vmFolder) throw Error('Некорректная папка Buffer512.')
+      const next = projects.map(p => p.id === id ? { id, name: p.name, ...(vmFolder && { vmFolder }) } : p)
       save(next, labels, draftId)
     },
     remove(id: string) {

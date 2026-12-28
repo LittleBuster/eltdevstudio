@@ -77,26 +77,28 @@ function bundleNative(dir, root) {
   console.log('Bundled ' + files.size + ' MSYS2 runtime files for Windows x64')
 }
 
-export function packageWindows(dir, output) {
+export function packageWindows(dir, output, { name, productName, version }) {
   const root = process.env.UCRT_ROOT
   if (process.platform !== 'win32' || process.arch !== 'x64' || !root || !isAbsolute(root))
     throw Error('Package on Windows x64 with UCRT_ROOT set to the absolute MSYS2 ucrt64 directory')
   bundleNative(dir, root)
   const app = join(dir, 'resources/app')
-  const { version } = JSON.parse(readFileSync(join(app, 'package.json'), 'utf8'))
-  const icon = join(dirname(output), 'SpiceBridge512.ico')
+  const icon = join(dirname(output), name + '.ico')
   const run = (tool, args, extra = {}) => execFileSync(join(root, 'bin', tool + '.exe'), args, {
     stdio: 'inherit', env: { ...process.env, ...extra },
   })
   run('magick', [join(app, 'assets/icon.png'), '-define', 'icon:auto-resize=256,128,64,48,32,24,16', icon])
   run('rcedit', [
-    join(dir, 'SpiceBridge512.exe'), '--set-icon', icon,
-    '--set-version-string', 'ProductName', 'SpiceBridge512',
-    '--set-version-string', 'FileDescription', 'SpiceBridge512',
+    join(dir, name + '.exe'), '--set-icon', icon,
+    '--set-version-string', 'ProductName', productName,
+    '--set-version-string', 'FileDescription', productName,
+    '--set-version-string', 'OriginalFilename', name + '.exe',
+    '--set-version-string', 'InternalName', name,
     '--set-file-version', version, '--set-product-version', version,
   ])
   run('makensis', [
     '/NOCONFIG', '/NOCD', '/V3', '/DVERSION=' + version, '/DICON=' + icon,
+    '/DPRODUCT_NAME=' + productName, '/DAPP_EXE=' + name + '.exe',
     '/DBUNDLE=' + dir, '/DOUTPUT=' + output, join(import.meta.dirname, 'portable-windows.nsi'),
   ], { NSISDIR: join(root, 'share/nsis') })
 }

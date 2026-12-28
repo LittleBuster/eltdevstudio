@@ -24,7 +24,7 @@ static int same_bundle(const char *path, const char *identity) {
 
 static int launch(const char *bundle) {
     char executable[PATH_MAX];
-    if (snprintf(executable, sizeof(executable), "%s/Contents/MacOS/SpiceBridge512", bundle)
+    if (snprintf(executable, sizeof(executable), "%s/Contents/MacOS/Eltex Developer Studio", bundle)
         >= (int)sizeof(executable)) return 0;
     char *args[] = { executable, NULL };
     pid_t pid;

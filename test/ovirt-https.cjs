@@ -34,14 +34,14 @@ function certificates(dir) {
         '-out',
         name + '.pem',
         '-subj',
-        '/O=SpiceBridge512 Laboratory/CN=' + cn,
+        '/O=Eltex Developer Studio Laboratory/CN=' + cn,
         ...options,
       ],
       { cwd: dir, stdio: 'pipe' },
     )
     return readFileSync(join(dir, name + '.pem'), 'utf8')
   }
-  const ca = issue('root', 'SpiceBridge512 Corporate Development Certificate Authority', [
+  const ca = issue('root', 'Eltex Developer Studio Test Certificate Authority', [
     '-days',
     '3650',
     '-addext',

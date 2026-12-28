@@ -1,6 +1,6 @@
 'use strict';
-// The desktop window and the stdio MCP server are different processes. Only
-// the owner of the grant can poll Ubuntu. The GUI renews a short local lease.
+// The GUI renews a lease for progress updates. Automatic session checks use
+// the same signed probe stream even with the index panel closed or complete.
 const fs=require('node:fs');
 const {join}=require('node:path');
 const {randomUUID,randomBytes,sign}=require('node:crypto');
@@ -54,7 +54,7 @@ function createIndexMonitor(parent){
     const owner=randomUUID(),pid=process.pid;
     if(!save('index.json',{owner,pid,status:null}))return;
     const lifetime=new AbortController(),signal=lifetime.signal;
-    let timer,pending,last='',sequence=0,done=false,replyPrefix='';
+    let timer,pending,last='',sequence=0,done=false,paused=true,replyPrefix='';
     const current=()=>!signal.aborted&&read('index.json')?.owner===owner;
     function publish(value){
       const status=counters(value);
@@ -66,55 +66,72 @@ function createIndexMonitor(parent){
       if(line==='B512 STOP '+grant.id){
         done=true;
         if(current())save('index.json',null);
-        return;
+        return 'missed';
       }
-      if(!replyPrefix||!line.startsWith(replyPrefix))return;
+      if(!replyPrefix||!line.startsWith(replyPrefix))return 'skipped';
       const status=counters(JSON.parse(line.slice(replyPrefix.length)));
-      if(!status)return;
+      if(!status)return 'skipped';
       last=line;
       replyPrefix='';
       publish(status);
+      return 'alive';
     }
-    async function probe(){
-      const lease=read('watch.json'),now=Date.now();
-      if(lease?.owner!==owner||!Number.isSafeInteger(lease.until)||lease.until<=now||lease.until>now+maxLease||!current())return;
+    async function probe(abort){
+      const lease=abort?null:read('watch.json'),now=Date.now();
+      if(!abort&&(lease?.owner!==owner||!Number.isSafeInteger(lease.until)||lease.until<=now||lease.until>now+maxLease))return 'skipped';
+      if(!current())return 'skipped';
       // Do not overwrite text copied by the user or another client's frames.
-      const line=(await board.read(512,signal)).trim();
-      if(signal.aborted||lease.until<=Date.now())return;
-      if(!last||line!==last){consume(line);return}
+      const cancel=abort?AbortSignal.any([signal,abort]):signal;
+      const line=(await board.read(512,cancel)).trim();
+      if(cancel.aborted||paused||(lease&&lease.until<=Date.now()))return 'skipped';
+      if(!last||line!==last)return consume(line);
       const nonce=randomBytes(12).toString('base64url');
       const request='B512 INDEX? '+grant.id+' '+(++sequence)+' '+nonce;
       const signed=request+' '+sign(null,Buffer.from(request),grant.privateKey).toString('base64url');
       replyPrefix='B512 INDEX '+nonce+' ';
-      await board.write(signed,signal);
-      if(signal.aborted)return;
+      await board.write(signed,cancel);
+      if(signal.aborted)return 'skipped';
       grant.meter.write(signed);
       last=signed;
       const end=Date.now()+(timing.probeWait??850);
       do{
-        await pause(timing.poll??60,undefined,{signal});
-        const answer=(await board.read(512,signal)).trim();
-        if(signal.aborted)return;
-        if(answer!==last){consume(answer);return}
+        await pause(timing.poll??60,undefined,{signal:cancel});
+        const answer=(await board.read(512,cancel)).trim();
+        if(cancel.aborted)return 'skipped';
+        if(answer!==last)return consume(answer);
       }while(Date.now()<end);
+      return 'missed';
     }
-    function resume(){
-      if(signal.aborted||done||timer||pending)return;
+    function run(abort){
+      pending=probe(abort).catch(()=>'skipped').finally(()=>{
+        pending=undefined;
+        schedule();
+      });
+      return pending;
+    }
+    function schedule(){
+      if(signal.aborted||paused||done||timer||pending)return;
       timer=setTimeout(()=>{
         timer=undefined;
-        pending=probe().catch(()=>{}).finally(()=>{
-          pending=undefined;
-          resume();
-        });
+        run();
       },timing.probeInterval??2000);
       timer.unref();
     }
     function suspend(){
-      if(pending)return pending.then(suspend);
+      paused=true;
       clearTimeout(timer);
       timer=undefined;
+      return pending;
     }
-    return {publish,suspend,resume,
+    function heartbeat(abort){
+      if(paused||signal.aborted||abort.aborted)return 'skipped';
+      if(pending)return pending;
+      clearTimeout(timer);
+      timer=undefined;
+      return run(abort);
+    }
+    return {publish,suspend,heartbeat,
+      resume(){paused=false;schedule()},
       frame(line){last=line;replyPrefix='';done=false},
       close(){clearTimeout(timer);if(current())save('index.json',null);lifetime.abort()}
     };
