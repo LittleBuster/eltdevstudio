@@ -7,7 +7,7 @@ const { join } = require('node:path')
 
 // Chromium flushes some data after Electron's quit event. Clean up from the
 // parent only after every instance has exited.
-const phases = ['resize', 'restore', 'hidden', 'vm-only', 'codex-mcp']
+const phases = ['resize', 'restore', 'hidden', 'vm-only', 'codex-mcp', 'toolbar', 'toolbar-restore']
 if (!process.versions.electron) {
   const profile = mkdtempSync(join(tmpdir(), 'spicebridge-panel-'))
   try {
@@ -25,7 +25,7 @@ if (!process.versions.electron) {
   return
 }
 
-const { app } = require('electron')
+const { app, ipcMain, MessageChannelMain } = require('electron')
 const [profile, phase] = process.argv.slice(-2)
 assert.ok(phases.includes(phase), 'Run with npm run test:panel')
 const expected = join(profile, 'expected-widths.json')
@@ -44,6 +44,91 @@ app.once('browser-window-created', (_, win) => {
   const click = (id) => js('document.getElementById(' + JSON.stringify(id) + ').click()')
   const painted = () => js('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))')
   const width = () => js("document.querySelector('aside').offsetWidth")
+  async function checkToolbar(restored) {
+    async function until(condition) {
+      const deadline = Date.now() + 3500
+      do {
+        await painted()
+        if (await js(condition)) return
+      } while (Date.now() < deadline)
+      assert.fail(condition)
+    }
+    const move = (y) => wc.sendInputEvent({ type: 'mouseMove', x: 400, y })
+    // Let both the hide timer and the slide animation elapse before checking
+    // that pinned controls stayed visible.
+    const moveAway = async () => {
+      move(320)
+      await new Promise((resolve) => setTimeout(resolve, 950))
+    }
+    const pressed = () => js("document.querySelector('#auto-hide-toolbar').getAttribute('aria-pressed')")
+    const header = `document.querySelector('body > header').checkVisibility({ visibilityProperty: true }) &&
+      document.querySelector('body > header').getBoundingClientRect().top === 0`
+    const visible = header + " && document.querySelector('body > nav').getBoundingClientRect().top > 0"
+    const hidden = `['body > header', 'body > nav'].every(s => !document.querySelector(s)
+      .checkVisibility({ visibilityProperty: true })) && document.querySelector('.surface').getBoundingClientRect().top === 0`
+    const pinned = visible + ` && document.querySelector('.surface').getBoundingClientRect().top >=
+      document.querySelector('body > nav').getBoundingClientRect().bottom`
+
+    // Test the renderer's real session and full-screen notifications without a
+    // SPICE process or changing the desktop's native full-screen Space.
+    await click('vm-layout')
+    if (restored) {
+      wc.send('fullscreen', true, true)
+      await until("document.body.classList.contains('fullscreen') && " + visible)
+    }
+    const { port1, port2 } = new MessageChannelMain()
+    ipcMain.once('connect', (_, id) => {
+      wc.postMessage('channel', id, [port2])
+      port1.postMessage({
+        type: 'frame', x: 0, y: 0, width: 64, height: 36, w: 64, h: 36, data: new Uint8Array(64 * 36 * 4),
+      })
+    })
+    wc.send('session', {
+      id: 'toolbar-vm', title: 'VM', host: 'guest.test', displayKey: 'a'.repeat(64), clipboardAllowed: false,
+    })
+    await until("document.querySelector('.tab.active')?.dataset.state === 'connected'")
+    if (!restored) wc.send('fullscreen', true, false)
+    await until("document.body.classList.contains('fullscreen')")
+    assert.equal(await pressed(), String(restored))
+    if (!restored) {
+      await until(pinned)
+      win.setContentSize(920, 600)
+      await until('innerWidth === 920')
+      assert.ok(await js("document.querySelector('body > nav #auto-hide-toolbar').offsetWidth > 0"))
+      const clipped = await js(`[...document.querySelectorAll('body > nav, body > nav button')]
+        .filter(el => el.offsetWidth && el.scrollWidth > el.clientWidth + 1)
+        .map(el => [el.id || el.tagName, el.scrollWidth, el.clientWidth])`)
+      assert.deepEqual(clipped, [], 'Full-screen controls fit the minimum window width')
+      await click('auto-hide-toolbar')
+      assert.equal(await pressed(), 'true')
+    }
+    move(300)
+    await until(hidden)
+    move(1)
+    await until(visible)
+    if (restored) {
+      await click('auto-hide-toolbar')
+      await moveAway()
+      await until(pinned)
+      assert.equal(await pressed(), 'false')
+      assert.notEqual(await js("localStorage.getItem('autoHideToolbar')"), 'true')
+      console.log('Full-screen VM toolbar opt-in and restart passed')
+    } else {
+      await click('tftp')
+      await moveAway()
+      await until("!document.querySelector('#tftp-page').hidden && " + header)
+      await click('tftp-back')
+      wc.send('fullscreen', false)
+      await until("!document.body.classList.contains('fullscreen') && " + pinned)
+      await click('codex-layout')
+      wc.send('fullscreen', true)
+      await until("document.body.classList.contains('fullscreen') && " + visible)
+      assert.ok(
+        await js("document.querySelector('#auto-hide-toolbar').hidden && !document.querySelector('#codex-main').hidden"),
+      )
+    }
+    port1.close()
+  }
   async function checkCodexLayout() {
     await painted()
     assert.ok(await js("document.querySelector('#codex-main #codex-panel').offsetWidth > 0"))
@@ -215,7 +300,7 @@ app.once('browser-window-created', (_, win) => {
         await checkActivityLayout()
         await click('codex-layout')
         await checkCodexLayout()
-      } else {
+      } else if (phase === 'codex-mcp') {
         const { original, height } = JSON.parse(readFileSync(expected, 'utf8'))
         await checkCodexLayout()
         assert.equal(await width(), original, 'The preset restores the independent MCP width')
@@ -224,6 +309,8 @@ app.once('browser-window-created', (_, win) => {
         assert.equal(await width(), 360)
         await checkActivityLayout()
         console.log('Panel resizing and layout restoration passed')
+      } else {
+        await checkToolbar(phase === 'toolbar-restore')
       }
       app.quit()
     } catch (error) {
