@@ -425,7 +425,9 @@ export function createHost(options: Options) {
         peer.client = core.createSessionClient(board, {
           ...services,
           get snapshotOnly() { return policy.snapshotOnly },
-          get sessionEditsOnly() { return policy.sessionEditsOnly },
+          // Automatic chat edits must never fall back to a one-off guest
+          // transfer, even if a preconnected session drops after handoff.
+          get sessionEditsOnly() { return policy.sessionEditsOnly || policy.embedded === true },
           get boundProject() { return !!(policy.embedded && projectLink.state) },
           timing: automatic?.timing,
           store,
@@ -505,8 +507,9 @@ export function createHost(options: Options) {
   async function request(msg: BufferRequest) {
     try {
       const { action, text } = msg
-      if (text !== undefined && (typeof text !== 'string' || Buffer.byteLength(text) > core.LIMIT))
-        throw Error('Лимит текста — 256 КиБ.')
+      if (text !== undefined && typeof text !== 'string') throw Error('Ожидается текст.')
+      if (text !== undefined && Buffer.byteLength(text) > core.LIMIT)
+        throw Error('Недостаточно памяти для передачи одним сообщением. Разделите текст на части.')
       switch (action) {
         case 'state':
           return snapshot()

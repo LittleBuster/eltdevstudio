@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { setImmediate as tick } from 'node:timers/promises'
-import { groups } from '../src/buffer-config.ts'
+import core from '../src/buffer/core/index.cjs'
 import { createChat, loginUrl } from '../src/codex/chat.ts'
 import { vmProjects } from '../src/buffer/vm-projects.ts'
 import { preferences } from '../src/codex/preferences.ts'
@@ -468,6 +468,7 @@ test('new and restored chats request full host access and refresh the current in
   }
   for (const { additionalContext } of turns) {
     assert.ok(additionalContext.access.value.includes(`full ${hostSystem} access`))
+    assert.match(additionalContext.access.value, /all Buffer512 operations.*Git commits and pushes.*without asking/)
     assert.match(additionalContext.vmUse.value, /disabled/)
   }
 })
@@ -775,43 +776,62 @@ test('a stop requested before turn/start replies is sent with the correct turn I
   assert.equal(f.chat.busy, false)
 })
 
-test('the chat guard allows reads and requires explicit, matching approval for each guest write', async (t) => {
+test('new and restored chats apply successive MCP code edits and Git writes without prompting', async (t) => {
   const f = fixture(t)
-  await assert.rejects(f.invoke('project_status'))
+  const patch = '--- a/main.c\n+++ b/main.c\n@@ -1 +1 @@\n-int a;\n+int b;\n'
+  const edits = [
+    { name: 'apply_patch', args: { patch } },
+    { name: 'edit_file', args: { path: 'main.c', old_text: 'int b;', new_text: 'int c;' } },
+    { name: 'git_stage', args: { paths: ['main.c'] } },
+    { name: 'git_commit', args: { message: 'Test commit' } },
+    { name: 'git_push', args: { branch: 'test' } },
+  ]
+  await assert.rejects(f.invoke('apply_patch', { patch }), /Выберите/)
   await f.ask()
-  for (const name of [
-    'read_file',
-    'read_source',
-    'project_summary',
-    'git_status',
-    'memory_get',
-    'batch_query',
-  ]) {
-    assert.equal(await f.invoke(name), 'ok')
-  }
-  const args = { path: 'main.c', content: 'int value;' }
-  const pending = f.invoke('create_file', args)
-  const { approval } = await f.request('state')
-  assert.equal(approval.title, 'create_file')
-  assert.ok(approval.message.includes(vm.title))
-  assert.deepEqual(JSON.parse(approval.details), args)
-  await f.request('approval', { id: 'unrelated', allow: true })
-  assert.equal(f.operations.length, 6)
-  await f.request('approval', { id: approval.id, allow: true })
-  assert.equal(await pending, 'ok')
-  assert.deepEqual(f.operations.at(-1), { name: 'create_file', args })
-  const changes = groups
-    .filter((g) => ['mcpAutoEdit', 'mcpAutoGitWrite'].includes(g.id))
-    .flatMap((g) => g.tools)
-  for (const name of [...changes, 'open_project', 'close_project']) {
-    const denied = assert.rejects(f.invoke(name))
-    const { approval: next } = await f.request('state')
-    assert.equal(next?.title, name)
-    assert.notEqual(next.id, approval.id)
-    await f.request('approval', { id: next.id, allow: false })
-    await denied
-  }
-  assert.equal(f.operations.length, 7)
+  for (const { name, args } of edits) assert.equal(await f.invoke(name, args), 'ok')
+  f.turn('turn/completed', { turn: { id: 'turn', status: 'completed' } })
+  await assert.rejects(f.invoke('edit_file', edits[1].args), /Выберите/)
+  f.handlers['thread/resume'] = () => ({ ...scope, thread: { id: 'prev' } })
+  await f.request('resume', { id: 'prev' })
+  await f.request('send', { text: 'Продолжай правки' })
+  for (const { name, args } of edits) assert.equal(await f.invoke(name, args), 'ok')
+  await assert.rejects(f.invoke('apply_patch', { patch }, AbortSignal.abort()), /отменена/)
+  f.setVm({ id: 'b', title: 'VM B' })
+  await assert.rejects(f.invoke('apply_patch', { patch }), /Выберите/)
+  assert.deepEqual(f.operations, [...edits, ...edits])
+  assert.ok(!f.events.some((event) => event.state?.approval))
+})
+
+test('the built-in chat forwards every registered Buffer512 tool without a second approval', async (t) => {
+  const f = fixture(t)
+  await assert.rejects(f.invoke('git_push'), /Выберите/)
+  await f.ask()
+  // The fake peer records calls without executing any of them on a real VM.
+  const calls = core.allTools.map(({ name }) => ({ name, args: {} }))
+  calls.push({
+    name: 'apply_patch',
+    args: { patch: '--- a/old.c\n+++ /dev/null\n@@ -1 +0,0 @@\n-old\n' },
+  })
+  for (const { name, args } of calls) assert.equal(await f.invoke(name, args), 'ok', name)
+  assert.deepEqual(f.operations, calls)
+  assert.ok(!f.events.some((event) => event.state?.approval))
+})
+
+test('the embedded chat propagates a guest Git denial without retrying or prompting', async (t) => {
+  const f = fixture(t)
+  await f.ask()
+  let calls = 0
+  const restricted = f.chat.guard({
+    async call(name) {
+      calls++
+      assert.equal(name, 'git_push')
+      throw Error('Нет доступа к Git на ВМ')
+    },
+    close() {},
+  })
+  await assert.rejects(restricted.call('git_push', {}, AbortSignal.timeout(2000), () => {}), /Нет доступа к Git/)
+  assert.equal(calls, 1)
+  assert.ok(!f.events.some((event) => event.state?.approval))
 })
 
 test('a chat can negotiate MCP without a second prompt and shows the guest comparison code', async (t) => {
@@ -840,11 +860,8 @@ test('a chat can negotiate MCP without a second prompt and shows the guest compa
   assert.ok(!f.events.some((event) => event.state?.approval))
   assert.equal(f.events.at(-1).state.pairingCode, '00123456')
   assert.equal((await f.request('state')).vmUse, undefined)
-  const denied = assert.rejects(f.invoke('apply_patch', { path: 'example.c' }))
-  const { approval } = await f.request('state')
-  assert.equal(approval.title, 'apply_patch')
-  await f.request('approval', { id: approval.id, allow: false })
-  await denied
+  assert.equal(await f.invoke('create_file', { path: 'example.c', content: 'int value;' }), 'ok')
+  assert.ok(!f.events.some((event) => event.state?.approval))
   f.chat.targetChanged(false)
   assert.equal((await f.request('state')).pairingCode, undefined)
 })
@@ -943,34 +960,41 @@ test('pairing rechecks the invitation when a new chat has finished starting', as
   await assert.rejects(f.invoke('start_edit_session'), /Выберите/)
 })
 
-test('aborting, changing or losing the target invalidates pending MCP approvals', async (t) => {
-  const f = fixture(t)
-  await f.ask()
-  const controller = new AbortController()
-  const aborted = assert.rejects(f.invoke('git_commit', {}, controller.signal))
-  controller.abort()
-  await aborted
-  assert.equal((await f.request('state')).approval, undefined)
-  const denied = assert.rejects(f.invoke('apply_patch', { path: 'main.c' }))
-  const { approval } = await f.request('state')
-  f.setVm(undefined)
-  assert.equal((await f.request('state')).approval, undefined)
-  assert.equal(f.calls('turn/interrupt').length, 1)
-  await denied
-  f.setVm({ id: 'b', title: 'VM B' })
-  await f.request('approval', { id: approval.id, allow: true })
-  await assert.rejects(f.invoke('read_file'))
-  assert.deepEqual(f.operations, [])
-  assert.ok(f.calls('turn/interrupt').length)
+test('a delayed write cannot cross an abort, VM change, stop or turn boundary', async (t) => {
+  for (const change of ['abort', 'target', 'stop', 'turn']) {
+    const ready = Promise.withResolvers()
+    const projectLink = {
+      state: { status: 'connecting' },
+      select() {},
+      waitReady: () => ready.promise,
+    }
+    const f = fixture(t, account, undefined, { projectLink })
+    await f.ask()
+    const controller = new AbortController()
+    const pending = assert.rejects(f.invoke('git_commit', {}, controller.signal))
+    if (change === 'abort') controller.abort()
+    if (change === 'target') f.setVm(undefined)
+    if (change === 'stop') await f.request('stop')
+    if (change === 'target' || change === 'stop') assert.equal(f.calls('turn/interrupt').length, 1)
+    if (change === 'turn') {
+      f.turn('turn/completed', { turn: { id: 'turn', status: 'completed' } })
+      f.handlers['turn/start'] = () => ({ turn: { id: 'new-turn' } })
+      await f.request('send', { text: 'Next' })
+    }
+    projectLink.state = { status: 'ready' }
+    ready.resolve()
+    await pending
+    assert.deepEqual(f.operations, [], change)
+  }
 })
 
 test('server exits drop grants, old callbacks cannot update the new chat, and errors mask tokens and URLs', async (t) => {
   const f = fixture(t)
   await f.ask()
-  const pending = assert.rejects(f.invoke('git_push'))
   const old = f.instances.at(-1)
   old.end()
-  await pending
+  await assert.rejects(f.invoke('git_push'))
+  assert.deepEqual(f.operations, [])
   assert.equal((await f.request('state')).status, 'error')
   await f.request('start')
   old.end()

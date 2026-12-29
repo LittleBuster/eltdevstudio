@@ -1,5 +1,6 @@
 'use strict';
 const {randomBytes}=require('node:crypto');
+const {maxMessageBytes}=require('./text-capacity.cjs');
 const {setTimeout:pause}=require('node:timers/promises');
 const {createClient,exchange,stop,decode,mcpTimeout}=require('./mcp-link.cjs');
 const {validate,sessionTools,sessionChanges}=require('./mcp-tools.cjs');
@@ -49,7 +50,8 @@ function createSessionClient(board,options={}){
   }
   async function accept(op,abort,report){
     // Leave time for the handshake and final receipt after a late invitation.
-    const signal=AbortSignal.any([abort,AbortSignal.timeout(timing.total??(op==='check'?mcpTimeout+35000:230000))]);
+    const timeout=timing.total??(op==='check'?mcpTimeout+35000:null);
+    const signal=timeout===null?abort:AbortSignal.any([abort,AbortSignal.timeout(timeout)]);
     const ctx={board,store,platform:'darwin',timing,op,signal};
     const nonce=token();
     const receipt=(ok,stored=false)=>exchange(ctx,'K512',JSON.stringify({v:1,nonce,ok,stored}));
@@ -61,7 +63,7 @@ function createSessionClient(board,options={}){
       report(check?'Ожидаю ответ приложения Ubuntu…':'Принимаю снимок проекта…');
       const fields=['op','nonce','version'];
       if(!check)fields.push('saved','files');
-      const reply=decode(await exchange(ctx,'J512'),fields,check?512:200000);
+      const reply=decode(await exchange(ctx,'J512'),fields,check?512:maxMessageBytes);
       if(reply.op!==op||reply.nonce!==nonce||!validVersion(reply.version))throw mismatch();
       contact(reply.version);
       if(check){

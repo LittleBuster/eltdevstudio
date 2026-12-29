@@ -4,7 +4,6 @@
   position: absolute; top: 2px; right: 2px; width: 7px; height: 7px;
   background: var(--mint); border-radius: 50%;
 }
-#codex-indicator.needs-approval { background: #ffbf78; box-shadow: 0 0 0 3px #ffbf782b }
 main:has(aside #codex-panel:not([hidden])) { --panel-width: clamp(396px, 35vw, 600px) }
 aside:has(#codex-panel:not([hidden])) { min-width: 0 }
 #codex-tools, #codex-actions { display: flex; margin-left: auto; gap: 6px }
@@ -25,7 +24,7 @@ aside:has(#codex-panel:not([hidden])) { min-width: 0 }
 #codex-back-to-vm svg { width: 16px; height: 16px }
 #codex-back-to-vm:hover { border-color: var(--selected) }
 #codex-main :is(#codex-messages, #codex-work, #codex-howto) { margin-inline: var(--gutter) }
-#codex-main :is(#codex-compose, #codex-approval, #codex-attachment, #codex-files) { margin-inline: calc(var(--gutter) + 14px) }
+#codex-main :is(#codex-compose, #codex-attachment, #codex-files) { margin-inline: calc(var(--gutter) + 14px) }
 #codex-main #codex-threads { width: min(840px, 100%); align-self: center }
 .codex-main.fullscreen aside { position: relative; top: auto; box-shadow: none }
 .codex-main.fullscreen.reveal main { padding-top: 98px }
@@ -157,7 +156,7 @@ aside:has(#codex-panel:not([hidden])) { min-width: 0 }
 #codex-suggestions button svg { width: 15px; color: var(--mint) }
 #codex-main #codex-suggestions .lucide-arrow-left { transform: scaleX(-1) }
 #codex-suggestions button:hover { border-color: #499d85; background: var(--soft) }
-.cx-history-bar, .cx-search, #codex-work, .cx-trust, .cx-buttons, .cx-language, .cx-author, .cx-tool {
+.cx-history-bar, .cx-search, #codex-work, .cx-language, .cx-author, .cx-tool {
   display: flex; align-items: center; gap: 8px;
 }
 .cx-history-bar { padding: 12px 16px 9px 10px }
@@ -331,20 +330,6 @@ aside:has(#codex-panel:not([hidden])) { min-width: 0 }
 }
 #codex-error { display: flex; gap: 9px; align-items: center; padding: 9px 15px; background: #341f23; border-top: 1px solid #8e434850; color: #ffc2b8; font-size: 13px }
 #codex-error span { overflow-wrap: anywhere; max-height: 72px; overflow: auto; flex: 1; user-select: text }
-#codex-approval {
-  display: flex; flex-direction: column; gap: 10px; min-height: 0; max-height: 65%; margin: 8px 14px;
-  padding: 13px; border-radius: 12px; border: 1px solid #926f49; background: #26241f;
-}
-.cx-trust { color: #fbd197; gap: 8px; overflow-wrap: anywhere }
-.cx-trust strong { font-weight: 570 }
-.cx-trust svg { width: 17px; height: 17px; flex: none }
-.cx-parameters { overflow: auto; font-size: 13px; overflow-wrap: anywhere; user-select: text; min-height: 40px }
-#codex-approval-details { margin: 7px 0 0; font: 12px/1.5 Menlo, monospace; color: #eee2cc; white-space: pre-wrap; tab-size: 4; background: #101619; border-radius: 6px; padding: 9px }
-.cx-buttons { justify-content: end }
-.cx-buttons button { height: 32px; padding-inline: 11px; font-size: 13px }
-#codex-chat:has(#codex-approval:not([hidden])) #codex-input { min-height: 23px; max-height: 38px }
-#codex-chat:has(#codex-approval:not([hidden])) #codex-howto { display: none }
-#codex-chat:has(#codex-approval:not([hidden])) #codex-compose { margin-block: 0 10px }
 #codex-account-window { width: 480px }
 #codex-account-info .row span { overflow-wrap: anywhere; text-align: right; user-select: text }
 #codex-library, #codex-library-recovery {
@@ -395,7 +380,6 @@ aside:has(#codex-panel:not([hidden])) { min-width: 0 }
   #codex-input { min-height: 30px; max-height: 94px }
   #codex-compose { padding: 9px }
   #codex-howto { padding-block: 6px }
-  #codex-approval { padding: 10px; margin-top: 6px; gap: 7px }
   .cx-welcome { padding-block: 9px; gap: 8px }
   .cx-welcome p { font-size: 13px }
   .cx-mark { width: 51px; height: 51px; border-radius: 14px; margin-bottom: 4px }

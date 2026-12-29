@@ -1,10 +1,12 @@
 import { connect } from 'node:tls'
 import { ImapFlow, type FetchMessageObject } from 'imapflow'
 import PostalMime from 'postal-mime'
-import type { InboxAccount, InboxBatch, InboxBody, InboxItem } from '../mail-api.ts'
+import type { InboxAccount, InboxBatch, InboxItem } from '../mail-api.ts'
+import { receiveFile, type ReceivedFile } from './attachments.ts'
 import { MailError, verifyPeer } from './transport.ts'
 
 export type InboxProfile = InboxAccount & { password: string; pin?: string }
+export type ReceivedMessage = { uid: number; text: string; files: ReceivedFile[] }
 export class LoginRejected extends MailError {}
 type ListQuery = { action: 'list'; before?: number; validity?: string; previous?: { validity: string; uid: number } }
 type Query = ListQuery | { action: 'read'; uid: number; validity: string }
@@ -72,7 +74,7 @@ function plain(html: string) {
   }).replace(/[ \t]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
 }
 
-async function read(client: ImapFlow, uid: number): Promise<InboxBody> {
+async function read(client: ImapFlow, uid: number): Promise<ReceivedMessage> {
   const metadata = await client.fetchOne(uid, { size: true }, { uid: true })
   if (!metadata || metadata.uid !== uid) throw new MailError(refresh)
   const tooLarge = 'Для просмотра подходят письма размером до 32 МиБ вместе с вложениями.'
@@ -87,14 +89,14 @@ async function read(client: ImapFlow, uid: number): Promise<InboxBody> {
     const raw = mail.text || mail.html || ''
     const part = raw.slice(0, preview)
     const text = (mail.text ? part : plain(part)) + (raw.length > preview ? '\n\n… Показано начало письма.' : '')
-    const files = mail.attachments.map(file => label(file.filename || file.mimeType))
+    const files = mail.attachments.map(receiveFile)
     return { uid, text, files }
   } catch {
     throw new MailError('Не удалось разобрать содержимое письма.')
   }
 }
 
-export async function imap(profile: InboxProfile, query: Query, signal: AbortSignal): Promise<InboxBatch | InboxBody> {
+export async function imap(profile: InboxProfile, query: Query, signal: AbortSignal): Promise<InboxBatch | ReceivedMessage> {
   const { host, port, login, password } = profile
   if (!login || !password) throw new MailError('Укажите логин и пароль IMAP.')
   const cursor = query.action === 'read' ? query.uid : query.before

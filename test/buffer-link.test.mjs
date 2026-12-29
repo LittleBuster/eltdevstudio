@@ -133,6 +133,22 @@ test('auto discovery pairs before Codex, then grants the signed session to one c
   assert.equal(frames.length, sent, 'FIND must stop while connected')
 })
 
+test('embedded edits without a session never start a one-off guest transfer', async t => {
+  const { host, request, frames, cleanup } = fixture(t)
+  await request('connect', { id: 'alpha' })
+  const chat = host.createPeer({ ...modes, embedded: true })
+  cleanup.push(chat.close)
+  const messages = []
+  await assert.rejects(
+    chat.call('create_file', { path: 'main.c', content: 'int value;' }, AbortSignal.timeout(1000), (m) =>
+      messages.push(m),
+    ),
+    /start_edit_session/,
+  )
+  assert.deepEqual(messages, [])
+  assert.deepEqual(frames, [])
+})
+
 test('auto reconnect handles STOP, fresh EDIT after a crash, and ignores stale receipts and other VMs', async t => {
   const { host, request, peer, guest, frames } = fixture(t, fastAuto)
   const first = peer()

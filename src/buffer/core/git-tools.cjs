@@ -1,7 +1,7 @@
 'use strict';
 const {relativeParts,isSource}=require('./project.cjs');
 const path={type:'string',minLength:1,maxLength:1024};
-const paths={type:'array',items:path,minItems:1,maxItems:50,uniqueItems:true};
+const paths={type:'array',items:path,minItems:1,uniqueItems:true};
 const branch={type:'string',minLength:1,maxLength:180};
 const prefix={...branch,pattern:'^[a-zA-Z0-9_][a-zA-Z0-9._/-]*$'};
 const message={type:'string',minLength:1,maxLength:4000};
@@ -88,7 +88,7 @@ function validateGit(name,args){
     if(p.pattern&&!new RegExp(p.pattern).test(value))bad();
     if(key==='path')file(value);
     if(key==='paths'){
-      if(!Array.isArray(value)||!value.length||value.length>50||new Set(value).size!==value.length)bad();
+      if(!Array.isArray(value)||!value.length||new Set(value).size!==value.length)bad();
       for(const path of value)file(path);
     }
     if(key==='message'&&/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value.replace(/[\n\t]/g,'')))bad();

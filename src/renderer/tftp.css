@@ -101,6 +101,12 @@ header #tftp[aria-pressed=true] { border-color: var(--selected); background: var
 #tftp-log td { color: #bdcdd7 }
 #tftp-log tr[data-status=done] td:last-child { color: var(--mint) }
 #tftp-log tr[data-status=error] td:last-child { color: var(--alert); cursor: help }
+#tftp-log td:has(.tf-log-message) { padding-block: 7px }
+#tftp-log tr[data-status=done] .tf-log-message { color: var(--hint) }
+.tf-log-message {
+  margin: 3px 0 0 26px; font-size: 12px; line-height: 1.35; color: var(--alert);
+  white-space: normal; overflow-wrap: anywhere;
+}
 #tftp-active { max-height: 48%; flex: none }
 .tf-transfer { padding: 12px var(--pad) 14px; border-bottom: 1px solid #24333e }
 .tf-transfer-top strong { font-weight: 550; font-size: 13px }
@@ -116,13 +122,15 @@ header #tftp[aria-pressed=true] { border-color: var(--selected); background: var
 .tf-transfer progress:indeterminate::-webkit-progress-bar { background: transparent }
 @keyframes tf-pending { to { background-position: -220% 0 } }
 @media (prefers-reduced-motion: reduce) { .tf-transfer progress:indeterminate { animation: none } }
-.tf-transfer-bottom { font-size: 12px; color: #9fb3bf; justify-content: space-between }
+.tf-transfer-bottom { font-size: 12px; color: #9fb3bf; justify-content: space-between; flex-wrap: wrap; row-gap: 4px }
+.tf-transfer-bottom span:first-child { white-space: normal; line-height: 1.35; text-wrap: pretty }
+.tf-transfer-bottom span:last-child { margin-left: auto }
 .tf-history-head { border-top: 1px solid #30404b; height: 48px; background: #101a22 }
 .tf-empty { display:flex; flex: 1; min-height: 0; align-items:center; justify-content:center; flex-direction:column; gap: 9px; padding: 10px var(--pad); color: var(--hint); text-align: center }
 .tf-empty strong { font-size: 14px; font-weight: 530; color: #d7e5ed }
 .tf-empty p { max-width: 360px; margin: 0; line-height: 1.6 }
 #tftp-page .tf-empty svg { width: 34px; height: 34px; margin-bottom: 6px; color: #6ea299; stroke-width: 1.4 }
-#tftp-idle { max-height: 39% }
+#tftp-idle { flex: 1 0 auto; max-height: 39% }
 #tftp-page #tftp-log-empty svg { width: 24px; height: 24px }
 @media (max-width: 1120px) {
   .tf-head { gap: 12px }
@@ -131,6 +139,7 @@ header #tftp[aria-pressed=true] { border-color: var(--selected); background: var
   #tftp-address { width: 196px }
   #tftp-list tr > :nth-child(3), #tftp-log tr > :nth-child(4) { display:none }
   #tftp-page .tf-operations .tf-file { font-size: 12px; gap: 4px }
+  .tf-log-message { margin-left: 21px }
   .tf-search { width: 130px }
 }
 @media (max-height: 680px) {

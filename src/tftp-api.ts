@@ -1,5 +1,6 @@
 export type TftpAddress = { address: string; device: string }
 export type TftpEntry = { name: string; size: number; modified: number }
+export type TftpBlockReason = 'default' | 'requested' | 'fallback'
 export type TftpOperation = {
   id: string
   name: string
@@ -7,6 +8,7 @@ export type TftpOperation = {
   direction: 'read' | 'write'
   status: 'active' | 'done' | 'error' | 'cancelled'
   start: number
+  download?: { start: number; blockSize: number; windowSize: number; blockReason?: TftpBlockReason }
   end?: number
   bytes: number
   total?: number

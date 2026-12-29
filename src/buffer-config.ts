@@ -1,3 +1,7 @@
+// A large snapshot can take hours over a slow SPICE register. The protocol
+// separately times out stalled frames and supports cancellation during transfer.
+export const bufferToolTimeoutSeconds = 24 * 60 * 60
+
 // Keep in sync with the Buffer512 host approval groups.
 const permissions = {
   mcpAutoSession: [
@@ -125,7 +129,7 @@ export function makeConfig(path: string, args: string[], selected: string[]): st
     '[mcp_servers.spicebridge512]',
     'command = ' + JSON.stringify(path),
     'args = ' + JSON.stringify(flags),
-    'tool_timeout_sec = 240',
+    'tool_timeout_sec = ' + bufferToolTimeoutSeconds,
     'default_tools_approval_mode = "' + (all ? 'approve' : 'prompt') + '"',
   ]
   if (!all) {

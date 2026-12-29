@@ -6,6 +6,7 @@ import { isUtf8 } from 'node:buffer'
 import { checkPipe, readPrivate, writePrivate } from '../private-file.ts'
 import { validInput } from '../vm-input.ts'
 import core, { type Call } from './core/index.cjs'
+import { maxMessageBytes } from './core/text-capacity.cjs'
 import { attachmentTool, maxScreenUrl, screenTool, validAttachmentArgs, vmInputTool } from './screen.cjs'
 
 export { attachmentTool, screenTool, vmInputTool }
@@ -16,7 +17,7 @@ const offline = 'Откройте Eltex Developer Studio и подключите
 const windows = process.platform === 'win32'
 const pipePath = (name: string) => '\\\\.\\pipe\\' + name
 const record = (root: string) => join(root, 'mcp.pipe')
-const textLimit = 2 * 1024 * 1024
+const privateTextLimit = 2 * 1024 * 1024
 const imageLimit = maxScreenUrl + Buffer.byteLength(JSON.stringify({ text: '' }))
 
 // No TCP listener, no shared clipboard and no project credentials on the command
@@ -41,19 +42,22 @@ function send(socket: Socket, value: Message) {
   if (!socket.destroyed) socket.write(JSON.stringify(value) + '\n')
 }
 function messages(socket: Socket, limit: () => number, consume: (item: Message) => void) {
-  let line = Buffer.alloc(limit())
+  // Keep idle sockets small even when a project message can span many chunks.
+  const baseline = 64 * 1024
+  let line = Buffer.allocUnsafe(baseline)
   let used = 0
   socket.on('data', (chunk: Buffer) => {
     for (let i = 0; i < chunk.length && !socket.destroyed; ) {
       const offset = chunk.indexOf(10, i)
       const end = offset < 0 ? chunk.length : offset
       const max = limit()
-      if (used + end - i > max) {
+      const needed = used + end - i
+      if (needed > max) {
         socket.destroy()
         return
       }
-      if (used + end - i > line.length) {
-        const larger = Buffer.alloc(max)
+      if (needed > line.length) {
+        const larger = Buffer.allocUnsafe(Math.min(max, Math.max(line.length * 2, needed)))
         line.copy(larger, 0, 0, used)
         line.fill(0, 0, used)
         line = larger
@@ -71,6 +75,7 @@ function messages(socket: Socket, limit: () => number, consume: (item: Message) 
         return
       } finally {
         line.fill(0, 0, used)
+        if (line.length > baseline) line = Buffer.allocUnsafe(baseline)
         used = 0
       }
       i = end + 1
@@ -108,7 +113,7 @@ export function listen(
     })
     messages(
       socket,
-      () => 128 * 1024,
+      () => (peer ? maxMessageBytes : 128 * 1024),
       (msg) => {
         if (!peer) {
           if (
@@ -211,7 +216,7 @@ export function proxy(root: string, modes: Modes): Peer {
         resolve: (s: string) => void
         reject: (e: Error) => void
         report: (s: string) => void
-        image: boolean
+        limit: number
       }
     | undefined
   function connect() {
@@ -244,7 +249,7 @@ export function proxy(root: string, modes: Modes): Peer {
     send(conn, { type: 'hello', ...modes, screenToken, token })
     messages(
       conn,
-      () => (pending?.image ? imageLimit : textLimit),
+      () => pending?.limit ?? privateTextLimit,
       (msg) => {
         if (!pending) return
         if (typeof msg.progress === 'string') return pending.report(msg.progress)
@@ -265,9 +270,11 @@ export function proxy(root: string, modes: Modes): Peer {
         throw Error('Запрос снимка экрана ВМ недоступен.')
       if (attachment && (!screenToken || !validAttachmentArgs(args)))
         throw Error('Запрос вложения чата недоступен.')
-      if (name === vmInputTool.name && (!screenToken || !validInput(args)))
+      const input = name === vmInputTool.name
+      if (input && (!screenToken || !validInput(args)))
         throw Error('Управление ВМ недоступно или параметры некорректны.')
       const image = screen || (attachment && args.mode === 'page')
+      const limit = image ? imageLimit : attachment || input ? privateTextLimit : maxMessageBytes
       signal.throwIfAborted()
       const conn = socket && !socket.destroyed ? socket : connect()
       if (!conn) throw Error(offline)
@@ -275,7 +282,7 @@ export function proxy(root: string, modes: Modes): Peer {
       signal.addEventListener('abort', cancel, { once: true })
       try {
         return await new Promise<string>((resolve, reject) => {
-          pending = { resolve, reject, report, image }
+          pending = { resolve, reject, report, limit }
           send(conn, { type: 'call', name, args })
         })
       } finally {

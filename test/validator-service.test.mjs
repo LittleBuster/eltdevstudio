@@ -106,9 +106,9 @@ async function fixture(t) {
   })
   const service = start()
   const send = service.request
-  async function until(fn) {
+  async function until(fn, request = send) {
     for (let n = 0; n < 300; n++) {
-      const s = await send(state)
+      const s = await request(state)
       if (fn(s)) return s
       await wait(10)
     }
@@ -429,13 +429,153 @@ test('Validator monitoring skips the initial catalog and follows new versions in
   assert.equal(ready.filter.search, 'other')
   assert.equal(opts.lists.at(-1).query.search, filter.search)
   assert.deepEqual(opts.links, [11, 12])
-  assert.deepEqual((await readdir(root)).sort(), ['board-12.bin', 'board.bin'])
+  assert.deepEqual(await readdir(root), ['board.bin'])
   await wait(50)
   await send({ action: 'stop' })
   opts.files.unshift(item(13))
   await wait(50)
   assert.deepEqual(opts.links, [11, 12])
   assert.deepEqual(opts.notifications, [])
+})
+
+test('Validator restores the watch before opening the tab and catches uploads made while closed', async t => {
+  const { send, start, opts, root, until, service, settings } = await fixture(t)
+  await send(login)
+  await writeFile(join(root, 'board.bin'), 'old')
+  await send({ action: 'monitor', filter })
+  await until(s => s.monitor?.lastCheck)
+  await send({ action: 'notifications', enabled: true })
+  await send({ action: 'search', filter: { ...filter, search: 'unrelated' }, page: 1 })
+  service.close()
+  assert.ok(!(await readFile(settings, 'utf8')).includes(key))
+  opts.folder = await openFolder(root)
+  opts.files[0] = { ...item(10), created_at: '2026-03-20T00:00:02Z' }
+  opts.files.unshift(item(11, 'other.stk'))
+  const resumed = start()
+  // No renderer command is needed to resume the background service.
+  await until(() => opts.refreshes === 2)
+  const ready = await resumed.request(state)
+  assert.deepEqual(ready.filter, filter)
+  assert.deepEqual(ready.monitor.filter, { ...filter, latest: false })
+  assert.equal(ready.notifications, true)
+  assert.deepEqual(opts.links.sort((a, b) => a - b), [10, 11])
+  assert.deepEqual(await readFile(join(root, 'board.bin')), payload)
+  assert.deepEqual((await readdir(root)).sort(), ['board.bin', 'other.stk'])
+  resumed.close()
+  const again = start()
+  await until(s => s.monitor?.lastCheck, again.request)
+  await wait(60)
+  assert.equal(opts.links.length, 2, 'unchanged revisions are not re-downloaded on startup')
+  assert.equal((await again.request({ action: 'stop' })).monitor, undefined)
+  again.close()
+  assert.equal((await start().request(state)).monitor, undefined)
+})
+
+test('Validator tracks newer upload times under the same ID and ignores stale or equal timestamps', async t => {
+  const { send, opts, root, until } = await fixture(t)
+  await send(login)
+  await send({ action: 'monitor', filter })
+  await until(s => s.monitor?.lastCheck)
+  async function replace(data, stamp) {
+    const bytes = Buffer.from(data)
+    opts.stream = async function* () { yield bytes }
+    opts.files[0] = { ...item(10), created_at: stamp, size: bytes.length, etag: createHash('md5').update(bytes).digest('hex') }
+    const count = opts.refreshes
+    await until(() => opts.refreshes > count)
+    assert.deepEqual(await readFile(join(root, 'board.bin')), bytes)
+  }
+  await replace('first', '2026-03-20T00:00:01Z')
+  await replace('newer', '2026-03-20T00:00:02Z')
+  for (const stamp of ['2026-03-20T03:00:02+03:00', '2026-02-01T00:00:00Z', 'invalid']) {
+    const count = opts.lists.length
+    opts.files[0] = { ...item(10), created_at: stamp }
+    await until(() => opts.lists.length >= count + 2)
+  }
+  opts.files.unshift(item(12)) // A different ID with an older timestamp must not roll the file back.
+  await wait(70)
+  assert.deepEqual(opts.links, [10, 10])
+  assert.equal(await readFile(join(root, 'board.bin'), 'utf8'), 'newer')
+  assert.deepEqual(await readdir(root), ['board.bin'])
+})
+
+test('an upload made during a transfer is not lost behind the active job with the same ID', async t => {
+  const { send, opts, root, until } = await fixture(t)
+  await send(login)
+  await send({ action: 'search', filter, page: 1 })
+  await send({ action: 'monitor', filter })
+  await until(s => s.monitor?.lastCheck)
+  const newer = Buffer.from('newer')
+  let release
+  const gate = new Promise(resolve => { release = resolve })
+  opts.stream = async function* (file) {
+    if (file.etag === item(10).etag) {
+      await gate
+      yield payload
+    } else yield newer
+  }
+  opts.files[0] = { ...item(10), created_at: '2026-03-21T00:00:00Z' }
+  await until(() => opts.links.length === 1)
+  opts.files[0] = { ...item(10), created_at: '2026-03-22T00:00:00Z', etag: createHash('md5').update(newer).digest('hex') }
+  await until(s => s.files[0]?.created_at === opts.files[0].created_at)
+  release()
+  await until(() => opts.refreshes === 2)
+  assert.deepEqual(opts.links, [10, 10])
+  assert.deepEqual(await readFile(join(root, 'board.bin')), newer)
+  assert.deepEqual(await readdir(root), ['board.bin'])
+})
+
+test('closing mid-download keeps the old file and retries the incomplete revision on startup', async t => {
+  const { send, service, start, opts, root, until } = await fixture(t)
+  await writeFile(join(root, 'board.bin'), 'old')
+  await send(login)
+  await send({ action: 'monitor', filter })
+  await until(s => s.monitor?.lastCheck)
+  const normal = opts.stream
+  opts.stream = async function* (_, signal) {
+    yield payload.subarray(0, 1)
+    await wait(5000, undefined, { signal })
+  }
+  opts.files[0] = { ...item(10), created_at: '2026-03-22T00:00:00Z' }
+  await until(s => s.transfers[0]?.bytes === 1)
+  service.close()
+  assert.equal(await readFile(join(root, 'board.bin'), 'utf8'), 'old')
+  opts.stream = normal
+  opts.folder = await openFolder(root)
+  const resumed = start()
+  await until(s => s.transfers[0]?.status === 'done', resumed.request)
+  assert.deepEqual(opts.links, [10, 10])
+  assert.deepEqual(await readFile(join(root, 'board.bin')), payload)
+  assert.deepEqual(await readdir(root), ['board.bin'])
+})
+
+test('a failed download cannot roll back a higher ID with the same timestamp on restart', async t => {
+  const { send, service, start, opts, root, until } = await fixture(t)
+  await send(login)
+  await send({ action: 'monitor', filter })
+  await until(s => s.monitor?.lastCheck)
+  opts.files.unshift(item(12), { ...item(11), etag: 'a'.repeat(32) })
+  await until(s => s.transfers.some(x => x.id === 12 && x.status === 'done'))
+  assert.deepEqual(opts.links, [11, 12])
+  service.close()
+  const resumed = start()
+  await until(s => s.monitor?.lastCheck, resumed.request)
+  await wait(60)
+  assert.deepEqual(opts.links, [11, 12])
+  assert.deepEqual(await readFile(join(root, 'board.bin')), payload)
+})
+
+test('Validator never resumes automatic overwrites into a different TFTP folder', async t => {
+  const { send, opts, service, start, dir, until } = await fixture(t)
+  await send(login)
+  await send({ action: 'monitor', filter })
+  await until(s => s.monitor?.lastCheck)
+  service.close()
+  opts.files.unshift(item(11))
+  opts.folder = await openFolder(dir)
+  const restored = await start().request(state)
+  assert.equal(restored.monitor, undefined)
+  assert.match(restored.error, /Папка TFTP/)
+  assert.deepEqual(opts.links, [])
 })
 
 test('Validator notification preference is opt-in and scoped to the saved server', async t => {
@@ -469,7 +609,7 @@ test('Validator alerts only for published automatic imports and survives an OS n
   assert.deepEqual(opts.notifications, [])
   opts.files.unshift(item(12))
   await finished(12)
-  assert.deepEqual(opts.notifications, [{ name: 'board-12.bin', folder: opts.folder.path, published: true }])
+  assert.deepEqual(opts.notifications, [{ name: 'board.bin', folder: opts.folder.path, published: true }])
   opts.failNotification = true
   opts.files.unshift(item(13))
   await finished(13)
@@ -520,6 +660,25 @@ test('Changing the TFTP folder cancels an import waiting for certificate approva
   assert.equal(result.certificate, undefined)
   assert.equal(result.transfers[0].status, 'cancelled')
   assert.deepEqual(await readdir(root), [])
+})
+
+test('Validator notices a newer upload on a later catalog page after restart', async () => {
+  const rows = Array.from({ length: 460 }, (_, i) => item(460 - i, 'board-' + i + '.bin'))
+  const source = { async list(_, page, limit) { return rows.slice(limit * (page - 1), limit * page) } }
+  const poll = watchFiles(source, filter)
+  const signal = new AbortController().signal
+  assert.deepEqual(await poll(signal), [])
+  let catalog
+  poll.checkpoint(data => { catalog = data })
+  assert.equal(catalog.length, rows.length)
+  const resumed = watchFiles(source, filter, catalog)
+  rows[421] = { ...rows[421], created_at: '2026-03-21T00:00:00Z' }
+  assert.deepEqual(await resumed(signal), [])
+  assert.deepEqual(await resumed(signal), [rows[421]])
+  assert.deepEqual(await resumed(signal), [])
+  const repeated = watchFiles({ async list() { return rows.slice(0, 100) } }, filter)
+  await assert.rejects(repeated(signal), /повторил страницу/)
+  repeated.checkpoint(() => assert.fail('an incomplete first scan must not be stored'))
 })
 
 test('Validator handles paged bursts, late approvals, lost connections and archival records revealed by deletion', async () => {

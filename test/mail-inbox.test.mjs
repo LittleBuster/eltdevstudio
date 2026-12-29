@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createInbox } from '../src/mail/inbox.ts'
@@ -21,7 +21,10 @@ const page = (uids, more = true, validity = '123') => ({
   })),
   more, validity,
 })
-const body = { uid: 15, text: 'Private body', files: ['private.txt'] }
+const attachment = { id: randomUUID(), name: 'private.txt', size: 4, canOpen: true }
+const content = Buffer.from([0, 0xff, 20, 128])
+const body = { uid: 15, text: 'Private body', files: [attachment] }
+const received = { ...body, files: [{ info: attachment, content }] }
 const read = { action: 'read', uid: body.uid }
 
 async function fixture(t) {
@@ -41,7 +44,7 @@ async function fixture(t) {
     async transport(profile, query, signal) {
       calls.push({ profile, query, signal })
       if (opts.reply) return opts.reply(profile, query, signal)
-      return query.action === 'read' ? body : opts.batch
+      return query.action === 'read' ? received : opts.batch
     },
   }
   function start() {
@@ -54,7 +57,7 @@ async function fixture(t) {
     await rm(dir, { recursive: true, force: true, maxRetries: 5 })
   })
   const service = start()
-  return { request: service.request, service, start, opts, storage, secrets, calls }
+  return { request: service.request, service, start, opts, storage, secrets, calls, dir }
 }
 
 test('IMAP seals local rules and credentials independently of SMTP, never persists messages', async t => {
@@ -73,7 +76,7 @@ test('IMAP seals local rules and credentials independently of SMTP, never persis
   const persisted = await readFile(opts.settings, 'utf8')
   for (const text of [account.host, setup.password, rule.contains]) assert.ok(!persisted.includes(text))
   for (const data of secrets.values()) {
-    for (const text of [body.text, body.files[0], first.items[0].subject]) assert.ok(!data.includes(text))
+    for (const text of [body.text, attachment.name, attachment.id, first.items[0].subject]) assert.ok(!data.includes(text))
   }
   const reloaded = await start().request(state)
   assert.deepEqual(reloaded.folders, [folder])
@@ -92,6 +95,61 @@ test('IMAP seals local rules and credentials independently of SMTP, never persis
   assert.deepEqual((await start().request(state)).folders, [])
   assert.deepEqual((await request(state)).items, first.items)
   assert.equal(calls.length, 2)
+})
+
+test('only the current message can open or save files, and a mailbox reset clears the preview', async t => {
+  const { request, opts, dir } = await fixture(t)
+  const open = { action: 'openAttachment', uid: body.uid, id: attachment.id }
+  const save = { ...open, action: 'saveAttachment', path: join(dir, 'untrusted') }
+  const previews = [], dialogs = []
+  opts.preview = async path => previews.push(path)
+  opts.chooseSave = async name => { dialogs.push(name) }
+  await request(setup)
+  await request(read)
+  assert.ok((await request({ ...open, uid: 11 })).error)
+  assert.ok((await request({ ...save, id: '../private.txt' })).error)
+  assert.deepEqual(dialogs, [])
+  assert.deepEqual(previews, [])
+  const cancelled = await request(save)
+  assert.equal(cancelled.error, undefined)
+  assert.equal(cancelled.notice, undefined)
+  assert.deepEqual(dialogs, [attachment.name])
+  await assert.rejects(stat(save.path), { code: 'ENOENT' })
+  await request(open)
+  const path = previews[0]
+  assert.deepEqual(await readFile(path), content)
+  if (process.platform !== 'win32') assert.equal((await stat(path)).mode & 0o777, 0o600)
+  await request(refresh)
+  assert.equal((await request(open)).error, undefined)
+  assert.deepEqual(previews, [path, path])
+  opts.batch = page([15], false, '456')
+  await request(refresh)
+  await assert.rejects(stat(path), { code: 'ENOENT' })
+  assert.ok((await request(save)).error)
+  assert.equal(dialogs.length, 1)
+})
+
+test('IMAP save replaces a chosen file, preserves it on cancellation and keeps errors private', async t => {
+  const { request, opts, dir, service } = await fixture(t)
+  const save = { action: 'saveAttachment', uid: body.uid, id: attachment.id }
+  const output = join(dir, 'отчёт.txt')
+  await request(setup)
+  await request(read)
+  opts.preview = async path => { throw Error(path) }
+  const failed = await request({ ...save, action: 'openAttachment' })
+  assert.match(failed.error, /открыть вложение/)
+  assert.ok(!failed.error.includes(tmpdir()))
+  opts.chooseSave = async () => dir
+  assert.ok((await request(save)).error)
+  await writeFile(output, 'prior')
+  opts.chooseSave = async () => output
+  assert.ok((await request(save)).notice)
+  assert.deepEqual(await readFile(output), content)
+  await writeFile(output, 'untouched')
+  opts.chooseSave = async () => { service.close(); return output }
+  const aborted = await request(save)
+  assert.ok(!aborted.notice && !aborted.body)
+  assert.equal(await readFile(output, 'utf8'), 'untouched')
 })
 
 test('IMAP local folder names are unique, validated and scoped to the current account', async t => {
@@ -161,7 +219,7 @@ test('IMAP challenge resumes only the approved operation; changed endpoints requ
   }
   opts.reply = (profile, query) => {
     if (profile.pin !== cert.fingerprint) throw new CertificateRequired(cert)
-    return query.action === 'list' ? opts.batch : body
+    return query.action === 'list' ? opts.batch : received
   }
   const attempt = await request(setup)
   assert.deepEqual(attempt.certificate, cert)

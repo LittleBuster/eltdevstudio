@@ -3,7 +3,7 @@ import type { TftpFolder } from '../tftp/files.ts'
 import { CertificateRequired, normalizeOrigin, ValidatorClient, ValidatorError } from './client.ts'
 import { profiles, type Profile, type Vault } from './config.ts'
 import { download, filename, localDestination, type LocalDestination } from './download.ts'
-import { watchFiles } from './monitor.ts'
+import { watchFiles, type MonitorSettings } from './monitor.ts'
 import { collectFiles, executeRemoval, removalPlan, type RemovalPlan } from './removal.ts'
 
 type Source = Pick<ValidatorClient, 'list' | 'download' | 'remove' | 'actionStatus'>
@@ -72,14 +72,23 @@ export function createValidator(options: Options) {
   let removal: RemovalPlan | undefined
   let target = options.folder()
   let monitoring: ValidatorState['monitor']
+  let watcher: ReturnType<typeof watchFiles> | undefined
+  const deferred = new Map<number, Firmware>()
   let stopPolling: AbortController | undefined
   let pollTimer: NodeJS.Timeout | undefined
   let progressTimer: NodeJS.Timeout | undefined
   let running = false
   const jobs = new Map<string, Job>()
   const restored = store.load().then((profile) => {
+    if (signal.aborted) return
     account = profile
     saved = !!profile
+    const previous = store.monitor
+    if (!profile || !previous) return
+    if (!target || target.path !== previous.folder || target.identity !== previous.identity)
+      throw new ValidatorError('Папка TFTP недоступна или изменилась. Проверьте папку и включите мониторинг заново.')
+    current = filter(previous.filter)
+    monitor(profile, current, previous)
   }).catch((e) => { error = describe(e) })
 
   function state(): ValidatorState {
@@ -137,7 +146,7 @@ export function createValidator(options: Options) {
       signal.throwIfAborted()
       if (changing) {
         // Only a successful authenticated request can replace a working key.
-        const stored = await store.save(profile)
+        const stored = await store.save(profile, true)
         if (!stored) store.forget()
         if (account?.origin !== profile.origin) options.dismiss?.()
         account = profile
@@ -171,7 +180,11 @@ export function createValidator(options: Options) {
     stopPolling = undefined
     clearTimeout(pollTimer)
     monitoring = undefined
+    watcher = undefined
+    deferred.clear()
     for (const job of jobs.values()) if (job.transfer.auto) cancel(job)
+    // Closing Studio aborts the workers, but is not a request to stop monitoring.
+    if (!signal.aborted) store.saveMonitor(undefined)
   }
   function reset() {
     options.dismiss?.()
@@ -262,12 +275,17 @@ export function createValidator(options: Options) {
   }
   function add(file: Firmware, auto: boolean, local?: LocalDestination) {
     if (removal?.state.phase === 'running' && removal.ids.has(file.id)) return
+    if (auto && watcher?.superseded(file)) return
     const destination = local ?? target
     if (!destination) throw new ValidatorError(noFolder)
     const key = jobKey(file.id, !!local)
     const prior = jobs.get(key)
     if (prior) {
-      if (auto || inProgress(prior)) return
+      if (inProgress(prior) && !(auto && prior.transfer.auto && prior.transfer.status === 'queued')) {
+        // The same server ID can be re-uploaded while its old revision is streaming.
+        if (auto) deferred.set(file.id, file)
+        return
+      }
       jobs.delete(key)
     }
     const transfer: ValidatorTransfer = {
@@ -283,7 +301,20 @@ export function createValidator(options: Options) {
   }
   async function runQueue() {
     if (running || pending || !account || signal.aborted) return
-    const job = Array.from(jobs.values()).find(({ transfer }) => transfer.status === 'queued')
+    for (const [id, file] of deferred) {
+      const prior = jobs.get(jobKey(id))
+      if (prior && inProgress(prior)) continue
+      deferred.delete(id)
+      if (watcher) add(file, true)
+    }
+    const job = Array.from(jobs.values()).find(item => {
+      if (item.transfer.status !== 'queued') return false
+      // Another ID with the same destination may have finished while this job waited.
+      if (!item.transfer.auto || !watcher?.superseded(item.file)) return true
+      cancel(item)
+      progress()
+      return false
+    })
     if (!job) return
     const { file, transfer, abort } = job
     const profile = account
@@ -297,13 +328,16 @@ export function createValidator(options: Options) {
         transfer.name = name
         transfer.bytes = bytes
         progress()
-      })
+      }, transfer.auto)
       transfer.status = 'done'
       if (!transfer.local) options.refresh()
-      if (transfer.auto && !transfer.local && monitoring && profile.notifications && !abort.signal.aborted) {
-        // The TFTP writer may have reserved a different name. A notification
-        // failure must not mark a fully committed file as a failed transfer.
-        try { options.notify?.(transfer.name, job.destination.path) } catch {}
+      if (transfer.auto && monitoring && watcher && !abort.signal.aborted) {
+        watcher.commit(file)
+        checkpoint()
+        // A notification failure must not invalidate an already published file.
+        if (profile.notifications) {
+          try { options.notify?.(transfer.name, job.destination.path) } catch {}
+        }
       }
     } catch (e) {
       if (abort.signal.aborted) transfer.status = 'cancelled'
@@ -328,12 +362,25 @@ export function createValidator(options: Options) {
     }
   }
 
-  function monitor(profile: Profile, query: ValidatorFilter) {
+  function checkpoint() {
+    const previous = store.monitor
+    if (!previous || !watcher || !monitoring) return
+    try {
+      watcher.checkpoint(catalog => store.saveMonitor({ ...previous, catalog }))
+    } catch (e) {
+      // Keep the checkpoint dirty to retry on the next poll without losing work.
+      monitoring.error = describe(e)
+    }
+  }
+
+  function monitor(profile: Profile, query: ValidatorFilter, previous?: MonitorSettings) {
     if (!target) throw new ValidatorError(noFolder)
     if (monitoring) throw new ValidatorError('Сначала остановите мониторинг.')
+    const poll = watchFiles(clientFor(profile), query, previous?.catalog)
+    if (!previous) store.saveMonitor({ folder: target.path, identity: target.identity, filter: query })
+    watcher = poll
     const controller = stopPolling = new AbortController()
     const watch = monitoring = { filter: { ...query, latest: false } } as NonNullable<ValidatorState['monitor']>
-    const poll = watchFiles(clientFor(profile), watch.filter)
     async function check() {
       if (controller.signal.aborted) return
       if (!pending) {
@@ -342,6 +389,7 @@ export function createValidator(options: Options) {
           if (controller.signal.aborted) return
           watch.lastCheck = Date.now()
           watch.error = undefined
+          checkpoint()
           for (const file of fresh) add(file, true)
           void runQueue()
           if (fresh.length && !loading && !removing() && page === 1 && current.search === query.search &&
@@ -447,11 +495,19 @@ export function createValidator(options: Options) {
       case 'retry': {
         const job = jobs.get(jobKey(cmd.id, cmd.local))
         if (!job || !['cancelled', 'error'].includes(job.transfer.status)) throw new ValidatorError(invalid)
-        return job.transfer.local ? save(job.file) : add(job.file, false)
+        if (job.transfer.auto && watcher?.superseded(job.file))
+          throw new ValidatorError('У этой прошивки уже есть более новая версия.')
+        return job.transfer.local ? save(job.file) : add(job.file, job.transfer.auto && !!monitoring && job.destination === target)
       }
       case 'cancel': {
         const job = jobs.get(jobKey(cmd.id, cmd.local))
-        if (job) cancel(job)
+        if (job && inProgress(job)) {
+          cancel(job)
+          if (job.transfer.auto && watcher) {
+            watcher.commit(job.file)
+            checkpoint()
+          }
+        }
         return
       }
       case 'clear':
@@ -489,9 +545,9 @@ export function createValidator(options: Options) {
       const next = options.folder()
       if (target === next) return
       if (monitoring || Array.from(jobs.values()).some(job => !job.transfer.local && inProgress(job))) {
-        stop()
+        try { stop() } catch (e) { error = describe(e) }
         for (const job of jobs.values()) if (!job.transfer.local) cancel(job)
-        error = 'Папка TFTP изменилась. Загрузки в TFTP остановлены.'
+        error ??= 'Папка TFTP изменилась. Загрузки в TFTP остановлены.'
       }
       target = next
       publish()

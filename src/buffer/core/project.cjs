@@ -1,7 +1,6 @@
 'use strict';
 const maxOutput = 32 * 1024;
-const maxSnapshot = 192 * 1024;
-const maxFiles = 128;
+const {maxSnapshotBytes:maxSnapshot} = require('./text-capacity.cjs');
 const invalid = 'Некорректная подборка исходников.';
 const shortened = '… Вывод сокращён. Уточни путь, запрос или диапазон строк.';
 const unavailable = 'Путь недоступен. Выбери обычный файл исходников или папку внутри проекта.';
@@ -15,7 +14,7 @@ const integer = (n, max) => Number.isSafeInteger(n) && n >= 1 && n <= max;
 const allowed = s => s && !s.startsWith('.') && !/[\\:]/.test(s) && !unsafe.test(s) &&
   !ignored.test(s) && !sensitive.test(s) && Buffer.byteLength(s) <= 255;
 const isSource = s => source.test(s) || special.test(s);
-const sourceText = text => typeof text==='string' && !unsafe.test(text.replace(/[\n\t]/g,'')) &&
+const sourceText = text => typeof text==='string' && !/(?![\n\t])[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(text) &&
   !/-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----/.test(text);
 
 function relativeParts(rel) {
@@ -58,7 +57,7 @@ function makeQuery(name, args) {
     const size = Buffer.byteLength(line);
     if (size>remaining) {
       // Only split a row when it is too large to return even by itself.
-      if (!lines.length) lines.push(Buffer.from(line).subarray(0,remaining).toString().replace(/\uFFFD$/,''));
+      if (!lines.length) lines.push(Buffer.from(line.slice(0,remaining)).subarray(0,remaining).toString().replace(/\uFFFD$/,''));
       stopped=true;
       return;
     }
@@ -98,7 +97,7 @@ function makeQuery(name, args) {
 function snapshotBudget() {
   let bytes=2, count=0;
   return row=>{
-    if (count===maxFiles || row[1].length>maxSnapshot) return false;
+    if (row[1].length>maxSnapshot) return false;
     bytes+=Buffer.byteLength(JSON.stringify(row))+(count++ ? 1 : 0);
     return bytes<=maxSnapshot;
   };
@@ -115,7 +114,8 @@ function arrayData(a,max) {
 }
 
 function validateSnapshot(files) {
-  arrayData(files,maxFiles);
+  // Every row occupies at least the bytes in ["a.c",""] plus a separator.
+  arrayData(files,Math.floor(maxSnapshot/10));
   const paths=new Set(), folders=new Set(), fits=snapshotBudget();
   for (const row of files) {
     arrayData(row,2);

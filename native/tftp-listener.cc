@@ -18,7 +18,8 @@ namespace {
 // Darwin allows a wildcard bind to UDP 69 where binding a specific address
 // may return EACCES. Scope reception to one local interface at the kernel,
 // then require the exact unicast destination from recvmsg before calling JS.
-// This listener never sends. Each TFTP transfer owns a separate socket.
+// For clients requiring replies from the listening port, sendmsg also pins
+// the source IP instead of letting the wildcard socket select a different one.
 unsigned interfaceIndex(in_addr address) {
     ifaddrs* list = nullptr;
     if (getifaddrs(&list) != 0) return 0;
@@ -108,6 +109,33 @@ struct Listener {
         return uv_poll_start(poll, UV_READABLE, readable);
     }
 
+    int sendPacket(void* bytes, size_t size, sockaddr_in& peer) {
+        if (fd < 0) return UV_EBADF;
+        iovec vec{bytes, size};
+        alignas(cmsghdr) unsigned char control[CMSG_SPACE(sizeof(in_pktinfo))]{};
+        msghdr message{};
+        message.msg_name = &peer;
+        message.msg_namelen = sizeof(peer);
+        message.msg_iov = &vec;
+        message.msg_iovlen = 1;
+        message.msg_control = control;
+        message.msg_controllen = sizeof(control);
+        auto* header = CMSG_FIRSTHDR(&message);
+        header->cmsg_level = IPPROTO_IP;
+        header->cmsg_type = IP_PKTINFO;
+        header->cmsg_len = CMSG_LEN(sizeof(in_pktinfo));
+        // A nonzero ipi_ifindex overrides both the source choice and IP_BOUND_IF.
+        in_pktinfo info{};
+        info.ipi_spec_dst = address;
+        std::memcpy(CMSG_DATA(header), &info, sizeof(info));
+        ssize_t sent;
+        do {
+            sent = sendmsg(fd, &message, 0);
+        } while (sent < 0 && errno == EINTR);
+        if (sent < 0) return uv_translate_sys_error(errno);
+        return static_cast<size_t>(sent) == size ? 0 : UV_EIO;
+    }
+
     void notify(napi_ref callback, size_t count = 0, napi_value* args = nullptr) {
         napi_value receiver, fn;
         if (napi_get_global(env, &receiver) != napi_ok ||
@@ -179,11 +207,50 @@ napi_value closeListener(napi_env env, napi_callback_info info) {
     return nullptr;
 }
 
+napi_value sendReply(napi_env env, napi_callback_info info) {
+    size_t count = 3, size = 0;
+    napi_value args[3]{};
+    void *data = nullptr, *bytes = nullptr;
+    napi_get_cb_info(env, info, &count, args, nullptr, &data);
+    const auto host = js::string(env, args[2], INET_ADDRSTRLEN - 1);
+    sockaddr_in peer{};
+    napi_typedarray_type type;
+    double port = 0;
+    if (count != 3 || napi_get_typedarray_info(env, args[0], &type, &size, &bytes, nullptr, nullptr) != napi_ok ||
+        type != napi_uint8_array || size < 4 || size > 1472 ||
+        napi_get_value_double(env, args[1], &port) != napi_ok || !(port >= 1 && port <= 65535) ||
+        std::floor(port) != port || host.find('\0') != std::string::npos ||
+        inet_pton(AF_INET, host.c_str(), &peer.sin_addr) != 1 || peer.sin_addr.s_addr == INADDR_ANY ||
+        peer.sin_addr.s_addr == INADDR_BROADCAST || IN_MULTICAST(ntohl(peer.sin_addr.s_addr))) {
+        napi_throw_type_error(env, "EINVAL", "send(packet, port, address)");
+        return nullptr;
+    }
+    peer.sin_family = AF_INET;
+    peer.sin_len = sizeof(peer);
+    peer.sin_port = htons(static_cast<uint16_t>(port));
+    const int status = static_cast<Listener*>(data)->sendPacket(bytes, size, peer);
+    if (status != 0) napi_throw_error(env, uv_err_name(status), uv_strerror(status));
+    return nullptr;
+}
+
+// Each method can be extracted and used after the result object is collected.
+using Owner = std::shared_ptr<Listener>;
+bool method(napi_env env, napi_value result, const Owner& self, const char* name, napi_callback fn) {
+    napi_value callback;
+    auto owner = std::make_unique<Owner>(self);
+    if (napi_create_function(env, name, NAPI_AUTO_LENGTH, fn, self.get(), &callback) != napi_ok ||
+        napi_add_finalizer(env, callback, owner.get(), [](napi_env, void* data, void*) {
+            delete static_cast<Owner*>(data);
+        }, nullptr, nullptr) != napi_ok) return false;
+    owner.release();
+    return napi_set_named_property(env, result, name, callback) == napi_ok;
+}
+
 napi_value listen(napi_env env, napi_callback_info info) {
     size_t count = 4;
     napi_value args[4]{};
     napi_get_cb_info(env, info, &count, args, nullptr, nullptr);
-    auto self = std::make_unique<Listener>(env);
+    auto self = std::make_shared<Listener>(env);
     const auto host = js::string(env, args[0], INET_ADDRSTRLEN - 1);
     double port = 0;
     napi_valuetype a, b;
@@ -200,25 +267,17 @@ napi_value listen(napi_env env, napi_callback_info info) {
         napi_throw_error(env, uv_err_name(status), uv_strerror(status));
         return nullptr;
     }
-    napi_value result, close;
+    napi_value result;
     if (napi_create_reference(env, args[2], 1, &self->onMessage) != napi_ok ||
         napi_create_reference(env, args[3], 1, &self->onError) != napi_ok ||
         napi_create_object(env, &result) != napi_ok ||
-        napi_create_function(env, "close", NAPI_AUTO_LENGTH, closeListener, self.get(), &close) != napi_ok ||
-        napi_set_named_property(env, result, "close", close) != napi_ok ||
+        !method(env, result, self, "close", closeListener) || !method(env, result, self, "send", sendReply) ||
         napi_add_env_cleanup_hook(env, Listener::cleanup, self.get()) != napi_ok) {
+        self->stop();
         napi_throw_error(env, "EIO", "Cannot initialize TFTP listener");
         return nullptr;
     }
     self->cleanupHook = true;
-    // The close function owns the state, even if extracted from the result.
-    if (napi_add_finalizer(env, close, self.get(), [](napi_env, void* data, void*) {
-            delete static_cast<Listener*>(data);
-        }, nullptr, nullptr) != napi_ok) {
-        napi_throw_error(env, "EIO", "Cannot finalize TFTP listener");
-        return nullptr;
-    }
-    self.release();
     return result;
 }
 

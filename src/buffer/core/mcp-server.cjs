@@ -1,4 +1,5 @@
 'use strict';
+const {maxMessageBytes:LIMIT}=require('./text-capacity.cjs');
 const {isUtf8}=require('node:buffer');
 const {attachmentTool,parseScreen,screenTool,validAttachmentArgs,validInput,vmInputTool}=require('../screen.cjs');
 const versions=['2025-11-25','2025-06-18','2025-03-26','2024-11-05'];
@@ -122,19 +123,27 @@ function serveMcp({version,tools,call,input=process.stdin,output=process.stdout}
     void invoke(id,params,token);
   }
 
-  // Limit in bytes before decoding. Discard any oversized frame through LF,
-  // even when it arrives one byte at a time, then resume at the next frame.
-  const line=Buffer.alloc(64*1024);
+  // Grow only for bytes already received. Never reserve a full request
+  // up front and release large buffers at the next newline.
+  const baseline=64*1024;
+  let line=Buffer.allocUnsafe(baseline);
   let used=0,oversized=false;
   function consume(chunk){
     if(typeof chunk==='string')chunk=Buffer.from(chunk);
     for(let start=0;!closed && start<chunk.length;){
       const newline=chunk.indexOf(10,start);
       const end=newline===-1?chunk.length:newline;
-      if(used+end-start>line.length)oversized=true;
+      const needed=used+end-start;
+      if(needed>LIMIT)oversized=true;
+      if(!oversized&&needed>line.length){
+        const larger=Buffer.allocUnsafe(Math.min(LIMIT,Math.max(line.length*2,needed)));
+        line.copy(larger,0,0,used);
+        line=larger;
+      }
       if(!oversized)used+=chunk.copy(line,used,start,end);
       if(newline===-1)return;
       const frame=line.subarray(0,used),tooLong=oversized;
+      if(line.length>baseline)line=Buffer.allocUnsafe(baseline);
       used=0;oversized=false;start=newline+1;
       if(tooLong){fail(null,-32600,'Request too large');continue}
       if(!frame.length)continue;

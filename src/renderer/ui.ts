@@ -300,7 +300,7 @@ function showPanel(next?: Panel, newConnections = false, remember = true) {
   codex.show(!toolPage && (codexMain || panel === 'codex'))
   render()
 }
-// Keep one live conversation, including the draft, history filter and pending approvals.
+// Keep one live conversation, including the draft and history filter.
 function moveCodex(main: boolean) {
   codexMain = main
   document.body.classList.toggle('codex-main', main)

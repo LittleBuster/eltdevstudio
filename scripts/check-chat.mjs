@@ -117,7 +117,12 @@ const provider = createServer(async (req, res) => {
           cmd: "/usr/bin/curl -q --noproxy '*' -fsS --max-time 3 ${base}/network-check",
           login: false
         }))
-        text(await tools.mcp__spicebridge512__project_status({}))`,
+        text(await tools.mcp__spicebridge512__project_status({}))
+        text(await tools.mcp__spicebridge512__edit_file({path: 'main.c', old_text: 'int a;', new_text: 'int b;'}))
+        text(await tools.mcp__spicebridge512__edit_file({path: 'main.c', old_text: 'int b;', new_text: 'int c;'}))
+        text(await tools.mcp__spicebridge512__git_stage({paths: ['main.c']}))
+        text(await tools.mcp__spicebridge512__git_commit({message: 'Fixture commit'}))
+        text(await tools.mcp__spicebridge512__git_push({branch: 'fixture'}))`,
         call_id: 'code-mode',
       },
     })
@@ -247,6 +252,8 @@ let active,
   statusPeer,
   calls = 0,
   statusCalls = 0,
+  editCalls = 0,
+  gitCalls = 0,
   commands = 0,
   screens = 0,
   deltas = 0
@@ -303,6 +310,25 @@ const shutdown = listen(
     const peer = Symbol('embedded MCP connection')
     return chat.guard({
       async call(name, args) {
+        // Simulate the guest. No repository or remote is touched by these calls.
+        if (name.startsWith('git_')) {
+          assert.equal(peer, pairingPeer)
+          assert.deepEqual([name, args], [
+            ['git_stage', { paths: ['main.c'] }],
+            ['git_commit', { message: 'Fixture commit' }],
+            ['git_push', { branch: 'fixture' }],
+          ][gitCalls++])
+          return 'fixture-' + name
+        }
+        if (name === 'edit_file') {
+          assert.equal(peer, pairingPeer)
+          assert.deepEqual(args, {
+            path: 'main.c',
+            old_text: editCalls ? 'int b;' : 'int a;',
+            new_text: editCalls ? 'int c;' : 'int b;',
+          })
+          return 'fixture-edit-' + ++editCalls
+        }
         assert.deepEqual(args, {})
         if (name === 'project_status') {
           statusPeer = peer
@@ -373,6 +399,7 @@ try {
     .flatMap((r) => r.content.map((c) => c.text))
     .join('\n')
   assert.match(instructions, /host shell is always off limits.*<access>.*live web search.*<\/access>/is)
+  assert.match(instructions, /all Buffer512 operations.*Git commits and pushes.*without asking/)
   assert.equal(readFileSync(join(paths.cwd, 'access-check.txt'), 'utf8'), 'migrated')
   migrating = false
   console.log('Legacy VM-only thread resumed with live web search and local command execution OK')
@@ -476,12 +503,16 @@ try {
   assert.equal(calls, 2, 'Expected one manual pairing request')
   if (offeredExec) {
     requestExec = true
-    await send('Проверь статус проекта через Buffer512.')
+    await send('Проверь статус проекта через Buffer512 и внеси две правки в main.c.')
     assert.ok(JSON.stringify(results.get('code-mode') ?? null).includes(networkProof), 'Loopback GET failed')
     assert.match(JSON.stringify(results.get('code-mode') ?? null), /offline-project-status/)
     assert.equal(statusCalls, 1)
+    assert.equal(editCalls, 2)
+    assert.equal(gitCalls, 3)
+    assert.match(JSON.stringify(results.get('code-mode') ?? null), /fixture-edit-2/)
+    assert.match(JSON.stringify(results.get('code-mode') ?? null), /fixture-git_push/)
     assert.equal(statusPeer, pairingPeer, 'The chat must keep the MCP session opened by the pairing button')
-    console.log('Code-mode loopback GET + spicebridge512.project_status on same MCP peer OK')
+    console.log('Code-mode loopback GET, project_status, edits, Git stage, commit and push without prompts OK')
   } else {
     console.log('Code-mode test skipped: selected model does not advertise functions.exec')
   }

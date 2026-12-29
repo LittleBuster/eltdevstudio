@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { createInterface } from 'node:readline'
+import { bufferToolTimeoutSeconds } from '../buffer-config.ts'
 
 export type Json = Record<string, any>
 export interface Server {
@@ -61,7 +62,7 @@ exclude = ["SPICEBRIDGE_SESSION"]
 command = ${JSON.stringify(mcp.command)}
 args = ${JSON.stringify(mcp.args)}${mcp.runAsNode ? '\nenv = { ELECTRON_RUN_AS_NODE = "1" }' : ''}
 env_vars = ["SPICEBRIDGE_SESSION"]
-tool_timeout_sec = 360
+tool_timeout_sec = ${bufferToolTimeoutSeconds}
 default_tools_approval_mode = "approve"
 `
       : '')

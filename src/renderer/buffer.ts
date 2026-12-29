@@ -56,7 +56,6 @@ type Controls = {
 const tabs = ['log', 'index', 'code', 'link'] as const
 type Page = (typeof tabs)[number]
 const uiKey = 'mcp.ui.v1'
-const codeLimit = 256 * 1024
 const input = (id: string) => el(id) as HTMLInputElement
 const sending = (s?: BufferState) => s && ['sending', 'receiving', 'testing'].includes(s.transfer.phase)
 
@@ -107,8 +106,8 @@ export function createBufferPanel({ open, notify, onTarget, onState }: Controls)
   let previousLog = ''
   let lastProfile = ''
   let raw = ''
-  let size = 0
   const editor = el('editor') as HTMLTextAreaElement
+  const transferHint = el('editor-hint').textContent ?? ''
   const editorDialog = dialog('editor-window')
   const configDialog = dialog('config-window')
   const release = dialog('updates-window')
@@ -366,9 +365,9 @@ export function createBufferPanel({ open, notify, onTarget, onState }: Controls)
     const channelBusy = !state || lock || state.busy || state.session || state.probing
     const blocked = !state?.target || channelBusy
     editor.readOnly = lock
-    button('send').disabled = blocked || !size || size > codeLimit
-    button('copy').disabled = lock || !size || size > codeLimit
-    button('clear').disabled = lock || !size
+    button('send').disabled = blocked || !raw
+    button('copy').disabled = lock || !raw
+    button('clear').disabled = lock || !raw
     button('receive').disabled = blocked
     button('reset').disabled = channelBusy
     button('test').disabled = blocked
@@ -396,18 +395,19 @@ export function createBufferPanel({ open, notify, onTarget, onState }: Controls)
         ? 'Для ручного обмена нажмите «Завершить сессию» в Buffer512 на ВМ. После обмена возобновите поиск.'
         : state.session || (state.busy && !state.probing)
           ? 'Для ручного обмена завершите операцию и сессию MCP.'
-          : 'До 256 КиБ в UTF-8. Сначала нажмите «Принимать» у получателя, затем «Передать» у отправителя.'
-    text('editor-hint', size > codeLimit ? 'Слишком большой текст. Лимит передачи — 256 КиБ.' : hint)
-    el('editor-hint').classList.toggle('error', size > codeLimit)
+          : transferHint
+    text('editor-hint', hint)
   }
 
   // Keep the original line endings until the first edit. Textareas normalize CRLF on assignment.
   function content(value: string) {
     raw = value
-    size = new TextEncoder().encode(value).length
-    const lines = value ? value.split(/\r\n|\r|\n/).length : 0
+    const size = new TextEncoder().encode(value).length
+    // Count line breaks without allocating a separate string for each line.
+    const breaks = /\r\n|[\r\n]/g
+    let lines = value ? 1 : 0
+    while (breaks.test(value)) lines++
     text('size', number(size) + ' Б · ' + number(lines) + ' стр.')
-    el('size').classList.toggle('error', size > codeLimit)
     renderTransfer()
   }
   async function readResult(id: number) {

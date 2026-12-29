@@ -55,7 +55,8 @@ export type InboxItem = {
   size: number
 }
 export type InboxBatch = { items: InboxItem[]; validity: string; more: boolean }
-export type InboxBody = { text: string; files: string[]; uid: number }
+export type InboxAttachment = MailAttachment & { canOpen: boolean }
+export type InboxBody = { text: string; files: InboxAttachment[]; uid: number }
 export type MailFolder = { id: string; name: string; contains: string; notify?: boolean }
 export const fold = (text: string) => text.normalize('NFC').toLowerCase()
 export type InboxState = {
@@ -64,6 +65,7 @@ export type InboxState = {
   fingerprint?: string
   certificate?: MailCertificate
   error?: string
+  notice?: string
   folders: MailFolder[]
   items: InboxItem[]
   more: boolean
@@ -75,5 +77,6 @@ export type InboxCommand =
   | { action: 'configure'; account: InboxAccount; password: string; remember: boolean }
   | { action: 'refresh' | 'more' }
   | { action: 'read'; uid: number }
+  | { action: 'openAttachment' | 'saveAttachment'; uid: number; id: string }
   | { action: 'folder'; id?: string; name: string; contains: string; notify?: boolean }
   | { action: 'deleteFolder'; id: string }

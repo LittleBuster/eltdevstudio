@@ -22,7 +22,6 @@ import {
   MessageSquareText,
   Paperclip,
   Search,
-  ShieldCheck,
   Square,
   SquarePen,
   SquareTerminal,
@@ -41,7 +40,7 @@ import { chatFiles, fileLabels } from './chat-files'
 import { projectSidebar, type OpenChat } from './projects'
 import { vmControl } from './vm-control'
 import { weeklyIndicator } from './weekly'
-import { compactFolder, isMac, hostName, shiftCommandKey } from './platform.ts'
+import { compactFolder, isMac, hostName } from './platform.ts'
 
 export const codexIcons = {
   ArrowDown,
@@ -63,7 +62,6 @@ export const codexIcons = {
   LogOut,
   Paperclip,
   Search,
-  ShieldCheck,
   Square,
   SquarePen,
   SquareTerminal,
@@ -210,7 +208,7 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
 
   function libraryBlock(s: ChatState) {
     if (switchingLibrary()) return 'Открываем библиотеку…'
-    if (s.running || s.approval) return 'Дождитесь окончания ответа Codex.'
+    if (s.running) return 'Дождитесь окончания ответа Codex.'
     if (s.status === 'signingIn') return 'Завершите или отмените вход.'
     // Opening the account dialog also refreshes weekly usage in the background.
     const busy = [...pending].some((action) => action !== 'usage')
@@ -275,7 +273,6 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
       button('target').focus()
     } else if (state.library?.unavailable && state.status === 'error') button('library-recover').focus()
     else if (history) search.focus()
-    else if (state.approval) button('deny').focus()
     else if (state.status === 'ready') input.focus({ preventScroll: true })
     else
       button(state.status === 'signedOut' ? 'login' : state.status === 'error' ? 'retry' : 'reopen').focus()
@@ -336,7 +333,7 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
   function controls() {
     if (!state) return
     renderPairing()
-    const busy = state.running || !!state.approval
+    const busy = state.running
     const switching = switchingLibrary()
     const loading =
       switching ||
@@ -392,14 +389,12 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
     if (button('effort').disabled) effort.close()
     button('history').disabled = button('new').disabled = button('logout').disabled = wait
     projects.update(state, wait || pending.has('history'))
-    button('approve').disabled = button('deny').disabled = pending.has('approval') || pending.has('stop')
     const loggingIn = switching || pending.has('login') || pending.has('deviceLogin')
     button('login').disabled = button('device').disabled = loggingIn
     button('reopen').disabled = pending.has('reopenLogin')
     button('cancel-login').disabled = pending.has('cancelLogin')
     button('retry').disabled = switching || pending.has('start')
-    el('work').hidden =
-      !!state.approval || pending.has('pairMcp') || !(loading || busy || pending.has('send'))
+    el('work').hidden = pending.has('pairMcp') || !(loading || busy || pending.has('send'))
     el('work').querySelector('span')!.textContent = switching
       ? 'Открываем библиотеку…'
       : loading
@@ -408,7 +403,6 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
           ? 'Останавливаем…'
           : 'Codex работает…'
     el('indicator').hidden = !busy
-    el('indicator').classList.toggle('needs-approval', !!state.approval)
   }
 
   function renderAuth(s: ChatState) {
@@ -433,7 +427,7 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
     set(
       'auth-note',
       signedOut
-        ? `После входа Codex сможет без подтверждения читать и изменять файлы на ${hostName}, выполнять команды и выходить в интернет.`
+        ? `После входа Codex сможет без подтверждения читать, изменять и удалять файлы на ${hostName}, выполнять команды и выходить в интернет. На ВМ он сможет выполнять все операции, разрешённые в Buffer512, включая git push.`
         : waiting
           ? s.loginCode
             ? 'Введите этот код в браузере на странице входа ChatGPT. Не сообщайте его другим людям.'
@@ -742,11 +736,6 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
     vm.cancel()
     void request({ action: 'stop' })
   }
-  function approve(allow: boolean) {
-    if (state?.approval) void request({ action: 'approval', id: state.approval.id, allow })
-  }
-  button('approve').onclick = () => approve(true)
-  button('deny').onclick = () => approve(false)
 
   button('target').onclick = openMcp
   button('login').onclick = () => void request({ action: 'login' })
@@ -828,12 +817,6 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
       el('account-info').replaceChildren()
       renderAuth(next)
     }
-    const a = next.approval
-    if (a && a.id !== previous?.approval?.id) {
-      history = false
-      rememberView()
-      if (!visible) notify(`Codex запрашивает подтверждение. Откройте чат (${shiftCommandKey}J).`)
-    }
     el('actions').hidden = !visible || !ready
     button('history').setAttribute('aria-pressed', String(history))
     el('options').hidden = !ready || history
@@ -841,20 +824,6 @@ export function createCodexPanel({ bytes, guest, openMcp, closeMenus, notify }: 
     el('threads').hidden = !ready || !history
     el('auth').hidden = ready
     el('chat').hidden = !ready || history
-    el('approval').hidden = !a
-    set('approval-title', a?.title || '')
-    set('approval-message', a?.message || '')
-    // Render control characters literally so arguments cannot visually reorder
-    // paths or source text in an authorization prompt.
-    set(
-      'approval-details',
-      (a?.details || '').replace(
-        /[\p{Cf}\p{Zl}\p{Zp}]/gu,
-        (value) => '\\u{' + value.codePointAt(0)!.toString(16) + '}',
-      ),
-    )
-    el('approval-details').hidden = !a?.details
-    if (previous?.approval?.id !== a?.id) el('approval-details').parentElement!.scrollTop = 0
     if (ready) {
       set('login-code', '')
       el('empty').hidden = !!next.items.length || next.loading || next.running

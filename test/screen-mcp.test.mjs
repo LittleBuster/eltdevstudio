@@ -372,7 +372,7 @@ test('malformed, mislabeled and oversized images produce a tool error without ec
   }
 })
 
-test('a 6 MiB PNG crosses the local socket, preserving the 2 MiB limit for normal calls', async (t) => {
+test('a 6 MiB PNG crosses the socket only in image mode for VM and attachment tools', async (t) => {
   const frame = Buffer.from(png, 'base64')
   const chunk = Buffer.alloc(6 * 1024 * 1024 - frame.length, 65)
   chunk.writeUInt32BE(chunk.length - 12)
@@ -387,7 +387,7 @@ test('a 6 MiB PNG crosses the local socket, preserving the 2 MiB limit for norma
   assert.equal(result.content[0].data, data)
   const page = await ask('tools/call', { name: attachment, arguments: { id: file, mode: 'page', page: 1 } })
   assert.equal(page.result.content[0].data, data)
-  assert.equal((await ask('tools/call', { name: 'project_status' })).result.isError, true)
+  assert.equal((await ask('tools/call', { name: vmInput, arguments: click })).result.isError, true)
   const oversized = await ask('tools/call', { name: attachment, arguments: { id: file, mode: 'text' } })
   assert.equal(oversized.result.isError, true)
 })

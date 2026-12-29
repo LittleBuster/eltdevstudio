@@ -374,17 +374,6 @@
             <button id="codex-jump" title="К последнему сообщению" hidden><i data-lucide="arrow-down"></i></button>
           </div>
           <div id="codex-work" role="status" hidden><i data-lucide="loader-circle"></i><span></span></div>
-          <div id="codex-approval" hidden role="region" aria-labelledby="codex-approval-title">
-            <div class="cx-trust"><i data-lucide="shield-check"></i><strong id="codex-approval-title"></strong></div>
-            <div class="cx-parameters">
-              <p id="codex-approval-message"></p>
-              <pre id="codex-approval-details" tabindex="0"></pre>
-            </div>
-            <div class="cx-buttons">
-              <button id="codex-deny" class="secondary">Отклонить</button>
-              <button id="codex-approve" class="primary">Разрешить один раз</button>
-            </div>
-          </div>
           <div id="codex-attachment" hidden>
             <img alt="Прикреплённый снимок ВМ" draggable="false">
             <div><strong></strong><small></small></div>
@@ -401,7 +390,7 @@
             <button class="secondary" id="codex-stop" title="Остановить ответ" hidden><i data-lucide="square"></i></button>
           </div>
           <div id="codex-howto">
-            <span id="codex-access" title="Codex может без подтверждения читать и изменять файлы на Mac, выполнять команды в терминале, обращаться к сети и искать в интернете. Управление ВМ включается отдельно кнопкой VM Use.">
+            <span id="codex-access" title="Codex может без подтверждения читать, изменять и удалять файлы на Mac, выполнять команды и выходить в интернет. На ВМ Codex выполняет без запроса все операции, разрешённые в Buffer512, включая git push. Управление экраном ВМ включается отдельно кнопкой VM Use.">
               <i data-lucide="lock-open" aria-hidden="true"></i>Полный доступ к Mac
             </span>
             <span><span id="codex-enter-hint">Enter — отправить · </span>⇧ Enter — новая строка</span>
@@ -577,7 +566,7 @@
               <button id="mcp-expand" title="Развернуть редактор"><i data-lucide="maximize-2"></i></button>
             </div>
             <textarea id="mcp-editor" aria-label="Код для обмена" placeholder="Вставьте код для отправки или нажмите «Принимать»" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" wrap="soft"></textarea>
-            <p class="hint" id="mcp-editor-hint">До 256 КиБ в UTF-8. Сначала нажмите «Принимать» на стороне получателя, затем «Передать» у отправителя.</p>
+            <p class="hint" id="mcp-editor-hint">Сначала нажмите «Принимать» у получателя, затем «Передать» у отправителя. Большие тексты передаются частями.</p>
             <div class="mcp-buttons">
               <button id="mcp-receive" class="secondary"><i data-lucide="arrow-down-left"></i>Принимать</button>
               <button id="mcp-send" class="primary"><i data-lucide="arrow-up-right"></i>Передать</button>
@@ -896,7 +885,7 @@
           <h2 id="mail-read-subject"></h2>
           <div class="mail-actions"><strong id="mail-author"></strong><time id="mail-date"></time></div>
           <p id="mail-read-address"></p>
-          <div id="mail-read-files" hidden></div>
+          <div id="mail-read-files" role="group" aria-label="Вложения" hidden></div>
           <div id="mail-body"></div>
         </article>
       </div>
@@ -1071,7 +1060,7 @@
             <button id="validator-monitor" aria-pressed="false" aria-describedby="validator-monitor-info">
               <i data-lucide="radar"></i>Мониторинг<span class="val-switch"></span>
             </button>
-            <button id="validator-notifications" aria-pressed="false" title="Системные уведомления о новых файлах после загрузки в TFTP">
+            <button id="validator-notifications" aria-pressed="false" title="Уведомлять о загрузке новых и обновлённых прошивок в TFTP">
               <i data-lucide="bell"></i>Уведомления<span class="val-switch"></span>
             </button>
           </div>
@@ -1337,7 +1326,7 @@
     </div>
     <div id="codex-folder-info" role="status" hidden></div>
     <div id="codex-folder-list" role="group" aria-labelledby="codex-folder-heading"></div>
-    <p>В Buffer512 на Ubuntu включите «Автоприём MCP». Для других папок откройте «Папки Studio» → «Добавить папку». Если нужен Git, сначала отметьте «+ Git».</p>
+    <p>В Buffer512 на Ubuntu включите «Автоприём MCP» или нажмите «Полный доступ + Git», если нужен Git. Для других папок откройте «Папки Studio» → «Добавить папку» и выберите права для каждой папки.</p>
   </dialog>
   <dialog class="mcp-dialog" id="codex-account-window" aria-labelledby="codex-account-title">
     <div class="mcp-line mcp-dialog-head">
@@ -1452,12 +1441,13 @@
     </div>
     <ol>
       <li>Подключите ВМ через oVirt или откройте <b>.vv</b>. Studio сразу начнёт искать Buffer512 через SPICE. Для обмена нужен работающий <code>spice-vdagent</code> и разрешение на передачу текста.</li>
-      <li>На доверенной ВМ откройте Buffer512, выберите папку проекта и включите <b>«Автоприём MCP»</b>. Если нужен Git, сначала отметьте «+ Git». Оставьте вкладку MCP в Buffer512 открытой.</li>
+      <li>На доверенной ВМ откройте Buffer512 и выберите папку проекта. Для работы без Git включите <b>«Автоприём MCP»</b>. Для автоприёма с правами Git нажмите <b>«Полный доступ + Git»</b>. Оставьте вкладку MCP в Buffer512 открытой.</li>
       <li>Studio подключит проект без сверки кода, даже если чат закрыт. Чтобы проверить доступ, откройте Codex, войдите через ChatGPT и вызовите <code>project_summary</code>. Настраивать сервер нужно только для внешнего Codex.</li>
     </ol>
     <details open>
       <summary>Доступ к проекту и повторное подключение</summary>
       <p>При автоприёме клиент с доступом к буферу ВМ может читать, изменять и удалять файлы выбранной папки. «+ Git» разрешает также push и удаление веток. Чтобы отозвать доступ, отключите «Автоприём MCP» на ВМ.</p>
+      <p>Встроенный Codex выполняет все операции MCP без дополнительных подтверждений в Studio. Права на папку задаёт Buffer512 на ВМ. При доступе на запись Codex может изменять и удалять файлы, папки и заметки, восстанавливать файлы и откатывать правки. С «+ Git» он также может создавать коммиты, выполнять push и удалять ветки.</p>
       <p>Если закрыть Buffer512 на ВМ, Studio продолжит поиск и восстановит связь при следующем запуске Buffer512. Если поиск приостановлен на ВМ, нажмите там «Возобновить поиск».</p>
       <p>Прямой канал закреплён за одной ВМ. Кнопка «Отключить» в Studio останавливает поиск на ней. Для возобновления выберите вкладку ВМ и нажмите «Подключить».</p>
     </details>
@@ -1469,11 +1459,12 @@
       <summary>Снимок, память проекта и разовые запросы</summary>
       <p>Для работы со снимком выберите «Сессия проекта» на Ubuntu. Проверьте содержимое, нажмите «Поделиться снимком» и вызовите <code>open_project</code>. Снимок обновляется только после новой передачи. При включённой опции «Запомнить проект» копия хранится на Mac в зашифрованном виде. Для удаления вызовите <code>close_project</code>.</p>
       <p>Используйте <code>project_context</code> для чтения заметок, <code>memory_save</code> для записи и <code>checkpoint</code> перед правками. Заметки хранятся на Ubuntu открытым текстом. Статистику обмена покажет <code>transfer_stats</code>.</p>
-      <p>Для разового чтения на Ubuntu выберите «Принять запрос» и отключите в настройках Codex «Чтение и поиск только в снимке». Для разовой правки выберите «Принять правку» и отключите автоматическое подтверждение правок. Пакетное чтение <code>batch_query</code> работает без запроса при включённых разрешениях на чтение кода и просмотр Git.</p>
+      <p>Для разового чтения на Ubuntu выберите «Принять запрос» и отключите в настройках Codex «Чтение и поиск только в снимке». Для разовой правки через внешний Codex выберите «Принять правку» и отключите автоматическое подтверждение правок. Пакетное чтение <code>batch_query</code> работает без запроса при включённых разрешениях на чтение кода и просмотр Git.</p>
     </details>
     <details>
       <summary>Проверка связи и безопасность</summary>
       <p>Откройте «Связь» и проверьте обмен с Buffer512. Калибровка определяет размер пакетов и задержку. Данные попадают в буфер гостевой ОС. Во время обмена не копируйте текст на Ubuntu. Не передавайте ключи и пароли.</p>
+      <p>Для передачи больших текстов и снимков проекта обновите Studio и Buffer512 на ВМ. Размер сообщения зависит от доступной памяти обеих программ. На медленном канале передавайте только изменения.</p>
       <p>При разрыве соединения проверьте журнал и состояние файлов на Ubuntu. Не повторяйте правки, пока не убедитесь, что предыдущая команда не была выполнена.</p>
     </details>
   </dialog>

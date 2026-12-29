@@ -2,6 +2,7 @@
 // A separate, session-scoped grant for project changes. Each grant pins a
 // local root and a fresh public key. Reading a snapshot never creates a grant.
 const {randomBytes,generateKeyPairSync,createHash,sign}=require('node:crypto');
+const {maxMessageBytes:LIMIT}=require('./text-capacity.cjs');
 const {setTimeout:pause}=require('node:timers/promises');
 const {posix}=require('node:path');
 const {hasResult,summaryFor}=require('./dev-tools.cjs');
@@ -131,8 +132,8 @@ function createEditClient(board,{store,indexMonitor,timing={}}){
     const q={v:1,n:s.n+1,nonce:nonce(),name,args};
     if(previous)q.base=previous.digest;
     const data=signed(s,q);
-    if(Buffer.byteLength(data)>65536)throw Error('Размер запроса с параметрами больше 64 КиБ.');
-    const signal=AbortSignal.any([abort,AbortSignal.timeout(timing.total??230000)]);
+    if(Buffer.byteLength(data)>LIMIT)throw Error('Недостаточно памяти для передачи запроса. Раздели изменения на части.');
+    const signal=timing.total===undefined?abort:AbortSignal.any([abort,AbortSignal.timeout(timing.total)]);
     const ctx={id:s.id,board,signal,timing:{wait:mcpTimeout,...timing},store,platform:'darwin',op:'change',connected:true,meter:s.meter};
     let sent=false,receipt;
     try{

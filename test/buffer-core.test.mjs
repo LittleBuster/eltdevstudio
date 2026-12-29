@@ -7,6 +7,9 @@ import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { setTimeout as delay } from 'node:timers/promises'
 import core from '../src/buffer/core/index.cjs'
+import { summaryFor } from '../src/buffer/core/dev-tools.cjs'
+import { encode, decode } from '../src/buffer/core/protocol.cjs'
+import { maxMessageBytes } from '../src/buffer/core/text-capacity.cjs'
 import wire from '../src/buffer/core/mcp-link.cjs'
 import { DirectBoard } from '../src/buffer/direct.ts'
 
@@ -89,7 +92,8 @@ test('C512 transfers UTF-8 over a SPICE register in bounded frames and preserves
   const send = core.createApp(board, timing)
   const receive = core.createApp(board, timing)
   t.after(() => Promise.all([send({ action: 'cancel' }), receive({ action: 'cancel' })]))
-  const text = 'Привет 🌶\n' + randomBytes(1500).toString('base64')
+  const text = 'Привет 🌶\n'.repeat(70000) + randomBytes(1500).toString('base64')
+  assert.ok(Buffer.byteLength(text) > 1_000_000)
   await receive({ action: 'receive' })
   await send({ action: 'send', text })
   await until(async () => (await receive({ action: 'state' })).phase === 'done')
@@ -97,10 +101,80 @@ test('C512 transfers UTF-8 over a SPICE register in bounded frames and preserves
   assert.equal((await send({ action: 'state' })).progress, 1)
   assert.ok(frames.filter((line) => line.startsWith('C512 D ')).length > 2)
   assert.ok(frames.every((line) => Buffer.byteLength(line) <= 512))
-  assert.ok((await send({ action: 'send', text: 'a'.repeat(core.LIMIT + 1) })).error)
+  assert.ok((await send({ action: 'send', text: 'bad\0text' })).error)
   await receive({ action: 'receive' })
   assert.equal((await receive({ action: 'cancel' })).phase, 'idle')
   assert.equal((await receive({ action: 'result' })).text, text)
+})
+
+test('C512 fits five-digit sequences in the smallest frames and checks the declared length', () => {
+  const text = randomBytes(600000).toString('base64')
+  const { chunks, start } = encode(text, 112)
+  const [, , id, count, bytes, digest] = start.split(' ')
+  assert.ok(chunks.length > 9999)
+  assert.equal(Number(count), chunks.length)
+  assert.ok(chunks.every((part, i) => `C512 D ${id} ${i + 1} ${part} ${id}`.length <= 112))
+  assert.equal(decode(chunks, Number(bytes), digest), text)
+  assert.throws(() => decode(chunks, Number(bytes) - 1, digest))
+  assert.equal(core.LIMIT, maxMessageBytes)
+  assert.throws(() => decode(chunks, maxMessageBytes + 1, digest))
+})
+
+test('MCP schemas and validators accept large UTF-8 edits and sets of source paths', () => {
+  const content = 'строка\n'.repeat(26000)
+  const paths = Array.from({ length: 130 }, (_, i) => `src/file${i}.c`)
+  const edits = paths.map((path) => ({ path, old_text: 'old', new_text: 'new' }))
+  const args = {
+    create_file: { path: paths[0], content },
+    append_file: { path: paths[0], content },
+    edit_file: { path: paths[0], old_text: 'old', new_text: content },
+    edit_lines: { path: paths[0], start_line: 1, end_line: 2, new_text: content, expected_sha256: 'a'.repeat(64) },
+    apply_patch: { patch: '--- a/file.c\n+++ b/file.c\n@@ -1 +1,26000 @@\n-old\n' + '+строка\n'.repeat(26000) },
+    multi_edit: { edits: [{ ...edits[0], new_text: content }, ...edits.slice(1)] },
+    checkpoint: { paths },
+    git_stage: { paths },
+  }
+  for (const [name, params] of Object.entries(args)) {
+    const schema = core.allTools.find((tool) => tool.name === name).inputSchema.properties
+    for (const key of ['content', 'new_text', 'old_text', 'patch']) assert.equal(schema[key]?.maxLength, undefined)
+    for (const key of ['paths', 'edits']) assert.equal(schema[key]?.maxItems, undefined)
+    assert.doesNotThrow(() => summaryFor(name, params))
+  }
+  assert.throws(() => summaryFor('git_stage', { paths: [...paths, paths[0]] }))
+  assert.throws(() => summaryFor('multi_edit', { edits: [...edits, { ...edits[0], path: '../file.c' }] }))
+  assert.throws(() => summaryFor('create_file', { path: paths[0], content: content + '\0' }))
+})
+
+test('open_project receives, saves and reopens large snapshots with over 128 files', async (t) => {
+  const root = temporary(t)
+  const storage = {
+    isEncryptionAvailable: () => true,
+    encryptString: (value) => Buffer.from(value).reverse(),
+    decryptString: (bytes) => Buffer.from(bytes).reverse().toString(),
+  }
+  const services = core.createServices(root, storage)
+  const board = new DirectBoard(() => {})
+  const call = core.createSessionClient(board, { ...services, timing })
+  t.after(call.close)
+  const files = Array.from({ length: 130 }, (_, i) => [`src/file${i}.h`, 'int value;\n'])
+  files.push(['driver.c', '// проверка\n'.repeat(65000) + 'int last;\n'])
+  const id = 'abcdefghijklmnop'
+  board.accept('B512 SHARE ' + id)
+  const guest = { board, id, platform: 'linux', timing, signal: AbortSignal.timeout(6000) }
+  const [result, ack] = await Promise.all([call('open_project'), (async () => {
+    const { op, nonce } = JSON.parse(await wire.exchange(guest, 'H512'))
+    assert.equal(op, 'share')
+    const data = JSON.stringify({ v: 1, op, nonce, version: '1.5.1', saved: true, files })
+    assert.ok(Buffer.byteLength(data) > 1_000_000)
+    await wire.exchange(guest, 'J512', data)
+    return JSON.parse(await wire.exchange(guest, 'K512'))
+  })()])
+  assert.equal(ack.ok, true)
+  assert.equal(ack.stored, true)
+  assert.match(result, /файлов 131/)
+  const reopen = core.createSessionClient({}, { ...core.createServices(root, storage), snapshotOnly: true })
+  t.after(reopen.close)
+  assert.equal(await reopen('read_file', { path: 'driver.c', start_line: 65001 }), '65001: int last;')
 })
 
 test('T51 answers the largest guest probe and only persists the confirmed calibration', async (t) => {
