@@ -8,6 +8,7 @@ const {posix}=require('node:path');
 const {hasResult,summaryFor}=require('./dev-tools.cjs');
 const {cacheKey,makeCache,createMeter,decodeResult}=require('./session-transfer.cjs');
 const {decode,exchange,stop,mcpTimeout}=require('./mcp-link.cjs');
+const {measureSpeed}=require('./vm-speed.cjs');
 const nonce=()=>randomBytes(12).toString('base64url');
 const code=(id,key)=>String(createHash('sha256').update('B512 edits 1 '+id+' '+key)
   .digest().readUInt32BE(0)%100000000).padStart(8,'0');
@@ -213,7 +214,12 @@ function createEditClient(board,{store,indexMonitor,timing={}}){
     if(!automatic()||!grant.monitor||grant.pending||grant.switching)return 'skipped';
     return grant.monitor.heartbeat(signal);
   }
-  return {call,close:clear,revoke,accept,heartbeat,access:()=>grant?.access,owns:id=>!!grant&&grant.id===id,
+  async function speedTest(signal,report){
+    if(!grant)throw Error('Для теста скорости нужна активная сессия Buffer512 на ВМ.');
+    if(grant.pending||grant.switching)throw Error('Дождитесь восстановления сессии Buffer512.');
+    return JSON.stringify(await measureSpeed(board,grant,signal,report,timing));
+  }
+  return {call,close:clear,revoke,accept,heartbeat,speedTest,access:()=>grant?.access,owns:id=>!!grant&&grant.id===id,
     suspend:()=>grant?.monitor?.suspend(),resume:()=>{if(!grant?.switching)grant?.monitor?.resume()},
     active:()=>!!grant,status:()=>automatic()?autoStatus():grant?
     'Ключ MCP действует до завершения сессии. Доступ возможен только при включённой сессии Ubuntu.':

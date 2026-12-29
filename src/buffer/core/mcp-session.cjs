@@ -120,7 +120,9 @@ function createSessionClient(board,options={}){
       if(abort.aborted)throw Error('Запрос отменён.');
       const sessionTool=sessionTools.some(t=>t.name===name);
       let result;
-      if(studio||name==='start_edit_session'||name==='end_edit_session'||hasResult(name)||sessionChanges.some(t=>t.name===name)||
+      if(studio&&name==='vm_speed_test'){
+        result=await edits.speedTest(abort,report);
+      }else if(studio||name==='start_edit_session'||name==='end_edit_session'||hasResult(name)||sessionChanges.some(t=>t.name===name)||
           (isChange(name)&&(edits.active()||options.sessionEditsOnly))){
         result=await edits.call(name,args,abort,report,event);
       }else if(isChange(name)){
@@ -164,7 +166,7 @@ function createSessionClient(board,options={}){
     }
   }
   // Studio controls and signed tool calls share one register and one grant.
-  // Only these two local methods can route private controls to the edit client.
+  // Only local methods can route private controls to the edit client.
   let queue;
   function enqueue(task){
     const result=queue?queue.then(task):task();
@@ -178,6 +180,7 @@ function createSessionClient(board,options={}){
   }
   call.folders=signal=>enqueue(()=>invoke('__studio_folders',{},signal,undefined,true));
   call.selectFolder=(id,signal)=>enqueue(()=>invoke('__studio_select',{id},signal,undefined,true));
+  call.speedTest=(signal,report)=>enqueue(()=>invoke('vm_speed_test',{},signal,report,true));
   call.active=edits.active;
   call.access=edits.access;
   call.owns=edits.owns;

@@ -3,6 +3,16 @@
 const { validInput, vmInputLimits: limits, vmKeyCodes } = require('../vm-input.ts')
 
 // Host-side tools only. Never include them in the guest Buffer512 toolbox.
+const vmSpeedTestTool = {
+  name: 'vm_speed_test',
+  description:
+    'По просьбе проверить скорость или пропускную способность канала с ВМ запусти тест Studio ↔ Buffer512 по SPICE. ' +
+    'Вызови без аргументов. Нужна активная сессия Buffer512. Переключать вкладки, включать VM Use и привязывать папку к чату не требуется. ' +
+    'Покажи режим, состояние канала и все результаты по каждому направлению с единицами измерения. ' +
+    'Результаты относятся только к передаче данных через Buffer512.',
+  inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+}
+
 const screenTool = {
   name: 'capture_vm_screen',
   description:
@@ -145,6 +155,7 @@ function parseScreen(url) {
 module.exports = {
   screenTool,
   vmInputTool,
+  vmSpeedTestTool,
   validInput,
   attachmentTool,
   validAttachmentArgs,

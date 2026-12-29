@@ -3,6 +3,11 @@ export const screenTool: {
   description: string
   inputSchema: { type: 'object'; properties: {}; additionalProperties: false }
 }
+export const vmSpeedTestTool: {
+  name: 'vm_speed_test'
+  description: string
+  inputSchema: { type: 'object'; properties: {}; additionalProperties: false }
+}
 export const vmInputTool: {
   name: 'vm_input'
   description: string

@@ -118,6 +118,7 @@ const provider = createServer(async (req, res) => {
           login: false
         }))
         text(await tools.mcp__spicebridge512__project_status({}))
+        text(await tools.mcp__spicebridge512__vm_speed_test({}))
         text(await tools.mcp__spicebridge512__edit_file({path: 'main.c', old_text: 'int a;', new_text: 'int b;'}))
         text(await tools.mcp__spicebridge512__edit_file({path: 'main.c', old_text: 'int b;', new_text: 'int c;'}))
         text(await tools.mcp__spicebridge512__git_stage({paths: ['main.c']}))
@@ -330,6 +331,10 @@ const shutdown = listen(
           return 'fixture-edit-' + ++editCalls
         }
         assert.deepEqual(args, {})
+        if (name === 'vm_speed_test') {
+          assert.equal(peer, pairingPeer)
+          return 'fixture-speed-result'
+        }
         if (name === 'project_status') {
           statusPeer = peer
           statusCalls++
@@ -503,16 +508,19 @@ try {
   assert.equal(calls, 2, 'Expected one manual pairing request')
   if (offeredExec) {
     requestExec = true
-    await send('Проверь статус проекта через Buffer512 и внеси две правки в main.c.')
+    await send('Проверь статус проекта через Buffer512, сделай тест скорости с ВМ и внеси две правки в main.c.')
     assert.ok(JSON.stringify(results.get('code-mode') ?? null).includes(networkProof), 'Loopback GET failed')
     assert.match(JSON.stringify(results.get('code-mode') ?? null), /offline-project-status/)
+    assert.match(JSON.stringify(results.get('code-mode') ?? null), /fixture-speed-result/)
+    assert.equal(screens, 3)
+    assert.equal(commands, 1)
     assert.equal(statusCalls, 1)
     assert.equal(editCalls, 2)
     assert.equal(gitCalls, 3)
     assert.match(JSON.stringify(results.get('code-mode') ?? null), /fixture-edit-2/)
     assert.match(JSON.stringify(results.get('code-mode') ?? null), /fixture-git_push/)
     assert.equal(statusPeer, pairingPeer, 'The chat must keep the MCP session opened by the pairing button')
-    console.log('Code-mode loopback GET, project_status, edits, Git stage, commit and push without prompts OK')
+    console.log('Code-mode loopback GET, project_status, vm_speed_test, edits, Git stage, commit and push without prompts OK')
   } else {
     console.log('Code-mode test skipped: selected model does not advertise functions.exec')
   }

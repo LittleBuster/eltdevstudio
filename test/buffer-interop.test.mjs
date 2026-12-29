@@ -1,22 +1,23 @@
 // BUFFER512_ROOT=../buffer512 node --test test/buffer-interop.test.mjs
 import assert from 'node:assert/strict'
-import { createHash } from 'node:crypto'
+import { spawn } from 'node:child_process'
+import { createHash, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { PassThrough } from 'node:stream'
+import { createInterface } from 'node:readline'
 import test from 'node:test'
-import core from '../src/buffer/core/index.cjs'
 import { DirectBoard } from '../src/buffer/direct.ts'
-import { listen, proxy } from '../src/buffer/transport.ts'
+import { createHost } from '../src/buffer/host.ts'
+import { listen, vmSpeedTestTool } from '../src/buffer/transport.ts'
 
 const guestRoot = process.env.BUFFER512_ROOT
 const skip = !guestRoot ? 'Set BUFFER512_ROOT to a Buffer512 checkout' : process.platform === 'win32' && 'POSIX guest'
 const sha256 = (text) => createHash('sha256').update(text).digest('hex')
 
-async function connect(cleanup, home, project) {
+async function connect({ t, cleanup, home, project }, embedded = false) {
   const guestRequire = createRequire(resolve(guestRoot, 'package.json'))
   const { createGuestApp } = guestRequire('./desktop/guest.cjs')
   const { folderStore } = guestRequire('./desktop/folder.cjs')
@@ -27,8 +28,26 @@ async function connect(cleanup, home, project) {
     finish: 120, wait: 5000, handshake: 3000, watchdog: 3000, total: 15000,
   }
   // Only the SPICE connection is simulated. Both peers run their own wire protocol.
-  const hostBoard = new DirectBoard((text) => guestBoard.accept(text))
-  const guestBoard = new DirectBoard((text) => hostBoard.accept(text))
+  const host = createHost({
+    root: home, storage: null, version: '0.1.0', path: process.execPath, args: ['--mcp'],
+    automatic: { timing, initial: 100, retry: 100, heartbeat: embedded ? 50 : 10000 },
+    bind: (id) => ({ id, title: 'Ubuntu' }),
+    unbind() {},
+    send(id, text) {
+      assert.equal(id, 'vm')
+      guestBoard.accept(text)
+    },
+    copy: () => assert.fail('Unexpected local clipboard access'),
+    releases: () => assert.fail('Unexpected external link'),
+    notify() {},
+  })
+  cleanup.defer(host.close)
+  let heartbeats = 0
+  const guestBoard = new DirectBoard((text) => {
+    if (text.startsWith('B512 INDEX ')) heartbeats++
+    host.receive('vm', text)
+  })
+  host.available('vm')
   const guest = createGuestApp(guestBoard, {
     folders: folderStore(home, home),
     store: makeStore('linux', home),
@@ -38,35 +57,41 @@ async function connect(cleanup, home, project) {
   cleanup.defer(async () => {
     await guest.close()
     guestBoard.close()
-    hostBoard.close()
   })
   await guest.handle({ seq: 1, action: 'mcpChooseFolder', chosen: project })
   const enabled = await guest.handle({ seq: 2, action: 'mcpAutoOn' })
   assert.equal(enabled.autoEnabled, true, enabled.notice)
 
-  const stop = listen(home, (modes) => {
-    const call = core.createSessionClient(hostBoard, { ...modes, timing })
-    return { call, close: call.close }
-  }, () => assert.fail('Could not open private MCP socket'))
-  const client = proxy(home, { snapshotOnly: false, sessionEditsOnly: true })
-  const input = new PassThrough()
-  const output = new PassThrough()
-  const server = core.serveMcp({ input, output, version: '0.1.0', tools: core.allTools, call: client.call })
-  cleanup.defer(async () => {
-    input.end()
-    await server
-    client.close()
+  await t.waitFor(() => assert.equal(host.auto, 'connected'), { interval: 10, timeout: 5000 })
+  const token = randomUUID()
+  const stop = listen(home, host.createPeer, assert.fail, (value) => value === token)
+  cleanup.defer(() => {
     stop()
     rmdirSync(join('/tmp', 'spicebridge512-' + sha256(home).slice(0, 32)))
   })
 
+  // Use the real stdio entry so embedded tools are registered by Studio itself.
+  const entry = `import { serveStdio } from './src/buffer/stdio.ts'
+    process.exitCode = await serveStdio(process.argv[1], '0.1.0', process.argv.slice(2))`
+  const child = spawn(process.execPath, [
+    '--input-type=module', '--eval', entry, home, '--mcp', embedded ? '--embedded' : '--session-edits',
+  ], {
+    cwd: join(import.meta.dirname, '..'), env: { ...process.env, SPICEBRIDGE_SESSION: token },
+    stdio: ['pipe', 'pipe', 'inherit'], timeout: 50000,
+  })
+  const exited = once(child, 'close')
+  cleanup.defer(async () => {
+    child.stdin.end()
+    assert.deepEqual(await exited, [0, null])
+  })
+  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
   let id = 0
-  const send = (msg) => input.write(JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\n')
+  const send = (msg) => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\n')
   async function request(method, params) {
-    const next = once(output, 'data')
     send({ id: ++id, method, params })
-    const [frame] = await next
-    const reply = JSON.parse(frame)
+    const line = await lines.next()
+    assert.ok(!line.done, 'MCP exited before replying to ' + method)
+    const reply = JSON.parse(line.value)
     assert.ok(!reply.error, reply.error?.message)
     assert.equal(reply.id, id)
     assert.ok(!reply.result.isError, reply.result.content?.[0].text)
@@ -78,13 +103,15 @@ async function connect(cleanup, home, project) {
   send({ method: 'notifications/initialized' })
   // Studio customizes connection instructions while preserving shared tool contracts.
   const schemas = (tools) => Object.fromEntries(tools.map(({ name, inputSchema }) => [name, inputSchema]))
-  assert.deepEqual(schemas((await request('tools/list')).tools), schemas(allTools))
+  const tools = schemas((await request('tools/list')).tools)
+  if (embedded) assert.deepEqual(tools[vmSpeedTestTool.name], vmSpeedTestTool.inputSchema)
+  else assert.deepEqual(tools, schemas(allTools))
   const call = async (name, args = {}) => (await request('tools/call', { name, arguments: args })).content[0].text
-  assert.match(await call('start_edit_session'), /автоматически/)
-  return call
+  if (!embedded) assert.match(await call('start_edit_session'), /автоматически/)
+  return { call, heartbeats: () => heartbeats }
 }
 
-test('Studio MCP reads and edits large C files with a real Buffer512 guest', { skip, timeout: 60000 }, async (t) => {
+function fixture(t) {
   const cleanup = new AsyncDisposableStack()
   t.after(() => cleanup.disposeAsync())
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'studio-interop-')))
@@ -99,12 +126,38 @@ test('Studio MCP reads and edits large C files with a real Buffer512 guest', { s
   assert.equal(homedir(), home)
   const project = join(home, 'project')
   mkdirSync(project)
+  return { t, cleanup, home, project }
+}
+
+test('embedded speed test uses the active Buffer512 session without a UI or VM Use', { skip, timeout: 60000 }, async (t) => {
+  const { call, heartbeats } = await connect(fixture(t), true)
+  const result = JSON.parse(await call('vm_speed_test'))
+  for (const direction of [result.toVm, result.fromVm]) {
+    assert.equal(direction.maxVerifiedBytes, 65536)
+    assert.equal(direction.atLeast, true)
+    assert.ok(direction.bytesPerSecond > 0)
+    assert.equal(direction.mcpSized.frameBytes, 512)
+    assert.ok(direction.mcpSized.bytesPerSecond > 0)
+  }
+  assert.ok(result.rttMs.p95 > 0)
+  assert.equal(result.mcpFrameLimitBytes, 512)
+  // The idle monitor must resume even if the last response exceeded 512 B.
+  const before = heartbeats()
+  await t.waitFor(() => assert.ok(heartbeats() > before, 'No heartbeat after the test'), { timeout: 3000 })
+  // A normal signed query must still work with the same grant and counters.
+  const stats = JSON.parse(await call('transfer_stats'))
+  assert.ok(stats.toUbuntu.bytes >= result.toVm.maxVerifiedBytes)
+})
+
+test('Studio MCP reads and edits large C files with a real Buffer512 guest', { skip, timeout: 60000 }, async (t) => {
+  const context = fixture(t)
+  const { project } = context
   const padding = '/*' + 'я'.repeat(509) + ' */\n'
   assert.equal(Buffer.byteLength(padding), 1024)
   const before = 'int flags = 0;'
   const source = (lines) => padding.repeat(lines) + before + '\n'
   writeFileSync(join(project, 'driver.c'), source(109))
-  const call = await connect(cleanup, home, project)
+  const { call } = await connect(context)
 
   for (const [path, lines] of [['driver.c', 109], ['large.c', 2048]]) {
     const content = source(lines)

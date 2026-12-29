@@ -28,6 +28,7 @@ const image = {
   url: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGNgFdHdJ8LA8P//f6F9KQAcVQVKAExZ5QAAAABJRU5ErkJggg==',
 }
 const capture = 'capture_vm_screen'
+const speedTest = 'vm_speed_test'
 
 // In-memory App Server and MCP peer. No external login, VM, clipboard or user profile.
 function fixture(t, initial = account, settings, screens = {}) {
@@ -464,11 +465,13 @@ test('new and restored chats request full host access and refresh the current in
   for (const params of threads) {
     assert.match(params.developerInstructions, /Codex inside Eltex Developer Studio/)
     assert.match(params.developerInstructions, /live web search/)
+    assert.match(params.developerInstructions, /vm_speed_test directly with no arguments/)
     assert.doesNotMatch(params.developerInstructions, /off limits|Do not try to access local files/)
   }
   for (const { additionalContext } of turns) {
     assert.ok(additionalContext.access.value.includes(`full ${hostSystem} access`))
     assert.match(additionalContext.access.value, /all Buffer512 operations.*Git commits and pushes.*without asking/)
+    assert.match(additionalContext.access.value, /vm_speed_test.*each direction.*Studio ↔ Buffer512 over SPICE/)
     assert.match(additionalContext.vmUse.value, /disabled/)
   }
 })
@@ -834,6 +837,31 @@ test('the embedded chat propagates a guest Git denial without retrying or prompt
   assert.ok(!f.events.some((event) => event.state?.approval))
 })
 
+test('VM speed tests use the bound channel without a visible VM, VM Use or a ready project', async (t) => {
+  const projectLink = { state: { status: 'waiting' }, select() {}, waitReady: assert.fail }
+  const f = fixture(t, account, undefined, { projectLink, requestInput: assert.fail, requestScreen: assert.fail })
+  await f.request('start')
+  await assert.rejects(f.invoke(speedTest))
+  await f.request('send', { text: 'Давай сделаем тест скорости с ВМ' })
+  for (const invalid of [{ sessionId: 'other' }, [], null])
+    await assert.rejects(f.invoke(speedTest, invalid), /не принимает параметров/)
+  await assert.rejects(f.invoke(speedTest, {}, AbortSignal.abort()))
+  assert.deepEqual(f.operations, [])
+  const item = { type: 'mcpToolCall', id: 'speed', tool: speedTest }
+  f.turn('item/started', { item })
+  assert.equal((await f.request('state')).items.at(-1).status, 'running')
+  assert.equal(await f.invoke(speedTest), 'ok')
+  f.turn('item/completed', { item: { ...item, status: 'completed', result: 'raw-data' } })
+  const state = await f.request('state')
+  assert.deepEqual(state.items.at(-1), { id: 'speed', role: 'tool', text: 'Тест скорости с ВМ', status: 'done' })
+  assert.equal(state.vmUse, undefined)
+  assert.deepEqual(f.operations, [{ name: speedTest, args: {} }])
+  f.turn('turn/completed', { turn: { id: 'turn', status: 'completed' } })
+  f.setVm(undefined)
+  await f.request('send', { text: 'Повтори' })
+  await assert.rejects(f.invoke(speedTest), /подключённая ВМ/)
+})
+
 test('a chat can negotiate MCP without a second prompt and shows the guest comparison code', async (t) => {
   const f = fixture(t)
   let calls = 0
@@ -864,6 +892,43 @@ test('a chat can negotiate MCP without a second prompt and shows the guest compa
   assert.ok(!f.events.some((event) => event.state?.approval))
   f.chat.targetChanged(false)
   assert.equal((await f.request('state')).pairingCode, undefined)
+})
+
+test('a VM speed test survives hiding the screen but aborts on stop, cancellation, VM change or turn end', async (t) => {
+  for (const reason of ['hide', 'abort', 'stop', 'target', 'complete', 'close']) {
+    let visible = vm.id
+    const f = fixture(t, account, undefined, { screenSession: () => visible })
+    await f.ask()
+    const caller = new AbortController()
+    const reply = Promise.withResolvers()
+    let pending
+    const peer = f.chat.guard({
+      call(_name, _args, signal) {
+        pending = signal
+        return reply.promise
+      },
+      close() {},
+    })
+    const result = peer.call(speedTest, {}, caller.signal, () => {})
+    assert.equal(pending.aborted, false)
+    await assert.rejects(f.invoke(speedTest))
+    if (reason === 'hide') {
+      visible = undefined
+      f.chat.targetChanged()
+    }
+    if (reason === 'abort') caller.abort()
+    if (reason === 'stop') await f.request('stop')
+    if (reason === 'target') f.setVm({ id: 'other', title: 'Other' })
+    if (reason === 'complete') {
+      f.turn('turn/completed', { turn: { id: 'turn', status: 'completed' } })
+      await f.request('send', { text: 'Next message' })
+    }
+    if (reason === 'close') f.chat.close()
+    assert.equal(pending.aborted, reason !== 'hide', reason)
+    reply.resolve('done')
+    if (reason === 'hide') assert.equal(await result, 'done')
+    else await assert.rejects(result, /отменён/, reason)
+  }
 })
 
 test('MCP pairing cannot continue after cancellation or publish a stale code in a later turn', async (t) => {
