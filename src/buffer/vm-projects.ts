@@ -1,6 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises'
-import type { VmFolder, VmFolders, VmProjectState } from '../codex-api.ts'
-import type { SessionClient } from './core/index.cjs'
+import type { VmFolder, VmFolders, VmProjectState } from '../codex/api.ts'
+import type { SessionClient } from './core/index.ts'
 
 export type VmProjects = {
   readonly state: VmProjectState | undefined

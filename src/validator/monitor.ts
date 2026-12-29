@@ -1,4 +1,4 @@
-import type { Firmware, ValidatorFilter } from '../validator-api.ts'
+import type { Firmware, ValidatorFilter } from './api.ts'
 import { type ValidatorClient, ValidatorError } from './client.ts'
 import { filename } from './download.ts'
 

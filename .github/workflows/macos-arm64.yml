@@ -37,7 +37,7 @@ jobs:
         run: |
           version="$(node -p "require('./package.json').version")"
           if [[ "$GITHUB_REF" == refs/heads/main && ( "$GITHUB_EVENT_NAME" == push || "$PUBLISH" == true ) ]]; then
-            version="$(node scripts/release-version.mjs)"
+            version="$(node scripts/packaging/release-version.ts)"
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
@@ -98,8 +98,9 @@ jobs:
       - name: Build and test the macOS DMG
         if: runner.os == 'macOS'
         run: |
-          npm test
           npm run dmg
+          test -s build/tftp-listener.node
+          npm test
           npm run test:native
           npm run test:startup
           npm run test:panel
@@ -120,8 +121,8 @@ jobs:
           test "$(lipo -archs "$app/Contents/Resources/app/build/spice.node")" = "${{ matrix.cpu }}"
           codesign --verify --deep --strict "$app"
           "$bin" --smoke-test
-          node scripts/check-mcp.mjs "$bin"
-          node scripts/check-chat.mjs "$app"
+          node scripts/checks/check-mcp.ts "$bin"
+          node scripts/checks/check-chat.ts "$app"
 
       - name: Build and test the AppImage on Ubuntu 24.04
         if: runner.os == 'Linux'
@@ -134,7 +135,7 @@ jobs:
             squashfs-tools gsettings-desktop-schemas patchelf
           npm run appimage
           npm run test:native
-          node --test test/pdf.test.mjs test/serial.test.mjs
+          node --test test/codex/pdf.test.ts test/serial/serial.test.ts
           xvfb-run -a ./release/*.AppImage --appimage-extract-and-run --no-sandbox --smoke-test
       - name: Test the same AppImage on Arch Linux
         if: runner.os == 'Linux'
@@ -183,7 +184,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm run exe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          node --test test/ovirt-profiles.test.mjs test/tftp-files.test.mjs test/buffer-link.test.mjs test/screen-mcp.test.mjs test/serial.test.mjs
+          node --test test/ovirt/ovirt-profiles.test.ts test/tftp/tftp-files.test.ts test/buffer/buffer-link.test.ts test/buffer/screen-mcp.test.ts test/serial/serial.test.ts
       - name: Verify the portable EXE outside MSYS2
         if: runner.os == 'Windows'
         shell: pwsh
@@ -194,7 +195,7 @@ jobs:
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
           $check = Start-Process -FilePath $exe -ArgumentList '--smoke-test' -Wait -PassThru
           if ($check.ExitCode -ne 0) { throw "EXE smoke test failed: $($check.ExitCode)" }
-          & $node scripts/check-mcp.mjs $exe
+          & $node scripts/checks/check-mcp.ts $exe
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

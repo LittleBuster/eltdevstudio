@@ -4,6 +4,8 @@
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "strict": true,
+    "erasableSyntaxOnly": true,
+    "moduleDetection": "force",
     "esModuleInterop": true,
     "types": ["node", "electron"],
     "allowImportingTsExtensions": true,
@@ -11,5 +13,5 @@
     "noEmit": true,
     "skipLibCheck": true
   },
-  "include": ["src/**/*.ts"]
+  "include": ["src", "scripts", "test", "native"]
 }

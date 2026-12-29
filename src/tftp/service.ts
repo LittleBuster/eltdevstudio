@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { watch, type FSWatcher } from 'node:fs'
 import { readFile, rename, writeFile } from 'node:fs/promises'
 import { networkInterfaces } from 'node:os'
-import type { TftpAddress, TftpCommand, TftpOperation, TftpState } from '../tftp-api.ts'
+import type { TftpAddress, TftpCommand, TftpOperation, TftpState } from './api.ts'
 import { openFolder, type TftpFolder } from './files.ts'
 import { listenTftp, type Listen69, type TftpRequest, type TftpTransfer } from './server.ts'
 

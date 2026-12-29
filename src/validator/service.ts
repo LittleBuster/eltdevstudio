@@ -1,4 +1,4 @@
-import type { Firmware, ValidatorCommand, ValidatorFilter, ValidatorState, ValidatorTransfer } from '../validator-api.ts'
+import type { Firmware, ValidatorCommand, ValidatorFilter, ValidatorState, ValidatorTransfer } from './api.ts'
 import type { TftpFolder } from '../tftp/files.ts'
 import { CertificateRequired, normalizeOrigin, ValidatorClient, ValidatorError } from './client.ts'
 import { profiles, type Profile, type Vault } from './config.ts'

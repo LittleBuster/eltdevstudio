@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { fold, type InboxAccount, type InboxBatch, type InboxCommand, type InboxItem,
-  type InboxState, type MailCertificate, type MailFolder } from '../mail-api.ts'
+  type InboxState, type MailCertificate, type MailFolder } from './api.ts'
 import { attachmentPreviews, saveAttachment, type FileActions } from './attachments.ts'
 import { accountStore, credentials, validHeader, type Vault } from './config.ts'
 import { imap, LoginRejected, type InboxProfile, type ReceivedMessage } from './imap.ts'

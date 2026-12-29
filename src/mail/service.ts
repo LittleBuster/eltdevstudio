@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import { open } from 'node:fs/promises'
 import { basename } from 'node:path'
-import type { MailAttachment, MailCertificate, MailCommand, MailDraft, MailReceipt, MailState } from '../mail-api.ts'
+import type { MailAttachment, MailCertificate, MailCommand, MailDraft, MailReceipt, MailState } from './api.ts'
 import { mailbox, mailStore, profile, sameServer, validHeader, type Vault } from './config.ts'
 import { CertificateRequired, MailError, smtp, type Envelope, type SmtpProfile } from './transport.ts'
 
@@ -21,7 +21,7 @@ function envelope(draft: MailDraft, files: Attachment[]): Envelope {
   const seen = new Set<string>()
   function addresses(field: string) {
     if (!validHeader(field, 32_768)) throw new MailError('Проверьте список получателей.')
-    const result = []
+    const result: string[] = []
     for (const token of field.split(/[,;]/)) {
       if (!token.trim()) continue
       const address = mailbox(token)

@@ -1,4 +1,4 @@
-import { MAX_VV } from '../vv.ts'
+import { MAX_VV } from '../vm/vv.ts'
 import { UntrustedPeer } from './tls.ts'
 
 const invalidAddress = 'Укажите HTTPS-адрес сервера oVirt без логина и пароля.'

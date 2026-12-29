@@ -1,7 +1,7 @@
 import { isIP } from 'node:net'
 import { domainToASCII } from 'node:url'
-import type { InboxAccount, MailAccount } from '../mail-api.ts'
-import { readPrivate, writePrivate } from '../private-file.ts'
+import type { InboxAccount, MailAccount } from './api.ts'
+import { readPrivate, writePrivate } from '../shared/private-file.ts'
 import { MailError, type SmtpProfile } from './transport.ts'
 
 export type Vault = Pick<Electron.SafeStorage,

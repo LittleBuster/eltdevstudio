@@ -3,7 +3,7 @@ import { checkServerIdentity, TLSSocket } from 'node:tls'
 import { promisify } from 'node:util'
 import MailComposer from 'nodemailer/lib/mail-composer'
 import SMTPConnection from 'nodemailer/lib/smtp-connection'
-import type { MailAccount, MailCertificate } from '../mail-api.ts'
+import type { MailAccount, MailCertificate } from './api.ts'
 
 export type SmtpProfile = MailAccount & { password: string; pin?: string }
 export type Envelope = {

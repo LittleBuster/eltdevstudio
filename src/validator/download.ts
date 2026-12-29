@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { lstat, open, rename, unlink } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join } from 'node:path'
-import type { Firmware } from '../validator-api.ts'
+import type { Firmware } from './api.ts'
 import type { TftpFolder } from '../tftp/files.ts'
 import { ValidatorError, type ValidatorClient } from './client.ts'
 

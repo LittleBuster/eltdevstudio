@@ -1,7 +1,7 @@
 import { connect } from 'node:tls'
 import { ImapFlow, type FetchMessageObject } from 'imapflow'
 import PostalMime from 'postal-mime'
-import type { InboxAccount, InboxBatch, InboxItem } from '../mail-api.ts'
+import type { InboxAccount, InboxBatch, InboxItem } from './api.ts'
 import { receiveFile, type ReceivedFile } from './attachments.ts'
 import { MailError, verifyPeer } from './transport.ts'
 

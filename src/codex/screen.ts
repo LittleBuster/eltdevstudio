@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
-import type { ScreenRequest, VmInputRequest } from '../shared.ts'
-import type { VmInput } from '../vm-input.ts'
-import { parseScreen } from '../buffer/screen.cjs'
+import type { ScreenRequest, VmInputRequest } from '../shared/ipc.ts'
+import type { VmInput } from '../vm/vm-input.ts'
+import { parseScreen } from '../buffer/screen.ts'
 
 type Session = () => string | undefined
 type Ticket = { id: string; sessionId: string }

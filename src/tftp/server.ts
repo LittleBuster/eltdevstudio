@@ -1,6 +1,6 @@
 import { createSocket, type RemoteInfo, type Socket } from 'node:dgram'
 import { isIPv4 } from 'node:net'
-import type { TftpBlockReason } from '../tftp-api.ts'
+import type { TftpBlockReason } from './api.ts'
 import { ACK, DATA, ERROR, errorPacket, packet, parseRequest } from './packet.ts'
 
 export type TftpRequest = {

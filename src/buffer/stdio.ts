@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs'
 import { proxy, screenTool, vmInputTool, attachmentTool, vmSpeedTestTool } from './transport.ts'
-import core from './core/index.cjs'
+import * as core from './core/index.ts'
 
 // Both the GUI-backed and the Windows Node-only launcher use the same
 // permission checks, token binding, and list of tools.

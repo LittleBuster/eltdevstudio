@@ -16,35 +16,36 @@ import {
 import type { UtilityProcess, MenuItemConstructorOptions } from 'electron'
 import { setTimeout as delay } from 'node:timers/promises'
 import { createHost } from './buffer/host.ts'
-import { createFileTransfers } from './file-transfer.ts'
+import { createFileTransfers } from './vm/file-transfer.ts'
 import { createTftp } from './tftp/service.ts'
 import { createValidator } from './validator/service.ts'
 import { createMail } from './mail/service.ts'
 import { createNotes } from './notes/service.ts'
 import { createInbox } from './mail/inbox.ts'
-import { desktopAlerts, inboxAlerts } from './notifications.ts'
+import { desktopAlerts, inboxAlerts } from './app/notifications.ts'
 import { createSerial } from './serial/service.ts'
-import type { TftpState } from './tftp-api.ts'
+import type { TftpState } from './tftp/api.ts'
 import { createChat } from './codex/chat.ts'
+import { createErrorJournal } from './diagnostics/journal.ts'
 import { createScreenRequests, createVmInputRequests } from './codex/screen.ts'
 import { chatLibraries } from './codex/libraries.ts'
 import { startServer, profile, probe } from './codex/server.ts'
 import { createRuntime } from './codex/runtime.ts'
-import { createAppUpdater } from './app-update.ts'
-import { legacyName, profileDirectory } from './app-profile.ts'
+import { createAppUpdater } from './app/app-update.ts'
+import { legacyName, profileDirectory } from './app/app-profile.ts'
 import { listen } from './buffer/transport.ts'
 import { serveStdio } from './buffer/stdio.ts'
 import { mkdtempSync, rmSync, mkdirSync } from 'node:fs'
 import { open, writeFile } from 'node:fs/promises'
 import { join, extname, isAbsolute, resolve } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
-import { MAX_VV, parseVV, type Options, type Session } from './vv'
+import { MAX_VV, parseVV, type Options, type Session } from './vm/vv.ts'
 import { OvirtManager, type OvirtTarget } from './ovirt/manager.ts'
 import { OvirtProfiles } from './ovirt/profiles.ts'
-import { minimumWindow, windowState } from './window-state.ts'
-import { createSplash } from './splash.ts'
-import { startupProgress, type StartupResult } from './startup.ts'
-import type { Action } from './shared'
+import { minimumWindow, windowState } from './app/window-state.ts'
+import { createSplash } from './app/splash.ts'
+import { startupProgress, type StartupResult } from './app/startup.ts'
+import type { Action } from './shared/ipc.ts'
 
 const macOS = process.platform === 'darwin'
 const windows = process.platform === 'win32'
@@ -192,6 +193,7 @@ function setupChat() {
   })
   const appChat = (chat = createChat({
     cwd: join(root, 'Chat', 'workspace'),
+    logError: errorJournal.record,
     libraries,
     version,
     async launch(cb, selection) {
@@ -243,6 +245,7 @@ function setupBuffer() {
   mkdirSync(root, { recursive: true, mode: 0o700 })
   const host = (bufferHost = createHost({
     root,
+    logError: errorJournal.record,
     automatic: {},
     storage,
     version: app.getVersion(),
@@ -859,8 +862,8 @@ async function startServices() {
   })
   await Promise.all([services, release])
 }
-const on = (name: string, fn: (...args: any[]) => void) =>
-  ipcMain.on(name, (evt, ...args) => {
+const on = <Args extends unknown[]>(name: string, fn: (...args: Args) => void) =>
+  ipcMain.on(name, (evt, ...args: Args) => {
     if (evt.sender === win?.webContents && evt.senderFrame === evt.sender.mainFrame) fn(...args)
   })
 on('ready', () => {
@@ -1123,7 +1126,7 @@ ipcMain.handle('ovirt', async (event, request) => {
     return { profiles: [], signedIn: [], error: 'Не удалось прочитать настройки подключений oVirt.' }
   }
 })
-on('chat-discard-file', (id) => chat?.discardFile(id))
+on('chat-discard-file', (id: string) => chat?.discardFile(id))
 ipcMain.handle('chat-prepare-file', async (event, name, data) => {
   if (!chat || !win || event.sender !== win.webContents || event.senderFrame !== event.sender.mainFrame)
     return { error: 'Чат недоступен.' }
@@ -1132,6 +1135,13 @@ ipcMain.handle('chat-prepare-file', async (event, name, data) => {
   } catch (error) {
     return { error: error instanceof Error ? error.message : 'Не удалось прочитать файл.' }
   }
+})
+ipcMain.handle('error-log', (event, action) => {
+  if (!win || event.sender !== win.webContents || event.senderFrame !== event.sender.mainFrame)
+    throw Error('Журнал ошибок недоступен.')
+  if (action === 'read') return errorJournal.read()
+  if (action === 'folder') return errorJournal.openFolder()
+  throw Error('Неизвестная команда журнала ошибок.')
 })
 ipcMain.handle('codex', (event, request) => {
   if (
@@ -1242,7 +1252,12 @@ app.whenReady().then(() => app.setName(productName))
 if (rpc || smoke) {
   // A Codex stdio process must never acquire the GUI's Chromium profile locks.
   const sandbox = mkdtempSync(join(app.getPath('temp'), 'spicebridge-run-'))
-  if (smoke) app.setPath('userData', sandbox)
+  if (smoke) {
+    app.setPath('userData', sandbox)
+    // The WebGL probe exits immediately. A deferred shader cache write can
+    // otherwise race removal of the throwaway profile on quit.
+    app.commandLine.appendSwitch('disable-gpu-shader-disk-cache')
+  }
   app.setPath('sessionData', sandbox)
   app.once('quit', () => {
     try {
@@ -1250,6 +1265,7 @@ if (rpc || smoke) {
     } catch {}
   })
 }
+const errorJournal = createErrorJournal(app.getPath('userData'), (directory) => shell.openPath(directory))
 if (rpc) {
   app.disableHardwareAcceleration()
   app.dock?.hide()

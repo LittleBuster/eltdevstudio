@@ -1,16 +1,19 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
-import core, { type Activity, type SessionClient } from './core/index.cjs'
+import type { ErrorLogger } from '../diagnostics/api.ts'
+import * as core from './core/index.ts'
+import { type Activity, type SessionClient } from './core/index.ts'
 import { DirectBoard } from './direct.ts'
-import { vmSpeedTestTool } from './screen.cjs'
+import { vmSpeedTestTool } from './screen.ts'
 import { vmProjects } from './vm-projects.ts'
-import type { BufferRequest, BufferState, IndexStatus } from '../buffer-api.ts'
+import type { BufferRequest, BufferState, IndexStatus } from './api.ts'
 import type { Modes, Peer } from './transport.ts'
 
 type Target = NonNullable<BufferState['target']>
 type Options = {
   root: string
-  storage: unknown
+  logError?: ErrorLogger
+  storage: Parameters<typeof core.createServices>[1]
   version: string
   path: string
   args: string[]
@@ -39,7 +42,7 @@ const invitationLifetime = 115_000
 export function createHost(options: Options) {
   const { root, storage, version, path, args, automatic } = options
   const intervals = { initial: 300, retry: 5000, heartbeat: 10000, timeout: 12000, ...automatic }
-  const services = core.createServices(root, storage)
+  const services = core.createServices(root, storage, options.logError)
   const store = core.makeStore(root)
   const updates = core.createUpdates(version)
   const peers = new Set<Owner>()
@@ -235,9 +238,11 @@ export function createHost(options: Options) {
       const current = owner()
       if (!current || client !== current.client) return
       if (result === 'alive') missed = 0
-      if (result === 'missed' && !inFlight && ++missed >= 2) {
+      if ((result === 'missed' || result === 'unresolved') && !inFlight && ++missed >= 2) {
         release(current)
-        log('Потеряна связь с Buffer512 на ВМ', 'error')
+        log('Потеряна связь с Buffer512 на ВМ', 'error', result === 'unresolved'
+          ? 'Не удалось восстановить обмен. Повторно ищу Buffer512 без повтора команды.'
+          : 'Buffer512 не ответил на две проверки связи подряд.')
         notify()
         return schedule(0)
       }
@@ -262,7 +267,8 @@ export function createHost(options: Options) {
     if (current !== transfer) return snapshot()
     if (previousLog !== transferLog) return snapshot(extra)
     if (transferLog && !liveTransfer.has(state.phase)) {
-      transferLog.finish(state.phase === 'done' ? 'done' : state.phase === 'error' ? 'error' : 'cancelled')
+      if (state.phase === 'error') transferLog.finish('error', state.message)
+      else transferLog.finish(state.phase === 'done' ? 'done' : 'cancelled')
       transferLog = undefined
       // A polling client may observe completion before the timer. The renderer
       // still needs the terminal state even if the transfer is now idle.
@@ -322,8 +328,8 @@ export function createHost(options: Options) {
   }, 300)
   timer.unref()
 
-  function log(action: string, status: 'done' | 'error' = 'done') {
-    services.activity.begin(action).finish(status)
+  function log(action: string, status: 'done' | 'error' = 'done', message?: string) {
+    services.activity.begin(action).finish(status, message)
   }
   function disconnect() {
     if (!target) return
@@ -369,7 +375,7 @@ export function createHost(options: Options) {
     notify()
   }
   function reject(action: string, message: string): never {
-    log(action, 'error')
+    log(action, 'error', message)
     notify()
     throw Error(message)
   }
@@ -596,7 +602,7 @@ export function createHost(options: Options) {
           if (current !== transfer) break
           if (reply.error) {
             if (!liveTransfer.has(reply.phase)) {
-              transferLog?.finish('error')
+              transferLog?.finish('error', reply.error)
               transferLog = undefined
             }
             throw Error(reply.error)

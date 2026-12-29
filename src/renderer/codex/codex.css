@@ -1,0 +1,444 @@
+/* One live chat can share the side panel or replace the desktop. */
+#codex { position: relative }
+#codex-indicator {
+  position: absolute; top: 2px; right: 2px; width: 7px; height: 7px;
+  background: var(--mint); border-radius: 50%;
+}
+main:has(aside #codex-panel:not([hidden])) { --panel-width: clamp(396px, 35vw, 600px) }
+aside:has(#codex-panel:not([hidden])) { min-width: 0 }
+#codex-tools, #codex-actions { display: flex; margin-left: auto; gap: 6px }
+#codex-tools button, aside:has(#codex-panel:not([hidden])) #hide { width: 29px; height: 29px; color: #b9c9d2 }
+#codex-tools button svg { width: 18px; height: 18px }
+#codex-tools:not([hidden]) + .space { flex: 0 0 13px; border-left: 1px solid #394551; height: 18px; margin-left: 13px }
+#codex-tools #codex-dock { color: var(--mint); background: var(--soft); border-color: #4ce4af44; margin-left: 4px }
+#codex-tools #codex-dock:hover { border-color: var(--selected) }
+#codex-main {
+  display: flex; flex-direction: column; height: 100%; background: var(--bar);
+  container-type: inline-size; --gutter: max(0px, (100cqw - 840px) / 2);
+}
+#codex-main .panel-heading { padding-inline: 16px; gap: 18px }
+#codex-back-to-vm {
+  width: auto; height: 31px; font-size: 13px; color: var(--mint);
+  font-weight: 530; border-color: #375550; background: #19302e;
+}
+#codex-back-to-vm svg { width: 16px; height: 16px }
+#codex-back-to-vm:hover { border-color: var(--selected) }
+#codex-main :is(#codex-messages, #codex-work, #codex-howto) { margin-inline: var(--gutter) }
+#codex-main :is(#codex-compose, #codex-attachment, #codex-files) { margin-inline: calc(var(--gutter) + 14px) }
+#codex-main #codex-threads { width: min(840px, 100%); align-self: center }
+.codex-main.fullscreen aside { position: relative; top: auto; box-shadow: none }
+.codex-main.fullscreen main:has(aside:not([hidden])) #notice { left: 50%; max-width: 85% }
+#codex-panel {
+  display: flex; flex-direction: column; min-height: 0; min-width: 0;
+  overflow: hidden; padding: 0; flex: auto; background-color: #10181f; position: relative;
+}
+#codex-panel button svg { width: 17px; height: 17px }
+#codex-controls { display: flex; flex-direction: column; flex: none }
+#codex-options {
+  display: grid; flex: none; grid-template-columns: minmax(0, 1fr) minmax(163px, .84fr);
+  gap: 8px; padding: 11px 15px 0; background: #131e26;
+}
+#codex-options .dropdown { min-width: 0 }
+#codex-options [role=combobox] {
+  height: 36px; gap: 7px; color: #e6f0f3; font-weight: 530; padding-inline: 9px;
+  background: #1b2a34; border-color: #394b55;
+}
+#codex-options [role=combobox]:enabled:hover, #codex-options [role=combobox][aria-expanded=true] {
+  border-color: var(--selected); background: #19332f;
+}
+#codex-options [role=combobox] span { flex: 1; text-align: left; text-overflow: ellipsis; overflow: hidden }
+#codex-options [role=combobox] svg:first-child { color: var(--mint) }
+#codex-options [role=combobox] svg:last-child { color: #afbec8; width: 15px }
+#codex-model { anchor-name: --codex-model }
+#codex-effort { anchor-name: --codex-effort }
+#codex-model-menu {
+  position-anchor: --codex-model; position-area: bottom span-right;
+  width: max-content; min-width: max(215px, anchor-size(width)); max-width: 320px;
+}
+#codex-effort-menu {
+  position-anchor: --codex-effort; position-area: bottom span-left;
+  width: max(316px, anchor-size(width));
+}
+#codex-options [role=listbox] { max-height: min(475px, 100vh - 230px) }
+#codex-options [role=option] { min-height: 34px; height: auto; overflow-wrap: anywhere; padding-block: 7px; gap: 10px }
+#codex-effort-menu [role=option] { min-height: 48px; align-items: start; font-weight: 540 }
+#codex-effort-menu [aria-selected=true]::after { color: var(--mint) }
+#codex-effort-menu small { font-size: 11px; font-weight: 430; color: #adbfca }
+#codex-effort-menu .cx-default { margin-left: 9px }
+#codex-effort-menu .cx-level-note { display: block; font-size: 12px; line-height: 1.4; margin-top: 2px }
+#codex-machine {
+  display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 15px 6px;
+  background: #131e26; border-bottom: 1px solid #27333c;
+}
+#codex-target {
+  min-width: 0; flex: auto; border: 0; justify-content: start; gap: 7px;
+  padding: 0 5px; font-size: 13px; color: #becbd4;
+}
+#codex-panel #codex-vm-use {
+  padding-inline: 9px;
+  height: 29px; gap: 6px; flex: none; font-size: 12px; font-weight: 560;
+  color: #c6d9e3; background: #1b2a34; border: 1px solid #394b55;
+}
+#codex-panel #codex-vm-use svg { width: 15px; height: 15px }
+#codex-panel #codex-vm-use[aria-pressed=false]:hover:enabled {
+  color: var(--mint); background: #183a32; border-color: var(--selected);
+}
+#codex-panel #codex-vm-use[aria-pressed=true] {
+  color: #ffbfaf; background: #48252b; border-color: #dc645c;
+}
+#codex-panel #codex-vm-use[aria-pressed=true]:hover { color: #fff; background: #7d3935 }
+#codex-vm-use .lucide-square { fill: currentColor }
+#codex-vm-use[aria-pressed=false] .lucide-square,
+#codex-vm-use[aria-pressed=true] .lucide-mouse-pointer-2 { display: none }
+#codex-pair {
+  display: flex; flex: none; align-items: center; gap: 12px; padding: 8px 18px;
+  background: #101c24; border-bottom: 1px solid #293941; color: var(--hint); font-size: 12px;
+}
+#codex-pair[data-active] { background: #122a29; border-color: #27504b; color: #b6d2cc }
+#codex-pair > div { min-width: 0; flex: 1 }
+#codex-pair-title { color: var(--text); font-size: 13px; font-weight: 580 }
+#codex-pair-code { color: var(--mint); margin-left: 9px; font: 600 16px "SF Mono", Menlo, monospace; letter-spacing: .08em }
+#codex-pair-note { display: block }
+#codex-pair-title:not(:empty) ~ #codex-pair-note { margin-top: 3px }
+#codex-panel #codex-pair-start { flex: none; height: 30px; padding-inline: 10px; font-size: 12px }
+#codex-pair-hide { width: 26px; min-width: 26px; height: 26px; align-self: flex-start }
+#codex-pair-hide svg { width: 16px; height: 16px }
+#codex-vm-status {
+  display: flex; align-items: center; gap: 7px; padding: 6px 16px; font-size: 12px;
+  flex: none; background: #1a242d; color: #c6d9e3; border-bottom: 1px solid #293941;
+}
+#codex-vm-status svg { flex: none; width: 15px; height: 15px }
+#codex-vm-status strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+#codex-vm-status span { flex: none; margin-left: auto }
+#codex-target:hover { background-color: #1b2b35 }
+#codex-target svg:last-child { margin-left: auto; color: var(--hint); width: 15px }
+#codex-target.linked { color: var(--mint) }
+#codex-target-name { overflow: hidden; text-overflow: ellipsis }
+@container (min-width: 740px) {
+  #codex-main #codex-controls {
+    flex-direction: row; align-items: center; gap: 14px; padding: 9px 16px;
+    background: #131e26; border-bottom: 1px solid #27333c;
+  }
+  #codex-main #codex-options { width: 390px; padding: 0 }
+  #codex-main #codex-machine { margin-left: auto; padding: 0; border: 0 }
+}
+#codex-chat, #codex-threads, #codex-auth {
+  min-height: 0; min-width: 0; flex: 1; display: flex; flex-direction: column;
+}
+#codex-panel *, .cx-markdown * { scrollbar-width: thin; scrollbar-color: #43535d transparent }
+#codex-auth, #codex-empty {
+  background: radial-gradient(ellipse at 50% 30%, #1c4f491f, transparent 65%);
+  overflow: auto; gap: 14px; text-align: center;
+}
+.cx-welcome, #codex-empty { padding: 20px 24px; align-items: center; display: flex; flex-direction: column }
+.cx-welcome { margin: auto; gap: 11px }
+#codex-empty { margin: auto 0; flex: none; overflow: visible }
+.cx-mark {
+  display: grid; place-items: center; flex: none; margin-bottom: 9px;
+  width: 62px; height: 62px; border-radius: 18px; border: 1px solid #5ae6bb69;
+  background: linear-gradient(140deg, #22463e, #112b2a); color: var(--mint);
+  box-shadow: 0 8px 26px #020e1580, 0 0 50px #56e1d318, inset 0 1px 1px #b6ffe42b;
+}
+.cx-mark svg { width: 32px; height: 32px; stroke-width: 1.65 }
+.cx-welcome h3, #codex-empty h3 { font-size: 21px; font-weight: 620; line-height: 1.2; letter-spacing: -.025em }
+.cx-welcome p, #codex-empty p { font-size: 14px; color: #a7b9c3; line-height: 1.5; max-width: 304px }
+.cx-welcome p { margin-bottom: 10px }
+.cx-welcome button:not(.primary,.secondary) { color: #bcd1dd; font-size: 13px }
+.cx-version { color: #94a8b7; font-size: 12px }
+#codex-auth-version { margin-bottom: 16px }
+#codex-login-code { font: 600 21px Menlo, monospace; color: var(--mint); letter-spacing: .12em; user-select: text; margin-bottom: 10px }
+#codex-suggestions { display: grid; gap: 7px; margin-top: 6px; width: min(295px,100%) }
+#codex-suggestions button {
+  justify-content: space-between; font-size: 13px; background: #17242c;
+  border-color: var(--line); height: 38px; padding-inline: 12px;
+}
+#codex-suggestions button svg { width: 15px; color: var(--mint) }
+#codex-main #codex-suggestions .lucide-arrow-left { transform: scaleX(-1) }
+#codex-suggestions button:hover { border-color: #499d85; background: var(--soft) }
+.cx-history-bar, .cx-search, #codex-work, .cx-language, .cx-author, .cx-tool {
+  display: flex; align-items: center; gap: 8px;
+}
+.cx-history-bar { padding: 12px 16px 9px 10px }
+.cx-history-bar h3 { font-size: 16px }
+.cx-search {
+  margin: 0 18px 10px; height: 36px; border-radius: 8px; background: #0c1319; padding: 0 11px;
+  color: var(--hint); border: 1px solid #35454f;
+}
+.cx-search svg { width: 16px }
+.cx-search input { width: 100%; background: none; outline: none; border: none; color: var(--text); font-size: 13px }
+#codex-thread-list { overflow: auto; flex: 1; padding: 0 10px 12px }
+#codex-thread-list p { padding: 0 10px }
+#codex-thread-list button { width: 100%; height: auto; text-align: left; padding: 10px; gap: 12px; align-items: start; justify-content: start }
+#codex-thread-list button svg { color: #a4b7c2; margin-top: 3px }
+#codex-thread-list button div { min-width: 0 }
+#codex-thread-list [aria-current=true] { background: var(--soft) }
+#codex-thread-list [aria-current=true] svg { color: var(--mint) }
+#codex-thread-list strong { display: block; font-weight: 520; overflow: hidden; text-overflow: ellipsis }
+#codex-thread-list time { display: block; margin-top: 3px; font-size: 12px; color: var(--hint) }
+
+#codex-log { min-width: 0; flex: 1; overflow: auto; contain: layout; display: flex; flex-direction: column }
+#codex-messages { display: grid; grid-template-columns: minmax(0,1fr); gap: 18px; padding: 20px 18px 14px; user-select: text }
+#codex-messages:empty { display: none }
+.cx-message { line-height: 1.5; overflow-wrap: anywhere; min-width: 0 }
+.cx-user {
+  max-width: 91%; justify-self: end; padding: 10px 14px;
+  border: 1px solid #28534f; border-radius: 15px 15px 4px 15px;
+  background: #193733; color: #f0fff9; white-space: pre-wrap;
+}
+.cx-author { font-size: 13px; font-weight: 600; margin-bottom: 7px; height: 22px }
+.cx-author > svg { width: 16px; height: 16px; color: var(--mint) }
+#codex-panel .cx-copy { color: #96aeb9; width: 25px; min-width: 25px; height: 25px; margin-left: auto; font-size: 11px }
+#codex-panel .cx-copy svg { width: 14px; height: 14px }
+#codex-panel .cx-copy:hover { color: var(--mint) }
+.cx-assistant[data-status=stopped]::after {
+  content: 'Ответ остановлен'; display: block; margin-top: 6px; font-size: 12px; color: var(--hint);
+}
+.cx-info, .cx-error { color: var(--hint); white-space: pre-wrap; font-size: 13px }
+.cx-tool { display: flex; font: 12px/1.5 'SF Mono', Menlo, monospace; color: #b5c6cf; white-space: pre-wrap }
+.cx-tool + .cx-tool { margin-top: -9px }
+.cx-tool svg { width: 15px; height: 15px; flex: none }
+.cx-tool svg:last-child { color: var(--mint) }
+.cx-tool[data-status=error], .cx-tool[data-status=error] svg:last-child, .cx-error { color: var(--alert) }
+button.cx-message {
+  height: auto; padding: 0; border: 0; text-align: left; justify-content: flex-start;
+  justify-self: start; white-space: pre-wrap; user-select: text;
+}
+button.cx-message:hover { text-decoration: underline; text-underline-offset: 3px }
+.cx-tool[data-status=stopped] svg:last-child { color: var(--hint) }
+.cx-markdown { user-select: text; line-height: 1.55; overflow-wrap: anywhere }
+.cx-markdown > * { margin: 0 0 10px }
+.cx-markdown > :last-child { margin-bottom: 0 }
+.cx-markdown .cx-raw, .cx-markdown p { white-space: pre-wrap }
+.cx-markdown h3 { margin-top: 14px; color: var(--text); font-weight: 610; font-size: 15px }
+.cx-markdown h3:first-child { margin-top: 0 }
+.cx-markdown .cx-link { color: #9dd5ea }
+.cx-markdown ol, .cx-markdown ul { margin-block: 4px 10px; padding-left: 22px }
+.cx-markdown li { margin-block: 5px }
+.cx-markdown blockquote { border-left: 2px solid #4baf96; padding-left: 12px; color: #adc2cd }
+.cx-markdown hr { border: none; border-top: 1px solid #34434c }
+.cx-markdown code { font: .9em/1.55 'SF Mono', Menlo, monospace }
+.cx-markdown :not(pre) > code { color: #a6f1dc; background: #193330; border-radius: 4px; padding: 1px 4px }
+.cx-snippet { border: 1px solid #34414d; border-radius: 9px; overflow: hidden; background: #0b1218; margin-block: 10px }
+.cx-language {
+  height: 33px; border-bottom: 1px solid #293844; padding: 0 8px 0 13px;
+  font-size: 12px; color: #b1c8d6; background: #19242d;
+}
+.cx-language span { text-overflow: ellipsis; white-space: nowrap; overflow: hidden }
+.cx-snippet pre { margin: 0; padding: 12px 13px; overflow: auto; tab-size: 4 }
+.cx-table { max-width: 100%; overflow-x: auto }
+.cx-table table { border-collapse: collapse; font-size: 13px; width: 100% }
+.cx-table th, .cx-table td { border: 1px solid #374550; padding: 6px 9px; text-align: left; min-width: 70px }
+.cx-table th { background: #192630 }
+.cx-jump { position: relative; height: 0 }
+#codex-jump { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); background: #24353f; border: 1px solid #486274; border-radius: 50%; box-shadow: 0 6px 16px #02050980 }
+#codex-work { padding: 7px 19px; font-size: 12px; color: #9fc2c3 }
+#codex-work span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+#codex-work progress { width: min(24%, 150px); height: 5px; margin-left: auto; accent-color: var(--mint); flex: none }
+#codex-work progress::-webkit-progress-bar { background: #30434e; border-radius: 6px }
+#codex-work progress::-webkit-progress-value { background: var(--mint); border-radius: 6px }
+#codex-work svg { width: 15px; height: 15px; color: var(--mint) }
+#codex-work svg, .cx-tool[data-status=running] svg:last-child { animation: spin 1s linear infinite }
+#codex-compose {
+  flex: none; display: flex; align-items: end; gap: 10px;
+  padding: 10px 11px 10px 14px; margin: 6px 14px 0;
+  background: #19252f; border: 1px solid #3e515f; border-radius: 15px;
+}
+#codex-compose:focus-within, .cx-search:focus-within { border-color: #51ccaa; box-shadow: 0 0 0 2px #46e9ad0e }
+#codex-input {
+  display: block; font: inherit; color: inherit; background: transparent; padding: 5px 0;
+  resize: none; min-width: 0; flex: 1; border: none; min-height: 31px; max-height: min(22vh,192px);
+  outline: none; user-select: text; line-height: 1.48;
+}
+#codex-input::placeholder, #codex-search::placeholder { color: #9aafbd }
+#codex-attach, #codex-screen {
+  color: var(--mint); background: var(--soft); border-color: #3ab58d55;
+  width: 31px; min-width: 31px; height: 31px; border-radius: 9px; margin-left: -4px;
+}
+#codex-attach:hover:enabled, #codex-screen:hover:enabled { border-color: var(--selected); background: #40ddab24 }
+#codex-attach:disabled, #codex-screen:disabled { background: transparent; color: #b6ccd8; border-color: transparent }
+#codex-screen:not([aria-busy=true]) svg:last-child, #codex-screen[aria-busy=true] svg:first-child { display: none }
+#codex-screen[aria-busy=true] svg:last-child { animation: spin 1s linear infinite }
+#codex-file-drop {
+  position: absolute; inset: 12px; z-index: 4; pointer-events: none; display: flex;
+  flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  color: var(--mint); background: #0e241fe6; border: 2px dashed var(--mint);
+  border-radius: 14px; font-size: 17px; backdrop-filter: blur(16px);
+}
+#codex-file-drop svg { width: 34px; height: 34px; stroke-width: 1.6 }
+#codex-file-drop span { font-size: 13px; color: #b9d1ce }
+#codex-files {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(158px,100%), 1fr));
+  gap: 6px; max-height: 102px; flex: none; margin: 8px 14px 0; overflow-y: auto;
+}
+.cx-file {
+  display: flex; align-items: center; gap: 7px; min-width: 0; padding: 5px 5px 5px 9px;
+  border-radius: 10px; height: 48px; background: #192630; border: 1px solid #354c58;
+}
+.cx-file > svg { width: 18px; height: 18px; color: var(--mint); flex: none }
+.cx-file[data-kind=pdf] > svg { color: #ffad9a }
+.cx-file[data-kind=image] > svg { color: #74d4f7 }
+.cx-file[data-kind=loading] > svg { animation: spin 1s linear infinite }
+.cx-file div { flex: 1; min-width: 0 }
+.cx-file strong, .cx-file small, .cx-file-label bdi { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.cx-file strong { font-size: 13px; font-weight: 540 }
+.cx-file small { font-size: 11px; font-variant-numeric: tabular-nums; color: #a7bdc8 }
+.cx-file.cx-invalid { border-color: #bf776c; grid-column: 1 / -1 }
+.cx-file.cx-invalid small { color: var(--alert) }
+.cx-file button { color: #c6d6de; width: 25px; height: 25px; min-width: 25px }
+#codex-panel .cx-file button svg { width: 15px; height: 15px }
+.cx-file-labels { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 6px }
+.cx-file-label {
+  display: inline-flex; gap: 5px; align-items: center; max-width: 100%; padding: 3px 7px;
+  border: 1px solid #3b655d; color: #bfefdf; background: #15302d; border-radius: 7px; font-size: 12px;
+}
+.cx-file-label svg { width: 14px; height: 14px; flex: none; color: var(--mint) }
+#codex-attachment {
+  flex: none; display: flex; align-items: center; gap: 12px; margin: 8px 14px 0;
+  border: 1px solid #335248; border-radius: 12px; background: #152926; padding: 8px;
+}
+#codex-attachment img { width: 75px; height: 45px; object-fit: contain; border-radius: 5px; background: #060c11 }
+#codex-attachment div { flex: 1; min-width: 0 }
+#codex-attachment strong { display: block; font-size: 13px; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+#codex-attachment small { display: block; margin-top: 2px; color: #a7c7c1; font-variant-numeric: tabular-nums }
+#codex-crop { color: var(--mint); margin-right: -8px }
+.cx-image-label { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--mint); margin-bottom: 5px }
+.cx-image-label svg { width: 15px; height: 15px }
+#guest-image-window { width: min(940px, 92vw); max-height: calc(100vh - 26px) }
+#guest-image-source { color: #b4cbd6; max-width: 45%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+#guest-image-view {
+  display: grid; place-items: center; min-height: 135px; background: #070d13;
+  border: 1px solid #34434c; border-radius: 10px; overflow: hidden;
+}
+#guest-image-frame { position: relative; overflow: hidden; cursor: crosshair; touch-action: none }
+#guest-image-frame canvas { display: block; max-width: 100%; max-height: calc(100vh - 235px); width: auto; height: auto }
+#guest-image-selection {
+  position: absolute; pointer-events: none; outline: 2px solid var(--mint);
+  box-shadow: 0 0 0 2000px #02070caa;
+}
+#guest-image-status { padding: 20px; color: var(--hint) }
+#guest-image-status:empty { display: none }
+#guest-image-tools { margin-top: 10px }
+#guest-image-tools button { color: #c5d6e0; border-color: #394753 }
+#guest-image-size { color: var(--mint); padding-right: 4px; font-size: 13px }
+#guest-image-window .mcp-dialog-foot { margin-top: 11px; padding-top: 13px; gap: 12px }
+#guest-image-window #guest-image-note { margin: 0 auto 0 0; max-width: 480px; color: #aec0cd }
+#codex-panel #codex-send, #codex-panel #codex-stop { height: 31px; min-width: 31px; width: 31px; border-radius: 50% }
+#codex-panel #codex-send svg { stroke-width: 2.4; width: 19px; height: 19px }
+#codex-panel #codex-stop svg { width: 13px; height: 13px; fill: currentColor }
+#codex-stop { color: #feb8ad; background: #f8867a18; border-color: #ee948255 }
+#codex-stop:hover { color: white; background: #d17362 }
+#codex-howto {
+  container-type: inline-size; display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; padding: 8px 18px 11px; color: #92a4b2; font-size: 11px; line-height: 1.4;
+}
+#codex-access { display: flex; align-items: center; gap: 5px; color: #fbd197; cursor: help }
+#codex-access svg { width: 13px; height: 13px }
+@container (max-width: 400px) {
+  #codex-enter-hint { display: none }
+}
+#codex-error { display: flex; gap: 9px; align-items: center; padding: 9px 15px; background: #341f23; border-top: 1px solid #8e434850; color: #ffc2b8; font-size: 13px }
+#codex-error span { overflow-wrap: anywhere; max-height: 72px; overflow: auto; flex: 1; user-select: text }
+#codex-account-window { width: 480px }
+#codex-account-info .row span { overflow-wrap: anywhere; text-align: right; user-select: text }
+#codex-library, #codex-library-recovery {
+  margin-top: 14px; padding-top: 15px; border-top: 1px solid var(--line); text-align: left;
+}
+#codex-library-title { display: flex; align-items: center; gap: 7px }
+#codex-library-title svg { width: 17px; height: 17px; color: var(--mint) }
+.cx-library-path {
+  display: block; margin-top: 8px; color: #b7d6df; user-select: text;
+  font: 12px/1.5 'SF Mono', Menlo, monospace; overflow-wrap: anywhere;
+  max-height: 72px; overflow-y: auto;
+}
+#codex-library p { margin: 8px 0 0; color: #afc1cb; font-size: 13px }
+.cx-library-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 11px }
+.cx-library-actions button { padding: 0 9px; gap: 6px; height: 33px; font-size: 13px }
+.cx-library-actions button svg { width: 16px; height: 16px; color: var(--mint) }
+#codex-library-recovery { width: 100%; max-width: 304px; font-size: 13px }
+#codex-library #codex-library-reason, #codex-library-recovery p {
+  font-size: 12px; color: #ffca7b; overflow-wrap: anywhere; margin: 8px 0 0;
+}
+#codex-check { width: 100%; height: 34px; font-size: 13px }
+#codex-check svg { width: 16px; height: 16px }
+#codex-update-window { width: 420px }
+#app-update-window { width: 500px }
+#app-update-window .mcp-dialog-head { gap: 12px }
+#codex-progress, #app-progress { width: 100%; margin: 19px 0 10px; display: block; height: 7px; accent-color: var(--mint) }
+#codex-progress[value], #app-progress[value] { appearance: none }
+#codex-stage, #app-stage { color: #ccdae2; font-size: 13px; overflow-wrap: anywhere }
+#codex-percent, #app-percent { color: var(--mint); font-weight: 550; font-variant-numeric: tabular-nums }
+#codex-versions { color: #a8c0ce; font-variant-numeric: tabular-nums }
+#app-versions, #codex-bytes, #app-byte-count { color: var(--hint); font-size: 12px; font-variant-numeric: tabular-nums }
+#app-byte-count:not(:empty) { margin-top: 6px }
+#app-update-window.cx-failed #app-stage { color: var(--alert) }
+#app-notes { max-height: min(310px,36vh); overflow: auto; background: #0d161c; border-radius: 10px; border: 1px solid #2c3944; padding: 14px; margin: 10px 0 12px; scrollbar-width: thin; scrollbar-color: var(--line) transparent }
+#app-notes h3 { font-size: 14px }
+#app-restart-warning { color: #eac697; margin: 10px 0 0 }
+#app-update-window .mcp-dialog-foot:has(#app-dismiss[hidden]) { display: none }
+@media (max-height: 720px) {
+  #codex-options { padding-top: 7px }
+  #codex-options [role=combobox] { height: 31px }
+  #codex-options [role=option] { padding-block: 4px }
+  #codex-effort-menu [role=option] { min-height: 45px }
+  #codex-target { height: 34px; font-size: 12px }
+  #codex-empty { gap: 8px; padding: 10px 20px }
+  #codex-empty .cx-mark { display: none }
+  #codex-empty h3 { font-size: 18px }
+  #codex-empty p { font-size: 13px }
+  #codex-input { min-height: 30px; max-height: 94px }
+  #codex-compose { padding: 9px }
+  #codex-howto { padding-block: 6px }
+  .cx-welcome { padding-block: 9px; gap: 8px }
+  .cx-welcome p { font-size: 13px }
+  .cx-mark { width: 51px; height: 51px; border-radius: 14px; margin-bottom: 4px }
+  #codex-messages { padding: 15px; gap: 13px }
+}
+@media (prefers-reduced-motion: reduce) {
+  #codex-work svg, .cx-tool[data-status=running] svg:last-child, .cx-file[data-kind=loading] > svg { animation: none }
+}
+
+/* Remaining weekly allowance in both chat headers. */
+#codex-tools, #codex-actions { flex: none; align-items: center }
+#codex-usage, #codex-weekly { --quota: var(--mint) }
+:is(#codex-usage, #codex-weekly)[data-tone=low] { --quota: var(--alert) }
+:is(#codex-usage, #codex-weekly)[data-tone=warning] { --quota: #ffca7b }
+:is(#codex-usage, #codex-weekly)[data-tone=unknown] { --quota: var(--hint) }
+#codex-tools #codex-usage {
+  gap: 6px; min-width: 0; width: auto; height: 30px; border-radius: 8px; padding: 0 9px;
+  background: #19262e; border-color: #30434d; font-size: 12px; font-variant-numeric: tabular-nums;
+}
+#codex-tools #codex-usage:hover { border-color: var(--quota); background-color: #1d3139 }
+.cx-quota-ring {
+  width: 15px; height: 15px; flex: none; border-radius: 50%;
+  background: conic-gradient(var(--quota) var(--remaining), #40525d 0);
+  mask: radial-gradient(transparent 46%, black 52%);
+}
+#codex-remaining { font-weight: 610; color: var(--quota) }
+#codex-reset { border-left: 1px solid #405461; padding-left: 7px; color: #c4d2da }
+#codex-weekly { margin-top: 16px; padding: 12px 14px; border: 1px solid #334651; border-radius: 10px; background: #10191f }
+#codex-weekly-detail { color: var(--quota); font-size: 14px; margin-top: 5px }
+#codex-weekly-track { margin-top: 10px; height: 6px; background: #2a3943; border-radius: 3px }
+#codex-weekly-track > div { background: var(--quota); width: var(--remaining); height: 100%; border-radius: inherit }
+#codex-weekly-date:not(:empty) { color: #afc1cb; font-size: 12px; margin-top: 9px }
+#codex-usage-refresh:disabled svg { animation: spin 1s linear infinite }
+aside .panel-heading:has(#codex-tools:not([hidden])) { container-type: inline-size }
+@container (max-width: 500px) {
+  #codex-usage .cx-quota-label { display: none }
+}
+@container (max-width: 485px) {
+  #codex-tools #codex-usage:has(#codex-reset:not([hidden])) {
+    display: grid; height: 36px; grid-template-columns: auto auto; column-gap: 6px; row-gap: 0;
+    padding: 2px 6px; text-align: left; font-size: 12px; line-height: 14px;
+  }
+  #codex-usage .cx-quota-ring { grid-row: 1 / 3 }
+  #codex-usage #codex-reset { border: 0; padding: 0; font-size: 11px }
+  #codex-tools, #codex-actions { gap: 3px }
+}
+@container (max-width: 370px) {
+  aside #codex-tools button, aside:has(#codex-panel:not([hidden])) #hide { width: 25px }
+  aside #codex-tools:not([hidden]) + .space { flex-basis: 7px; margin-left: 7px }
+}
+@container (max-width: 575px) {
+  #codex-main .panel-heading h2 { display: none }
+  #codex-main .cx-quota-label { display: none }
+}
