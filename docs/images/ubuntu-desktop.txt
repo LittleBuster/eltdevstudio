@@ -1,0 +1,14 @@
+Рабочий стол Ubuntu 24.04 GNOME, реалистичный снимок экрана 16:9 целиком без внешних рамок. Фиолетово-оранжевые обои Ubuntu с геометрическим рисунком, системная строка сверху, док слева. По центру большое окно тёмного терминала с заголовком dev@ubuntu: ~/protocol, крупный чёткий моноширинный шрифт, зелёные статусы Passed. Дословный вывод терминала:
+dev@ubuntu:~/protocol$ cmake --build build -j8
+[100%] Built target frame_tests
+
+dev@ubuntu:~/protocol$ ctest --test-dir build
+Test project /home/dev/protocol/build
+    Start 1: frame_header
+1/2 Test #1: frame_header .......... Passed   0.02 sec
+    Start 2: partial_read
+2/2 Test #2: partial_read .......... Passed   0.01 sec
+
+100% tests passed, 0 tests failed out of 2
+
+dev@ubuntu:~/protocol$
