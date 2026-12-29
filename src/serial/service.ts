@@ -5,7 +5,7 @@ import { SerialPortStream } from '@serialport/stream'
 import {
   maxSerialPorts, serialDeviceKey,
   type SerialCommand, type SerialDevice, type SerialEvent, type SerialOptions, type SerialResult,
-} from '../serial-api.ts'
+} from './api.ts'
 
 const binding = autoDetect()
 const windows = process.platform === 'win32'

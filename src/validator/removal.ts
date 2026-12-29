@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { setTimeout as wait } from 'node:timers/promises'
-import type { Firmware, ValidatorRemoval } from '../validator-api.ts'
+import type { Firmware, ValidatorRemoval } from './api.ts'
 import { CertificateRequired, ValidatorError, type ValidatorClient } from './client.ts'
 
 type Source = Pick<ValidatorClient, 'list' | 'remove' | 'actionStatus'>

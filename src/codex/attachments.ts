@@ -1,7 +1,7 @@
 import { isUtf8 } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
-import { fileLimits, type ChatFile } from '../codex-api.ts'
-import { validAttachmentArgs } from '../buffer/screen.cjs'
+import { fileLimits, type ChatFile } from './api.ts'
+import { validAttachmentArgs } from '../buffer/screen.ts'
 import { pdfPage, pdfText } from './pdf.ts'
 
 type Stored = { file: ChatFile; data: Buffer; pages?: string[]; mime?: string }
@@ -48,7 +48,7 @@ function linesBefore(text: string, end: number, start = 0) {
   return n
 }
 function search(pages: string[], query: string, offset: number) {
-  const matches = []
+  const matches: { page: number; line: number; offset: number; context: string }[] = []
   let skip = offset
   for (const [index, text] of pages.entries()) {
     let line = 1,
@@ -147,7 +147,7 @@ export function createAttachments() {
     const files = items.map(({ file, pages }) => {
       if (!pages) return file
       if (file.kind === 'pdf') {
-        const sample = []
+        const sample: string[] = []
         let left = budget
         for (const page of pages) {
           if (left <= 0 || sample.length >= 12) break

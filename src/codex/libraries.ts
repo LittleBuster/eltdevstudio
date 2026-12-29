@@ -13,7 +13,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
-import type { ChatLibrary } from '../codex-api.ts'
+import type { ChatLibrary } from './api.ts'
 import { preferences } from './preferences.ts'
 
 const container = 'Eltex Developer Studio Chats'

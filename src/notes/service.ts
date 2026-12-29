@@ -2,8 +2,8 @@ import { createHash, randomUUID } from 'node:crypto'
 import { constants, type Stats } from 'node:fs'
 import { link, lstat, mkdir, open, opendir, readdir, realpath, rename, unlink, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, posix } from 'node:path'
-import type { NoteDocument, NoteEntry, NoteLibrary, NotesCommand, NotesResult } from '../notes-api.ts'
-import { readPrivate, writePrivate } from '../private-file.ts'
+import type { NoteDocument, NoteEntry, NoteLibrary, NotesCommand, NotesResult } from './api.ts'
+import { readPrivate, writePrivate } from '../shared/private-file.ts'
 
 type Options = {
   settings: string

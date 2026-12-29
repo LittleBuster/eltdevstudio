@@ -1,4 +1,4 @@
-import type { Board } from './core/index.cjs'
+import type { Board } from './core/index.ts'
 
 // Buffer512 peers poll a shared, last-writer-wins UTF-8 register. One register
 // lives for exactly one channel binding. Replaying a read never touches macOS.

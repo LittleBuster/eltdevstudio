@@ -137,7 +137,7 @@ function responseBody(response: IncomingMessage) {
 export function trustedFetch(address: string, trust: OvirtTrust): typeof fetch {
   const { host, servername } = endpoint(address)
   const tls = verified(host, trust)
-  return async (input, init = {}) => {
+  return async (input, init: RequestInit = {}) => {
     const url = typeof input === 'string' || input instanceof URL ? URL.parse(String(input)) : null
     const { method = 'GET', body } = init
     if (

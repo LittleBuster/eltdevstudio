@@ -4,7 +4,7 @@ import { lstat, open, rename, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, isAbsolute, join } from 'node:path'
 import type { Attachment } from 'postal-mime'
-import type { InboxAttachment } from '../mail-api.ts'
+import type { InboxAttachment } from './api.ts'
 import { MailError } from './transport.ts'
 
 export type ReceivedFile = { info: InboxAttachment; content: Buffer }

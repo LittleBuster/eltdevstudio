@@ -2,7 +2,7 @@ import { X509Certificate } from 'node:crypto'
 import type { IncomingMessage } from 'node:http'
 import { request } from 'node:https'
 import { checkServerIdentity, type TLSSocket } from 'node:tls'
-import type { Firmware, ValidatorFilter } from '../validator-api.ts'
+import type { Firmware, ValidatorFilter } from './api.ts'
 
 const invalidReply = 'Некорректный ответ валидатора. Проверьте адрес сервера и версию API.'
 const unavailable = 'Нет связи с валидатором. Проверьте адрес и подключение к сети.'

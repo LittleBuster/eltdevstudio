@@ -1,5 +1,5 @@
 import { ipcRenderer } from 'electron'
-import type { StartupView } from './startup.ts'
+import type { StartupView } from './app/startup.ts'
 
 // This isolated preload has no viewer, chat, clipboard or file APIs.
 window.addEventListener('DOMContentLoaded', () => {

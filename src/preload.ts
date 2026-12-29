@@ -1,6 +1,8 @@
 import { contextBridge, ipcRenderer as ipc, webUtils } from 'electron'
-import type { Client } from './shared'
+import type { Client } from './shared/ipc.ts'
 const api: Client = {
+  errorLog: () => ipc.invoke('error-log', 'read'),
+  openErrorFolder: () => ipc.invoke('error-log', 'folder'),
   inbox: (command) => ipc.invoke('inbox', command),
   onInboxUpdate: (cb) => {
     ipc.on('inbox-update', (_, state) => cb(state))

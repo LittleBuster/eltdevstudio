@@ -140,7 +140,9 @@
         <div class="activity-log">
           <div class="activity-row">
             <i data-lucide="list-checks"></i><h3>Журнал MCP</h3>
-            <span id="activity-count"></span><span id="activity-target"></span>
+            <span id="activity-count"></span>
+            <button id="activity-errors" title="Журнал ошибок" aria-haspopup="dialog" aria-controls="error-log"><i data-lucide="file-warning"></i></button>
+            <span id="activity-target"></span>
           </div>
           <div id="activity-list" hidden>
             <table aria-label="Операции MCP, последние сверху"><tbody id="activity-rows"></tbody></table>
@@ -268,6 +270,7 @@
             <button id="codex-new" title="Новый чат"><i data-lucide="square-pen"></i></button>
             <button id="codex-account" title="Аккаунт ChatGPT"><i data-lucide="circle-user-round"></i></button>
           </div>
+          <button id="codex-errors" title="Журнал ошибок" aria-haspopup="dialog" aria-controls="error-log"><i data-lucide="file-warning"></i></button>
           <button id="codex-dock" title="Перенести Codex в основное окно" aria-pressed="false" aria-controls="codex-panel"><i data-lucide="panel-right-open"></i></button>
         </div>
         <div class="space"></div>
@@ -374,7 +377,7 @@
           <div class="cx-jump">
             <button id="codex-jump" title="К последнему сообщению" hidden><i data-lucide="arrow-down"></i></button>
           </div>
-          <div id="codex-work" role="status" hidden><i data-lucide="loader-circle"></i><span></span></div>
+          <div id="codex-work" role="status" hidden><i data-lucide="loader-circle"></i><span></span><progress max="100" aria-label="Передача MCP" hidden></progress></div>
           <div id="codex-attachment" hidden>
             <img alt="Прикреплённый снимок ВМ" draggable="false">
             <div><strong></strong><small></small></div>
@@ -522,8 +525,9 @@
           </div>
           <div class="mcp-line">
             <h3>Операции</h3><span id="mcp-log-count"></span><div class="space"></div>
-            <button id="mcp-refresh" title="Обновить журнал"><i data-lucide="refresh-cw"></i></button>
-            <button id="mcp-clear-log" title="Очистить журнал" disabled><i data-lucide="trash-2"></i></button>
+            <button id="mcp-errors" title="Журнал ошибок" aria-haspopup="dialog" aria-controls="error-log"><i data-lucide="file-warning"></i></button>
+            <button id="mcp-refresh" title="Обновить список операций"><i data-lucide="refresh-cw"></i></button>
+            <button id="mcp-clear-log" title="Очистить список операций" disabled><i data-lucide="trash-2"></i></button>
           </div>
           <div class="mcp-empty" id="mcp-no-log">
             <i data-lucide="scroll-text"></i>
@@ -1400,6 +1404,32 @@
       <button id="app-install" class="primary"><i data-lucide="refresh-cw"></i>Обновить и перезапустить</button>
     </div>
   </dialog>
+  <dialog class="mcp-dialog" id="error-log" aria-labelledby="error-title">
+    <div class="mcp-line mcp-dialog-head">
+      <i data-lucide="file-warning"></i><h2 id="error-title">Журнал ошибок</h2>
+      <div class="space"></div>
+      <button id="error-refresh" title="Обновить журнал ошибок"><i data-lucide="refresh-cw"></i></button>
+      <button id="error-close" title="Закрыть"><i data-lucide="x"></i></button>
+    </div>
+    <div class="mcp-line">
+      <label class="cx-search"><i data-lucide="search"></i>
+        <input id="error-search" type="search" aria-label="Поиск по ошибкам" placeholder="Поиск по операции или причине" autofocus>
+      </label>
+      <select id="error-source" aria-label="Источник ошибок">
+        <option value="">Все источники</option>
+        <option value="codex">Codex</option>
+        <option value="mcp">MCP</option>
+      </select>
+    </div>
+    <p id="error-warning" role="alert" hidden></p>
+    <div id="error-count" role="status"></div>
+    <ol id="error-entries" aria-label="Ошибки, последние сверху" tabindex="0"></ol>
+    <div id="error-empty" role="status">В журнале пока нет ошибок</div>
+    <div class="mcp-line mcp-dialog-foot">
+      <span id="error-directory"></span>
+      <button class="secondary" id="error-folder"><i data-lucide="folder-open"></i>Открыть папку</button>
+    </div>
+  </dialog>
   <dialog class="mcp-dialog" id="mcp-config-window" aria-labelledby="mcp-config-title">
     <div class="mcp-line mcp-dialog-head">
       <i data-lucide="square-terminal"></i>
@@ -1464,6 +1494,7 @@
     </details>
     <details>
       <summary>Проверка связи и безопасность</summary>
+      <p>Нажмите на красную строку в Codex или на статус «Ошибка» в журнале MCP, чтобы увидеть причину сбоя. В «Журнале ошибок» можно найти операцию по названию и открыть папку с записями на этом компьютере.</p>
       <p>Откройте «Связь» и проверьте обмен с Buffer512. Калибровка определяет размер пакетов и задержку. Данные попадают в буфер гостевой ОС. Во время обмена не копируйте текст на Ubuntu. Не передавайте ключи и пароли.</p>
       <p>Для передачи больших текстов и снимков проекта обновите Studio и Buffer512 на ВМ. Размер сообщения зависит от доступной памяти обеих программ. На медленном канале передавайте только изменения.</p>
       <p>При разрыве соединения проверьте журнал и состояние файлов на Ubuntu. Не повторяйте правки, пока не убедитесь, что предыдущая команда не была выполнена.</p>

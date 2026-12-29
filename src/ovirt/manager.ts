@@ -1,9 +1,9 @@
 import { createHash, randomUUID, X509Certificate } from 'node:crypto'
-import type { OvirtProfile, OvirtRequest, OvirtState, OvirtVm } from '../ovirt-api.ts'
+import type { OvirtProfile, OvirtRequest, OvirtState, OvirtVm } from './api.ts'
 import { OvirtClient } from './client.ts'
 import { OvirtProfiles, validateVmId } from './profiles.ts'
 import { inspectPeer, trustedFetch, UntrustedPeer, type OvirtTrust } from './tls.ts'
-import { parseVV } from '../vv.ts'
+import { parseVV } from '../vm/vv.ts'
 
 type Prepared = Awaited<ReturnType<OvirtProfiles['prepare']>>
 type Approval = { id: string; draft: Prepared; peer: OvirtTrust; timer: NodeJS.Timeout }

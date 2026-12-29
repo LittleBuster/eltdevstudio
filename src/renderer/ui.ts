@@ -9,6 +9,7 @@ import {
   Columns3,
   Crop,
   FileUp,
+  FileWarning,
   FolderOpen,
   Grid2x2,
   HardDriveUpload,
@@ -47,21 +48,22 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide'
-import { bridge, Viewer, type Session, type Stats, type Zoom, type Filter } from './viewer'
-import { sessionDisplay, type Display } from './session-display'
-import { listbox } from './listbox'
-import { panelResizer, panelTitles, readLayout, type Panel } from './panel'
-import { createActivityPanel } from './activity'
-import { createBufferPanel, bufferIcons } from './buffer'
-import { createCodexPanel, codexIcons } from './codex'
-import { createConnections } from './ovirt'
-import { createTftpPage } from './tftp'
-import { createValidatorPage, validatorIcons } from './validator'
-import { createMailPage, mailIcons } from './mail'
-import { createNotesPage, notesIcons } from './notes'
-import { createTerminalPage, terminalIcons } from './terminal'
-import type { FileTransfer } from '../shared'
-import { hostName, shiftCommandKey, commandKey, fullscreenKey } from './platform.ts'
+import { bridge, Viewer, type Session, type Stats, type Zoom, type Filter } from './vm/viewer.ts'
+import { sessionDisplay, type Display } from './vm/session-display.ts'
+import { listbox } from './shell/listbox.ts'
+import { panelResizer, panelTitles, readLayout, type Panel } from './shell/panel.ts'
+import { createActivityPanel } from './activity/activity.ts'
+import { createErrorLog } from './activity/error-log.ts'
+import { createBufferPanel, bufferIcons } from './buffer/buffer.ts'
+import { createCodexPanel, codexIcons } from './codex/codex.ts'
+import { createConnections } from './ovirt/ovirt.ts'
+import { createTftpPage } from './tftp/tftp.ts'
+import { createValidatorPage, validatorIcons } from './validator/validator.ts'
+import { createMailPage, mailIcons } from './mail/mail.ts'
+import { createNotesPage, notesIcons } from './notes/notes.ts'
+import { createTerminalPage, terminalIcons } from './terminal/terminal.ts'
+import type { FileTransfer } from '../shared/ipc.ts'
+import { hostName, shiftCommandKey, commandKey, fullscreenKey } from './shell/platform.ts'
 
 const el = (id: string) => document.getElementById(id)!
 const button = (id: string) => el(id) as HTMLButtonElement
@@ -146,6 +148,7 @@ createIcons({
     Columns3,
     Crop,
     FileUp,
+    FileWarning,
     FolderOpen,
     Grid2x2,
     HardDriveUpload,
@@ -205,6 +208,7 @@ el('notice').querySelector('button')!.onclick = () => {
 }
 
 let directTarget: string | undefined
+createErrorLog(bridge)
 const activity = createActivityPanel(bytes)
 const codex = createCodexPanel({
   bytes,

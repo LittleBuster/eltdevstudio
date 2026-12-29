@@ -1,6 +1,6 @@
 import { createHash, randomUUID, X509Certificate } from 'node:crypto'
-import { readPrivate, writePrivate } from '../private-file.ts'
-import type { OvirtDraft, OvirtProfile } from '../ovirt-api.ts'
+import { readPrivate, writePrivate } from '../shared/private-file.ts'
+import type { OvirtDraft, OvirtProfile } from './api.ts'
 import { isVmId, normalizeAddress } from './client.ts'
 import type { OvirtTrust } from './tls.ts'
 

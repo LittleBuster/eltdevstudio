@@ -1,4 +1,4 @@
-import { readPrivate, writePrivate } from '../private-file.ts'
+import { readPrivate, writePrivate } from '../shared/private-file.ts'
 import { normalizeOrigin, ValidatorError } from './client.ts'
 import type { MonitorSettings } from './monitor.ts'
 

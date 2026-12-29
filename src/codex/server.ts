@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { createInterface } from 'node:readline'
-import { bufferToolTimeoutSeconds } from '../buffer-config.ts'
+import { bufferToolTimeoutSeconds } from '../buffer/config.ts'
+import { errorReason } from '../diagnostics/error-reason.ts'
 
 export type Json = Record<string, any>
 export interface Server {
@@ -188,7 +189,7 @@ export function startServer(binary: string, paths: Profile, cb: Callbacks, scree
     if (!job) return
     queue.delete(m.id)
     if (m.error) {
-      const error = Error(String(m.error.message || 'Ошибка Codex').slice(0, 800))
+      const error = Error(errorReason(String(m.error.message || 'Ошибка Codex')).slice(0, 800))
       job.fail(Object.assign(error, { code: m.error.code }))
     } else job.finish(m.result ?? {})
   })

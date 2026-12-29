@@ -1,6 +1,6 @@
 import { lstat, mkdir, mkdtemp, readdir, rename, rm, rmdir, unlink } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join } from 'node:path'
-import type { RuntimeState } from '../codex-api.ts'
+import type { RuntimeState } from './api.ts'
 import {
   binaries,
   downloadRelease,

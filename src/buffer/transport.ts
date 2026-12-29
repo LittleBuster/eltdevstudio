@@ -3,11 +3,12 @@ import { chmodSync, lstatSync, mkdirSync, realpathSync, unlinkSync } from 'node:
 import { createConnection, createServer, type Socket } from 'node:net'
 import { join } from 'node:path'
 import { isUtf8 } from 'node:buffer'
-import { checkPipe, readPrivate, writePrivate } from '../private-file.ts'
-import { validInput } from '../vm-input.ts'
-import core, { type Call } from './core/index.cjs'
-import { maxMessageBytes } from './core/text-capacity.cjs'
-import { attachmentTool, maxScreenUrl, screenTool, validAttachmentArgs, vmInputTool, vmSpeedTestTool } from './screen.cjs'
+import { checkPipe, readPrivate, writePrivate } from '../shared/private-file.ts'
+import { validInput } from '../vm/vm-input.ts'
+import * as core from './core/index.ts'
+import { type Call } from './core/index.ts'
+import { maxMessageBytes } from './core/transfer/text-capacity.ts'
+import { attachmentTool, maxScreenUrl, screenTool, validAttachmentArgs, vmInputTool, vmSpeedTestTool } from './screen.ts'
 
 export { attachmentTool, screenTool, vmInputTool, vmSpeedTestTool }
 

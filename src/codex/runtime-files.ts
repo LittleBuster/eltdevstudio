@@ -96,7 +96,7 @@ export async function latestRelease(signal: AbortSignal): Promise<Release> {
     redirect: 'error',
     signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]),
   })
-  const chunks = []
+  const chunks: Uint8Array[] = []
   for await (const chunk of bytes(response, 2 * 1024 * 1024)) chunks.push(chunk)
   return parseRelease(JSON.parse(Buffer.concat(chunks).toString('utf8')))
 }

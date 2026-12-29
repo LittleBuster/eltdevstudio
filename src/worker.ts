@@ -1,8 +1,8 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { frameStream } from './frame-stream'
-import type { Options } from './vv'
-import type { FileProgress, Input, ServerEvent } from './shared'
+import { frameStream } from './vm/frame-stream.ts'
+import type { Options } from './vm/vv.ts'
+import type { FileProgress, Input, ServerEvent } from './shared/ipc.ts'
 type EngineEvent =
   | ServerEvent
   | { type: 'clipboard'; text: string; epoch: number }

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { lstatSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { ChatProject, ChatState, ChatThread, VmFolder } from '../codex-api.ts'
+import type { ChatProject, ChatState, ChatThread, VmFolder } from './api.ts'
 
 // The path is for display and identity checks only. Only Ubuntu can grant
 // access to a folder, and Studio selects it by its guest-issued ID.

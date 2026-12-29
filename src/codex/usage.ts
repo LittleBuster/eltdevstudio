@@ -1,4 +1,4 @@
-import type { ChatState } from '../codex-api.ts'
+import type { ChatState } from './api.ts'
 import type { Json, Server } from './server.ts'
 
 type Weekly = NonNullable<ChatState['weekly']>
