@@ -2,11 +2,13 @@
 // A separate, session-scoped grant for project changes. Each grant pins a
 // local root and a fresh public key. Reading a snapshot never creates a grant.
 const {randomBytes,generateKeyPairSync,createHash,sign}=require('node:crypto');
+const {maxMessageBytes:LIMIT}=require('./text-capacity.cjs');
 const {setTimeout:pause}=require('node:timers/promises');
 const {posix}=require('node:path');
 const {hasResult,summaryFor}=require('./dev-tools.cjs');
 const {cacheKey,makeCache,createMeter,decodeResult}=require('./session-transfer.cjs');
 const {decode,exchange,stop,mcpTimeout}=require('./mcp-link.cjs');
+const {measureSpeed}=require('./vm-speed.cjs');
 const nonce=()=>randomBytes(12).toString('base64url');
 const code=(id,key)=>String(createHash('sha256').update('B512 edits 1 '+id+' '+key)
   .digest().readUInt32BE(0)%100000000).padStart(8,'0');
@@ -131,8 +133,8 @@ function createEditClient(board,{store,indexMonitor,timing={}}){
     const q={v:1,n:s.n+1,nonce:nonce(),name,args};
     if(previous)q.base=previous.digest;
     const data=signed(s,q);
-    if(Buffer.byteLength(data)>65536)throw Error('Размер запроса с параметрами больше 64 КиБ.');
-    const signal=AbortSignal.any([abort,AbortSignal.timeout(timing.total??230000)]);
+    if(Buffer.byteLength(data)>LIMIT)throw Error('Недостаточно памяти для передачи запроса. Раздели изменения на части.');
+    const signal=timing.total===undefined?abort:AbortSignal.any([abort,AbortSignal.timeout(timing.total)]);
     const ctx={id:s.id,board,signal,timing:{wait:mcpTimeout,...timing},store,platform:'darwin',op:'change',connected:true,meter:s.meter};
     let sent=false,receipt;
     try{
@@ -212,7 +214,12 @@ function createEditClient(board,{store,indexMonitor,timing={}}){
     if(!automatic()||!grant.monitor||grant.pending||grant.switching)return 'skipped';
     return grant.monitor.heartbeat(signal);
   }
-  return {call,close:clear,revoke,accept,heartbeat,access:()=>grant?.access,owns:id=>!!grant&&grant.id===id,
+  async function speedTest(signal,report){
+    if(!grant)throw Error('Для теста скорости нужна активная сессия Buffer512 на ВМ.');
+    if(grant.pending||grant.switching)throw Error('Дождитесь восстановления сессии Buffer512.');
+    return JSON.stringify(await measureSpeed(board,grant,signal,report,timing));
+  }
+  return {call,close:clear,revoke,accept,heartbeat,speedTest,access:()=>grant?.access,owns:id=>!!grant&&grant.id===id,
     suspend:()=>grant?.monitor?.suspend(),resume:()=>{if(!grant?.switching)grant?.monitor?.resume()},
     active:()=>!!grant,status:()=>automatic()?autoStatus():grant?
     'Ключ MCP действует до завершения сессии. Доступ возможен только при включённой сессии Ubuntu.':

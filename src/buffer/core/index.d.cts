@@ -30,6 +30,7 @@ export type SessionClient = Call & {
   owns(id: string): boolean
   accept(frame: string): boolean
   heartbeat(signal: AbortSignal): Promise<'alive' | 'missed' | 'skipped'>
+  speedTest(signal: AbortSignal, report: (text: string) => void): Promise<string>
   folders(signal: AbortSignal): Promise<{
     active: string
     folders: Array<{ id: string; path: string; git: boolean }>

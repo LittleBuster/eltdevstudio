@@ -788,7 +788,16 @@ async function restoreTftp(): Promise<StartupResult> {
   // The service serializes this request behind restoring the saved folder
   // and binding the socket, including any errors from the OS.
   const state = await service.request({ action: 'state' })
-  if (tftp === service) emit('tftp-state', state)
+  if (tftp !== service || !ready) return 'skipped'
+  emit('tftp-state', state)
+  // Monitoring uses the restored folder even with the UDP listener stopped.
+  // Start it without waiting for the user to open the tab or delaying the splash.
+  const client = validatorService(service)
+  void client.request({ action: 'state' }).then(view => {
+    if (client === validator) emit('validator-state', view)
+  }).catch(() => {
+    if (client === validator) startupProblem('Не удалось восстановить состояние Валидатора.')
+  })
   if (state.error) {
     startupProblem('TFTP · ' + state.error)
     return 'warning'
@@ -963,6 +972,26 @@ function inboxService() {
   return inbox ??= createInbox({
     settings: join(app.getPath('userData'), 'inbox.json'),
     storage,
+    async chooseSave(name) {
+      if (!win || picking) return
+      picking = true
+      try {
+        const result = await dialog.showSaveDialog(win, {
+          title: 'Сохранить вложение',
+          defaultPath: join(app.getPath('downloads'), name),
+          buttonLabel: 'Сохранить',
+          properties: ['createDirectory', 'showOverwriteConfirmation'],
+        })
+        if (!result.canceled) return result.filePath
+      } finally {
+        picking = false
+      }
+    },
+    async preview(path, name) {
+      if (!win || win.isDestroyed()) throw Error()
+      if (macOS) win.previewFile(path, name)
+      else if (await shell.openPath(path)) throw Error()
+    },
     updated: state => emit('inbox-update', state),
     ...inboxAlerts(Notification, (id, uid) => {
       if (!ready || !win || win.isDestroyed()) return
@@ -1033,15 +1062,10 @@ ipcMain.handle('mail', (event, cmd) => {
   })
   return mail.request(cmd)
 })
-ipcMain.handle('validator', async (event, cmd) => {
-  if (!ready || !win || event.sender !== win.webContents || event.senderFrame !== event.sender.mainFrame)
-    throw Error('Недоступный запрос валидатора.')
+function validatorService(service: ReturnType<typeof createTftp>) {
   if (!validator) {
-    const service = (tftp ??= tftpService())
-    await service.request({ action: 'state' })
-    if (tftp !== service || !ready) throw Error('Окно закрыто.')
     const alerts = desktopAlerts(Notification, alertFailed)
-    validator ??= createValidator({
+    validator = createValidator({
       settings: join(app.getPath('userData'), 'validator.json'),
       storage,
       notify(name, folder) {
@@ -1069,9 +1093,18 @@ ipcMain.handle('validator', async (event, cmd) => {
       emit: (state) => emit('validator-state', state),
     })
   }
+  return validator
+}
+ipcMain.handle('validator', async (event, cmd) => {
+  if (!ready || !win || event.sender !== win.webContents || event.senderFrame !== event.sender.mainFrame)
+    throw Error('Недоступный запрос валидатора.')
+  const service = (tftp ??= tftpService())
+  if (!validator) await service.request({ action: 'state' })
+  if (tftp !== service || !ready) throw Error('Окно закрыто.')
+  const client = validatorService(service)
   if (cmd?.action === 'notifications' && cmd.enabled === true && !Notification.isSupported())
-    return { ...await validator.request({ action: 'state' }), error: alertsUnavailable }
-  return validator.request(cmd)
+    return { ...await client.request({ action: 'state' }), error: alertsUnavailable }
+  return client.request(cmd)
 })
 ipcMain.handle('tftp', async (event, cmd) => {
   if (!win || event.sender !== win.webContents || event.senderFrame !== event.sender.mainFrame ||

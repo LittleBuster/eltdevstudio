@@ -63,7 +63,7 @@ const sessionLabel={
   copy_file:'Скопировать файл без перезаписи',append_file:'Дописать текст в конец файла',
   edit_lines:'Изменить строки файла'
 };
-const fragment={type:'string',maxLength:32768,description:'Текст UTF-8 до 32 КиБ с переводами строк LF.'};
+const fragment={type:'string',description:'Текст UTF-8 с переводами строк LF.'};
 const sha256=/^[0-9a-fA-F]{64}$/;
 function changeTool(name,label,sessionOnly){
   const properties={path:{...pathArg,description:'Относительный путь в выбранной папке Ubuntu.'}};
@@ -103,9 +103,9 @@ function validateChange(name,args){
       if(!Number.isSafeInteger(value)||value<rule.minimum||value>rule.maximum)throw Error('Проверь номер строки.');
     }else if(field==='expected_sha256'){
       if(typeof value!=='string'||!sha256.test(value))throw Error('Укажи SHA-256 исходного текста из 64 шестнадцатеричных цифр.');
-    }else if(typeof value!=='string'||!value.isWellFormed()||Buffer.byteLength(value)>32768||
+    }else if(typeof value!=='string'||!value.isWellFormed()||
       (rule.minLength&&!value)||/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value.replace(/[\n\t]/g,'')))
-      throw Error('Укажи текст UTF-8 до 32 КиБ с переводами строк LF.');
+      throw Error('Укажи текст UTF-8 с переводами строк LF.');
   }
   if(name==='edit_lines'&&args.end_line<args.start_line-1)throw Error('Проверь диапазон строк.');
   if(args.path===args.new_path||name==='edit_file'&&args.old_text===args.new_text||

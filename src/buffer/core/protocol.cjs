@@ -7,32 +7,35 @@ const {setTimeout: delay} = require('node:timers/promises');
 const digest = data => createHash('sha256').update(data).digest('base64url');
 const token = () => randomBytes(9).toString('base64url');
 const transferTimeout=message=>Object.assign(Error(message),{code:'ETIMEDOUT'});
-const LIMIT=256*1024, SIZE=432;
-// Tag, session ID, separators and up to four digits for the part number.
-const payloadSize=packet=>4*Math.floor((packet-38)/4);
-const MIN_SIZE=payloadSize(112), MAX_SIZE=payloadSize(4096);
+const {maxMessageBytes:LIMIT}=require('./text-capacity.cjs');
+const SIZE=432;
+const payloadSize=(packet,digits=4)=>4*Math.floor((packet-34-digits)/4);
+const MIN_SIZE=payloadSize(112,8), MAX_SIZE=payloadSize(4096);
 // Leave space for raw deflate overhead, even on incompressible input.
 const encodedBound=bytes=>Math.ceil((bytes+64+Math.ceil(bytes/256))*4/3);
 const maxPackets=bytes=>Math.ceil(encodedBound(bytes)/MIN_SIZE);
-const hello=/^C512 S ([-_A-Za-z0-9]{12}) ([1-9]\d{0,3}) ([1-9]\d{0,5}) ([-_A-Za-z0-9]{43})$/;
-const dataFrame=new RegExp('^C512 D ([-_A-Za-z0-9]{12}) ([1-9]\\d{0,3}) ([-_A-Za-z0-9]{1,'+MAX_SIZE+'}) ([-_A-Za-z0-9]{12})$');
+const hello=/^C512 S ([-_A-Za-z0-9]{12}) ([1-9]\d{0,7}) ([1-9]\d{0,8}) ([-_A-Za-z0-9]{43})$/;
+const dataFrame=new RegExp('^C512 D ([-_A-Za-z0-9]{12}) ([1-9]\\d{0,7}) ([-_A-Za-z0-9]{1,'+MAX_SIZE+'}) ([-_A-Za-z0-9]{12})$');
 function validPart(size,i,count,width,bytes) {
   if(size<1 || size>MAX_SIZE || i<1 || i>count)return false;
-  if(count>1 && (width<MIN_SIZE || width>MAX_SIZE || width%4))return false;
+  if(count>1 && (width<(count>9999?MIN_SIZE:payloadSize(112)) || width>MAX_SIZE || width%4))return false;
   const beforeLast=(count-1)*width;
   if(i<count)return size===width && beforeLast+2<=encodedBound(bytes);
   return size<=width && size%4!==1 && beforeLast+size<=encodedBound(bytes);
 }
 function checkText(text) {
-  if(typeof text !== 'string'||!text||text.includes('\0')||Buffer.from(text).toString('utf8')!==text) throw Error('Нужен непустой текст в UTF-8 без нулевых символов.');
-  if(Buffer.byteLength(text)>LIMIT) throw Error('За один раз можно передать до 256 КиБ текста.');
+  if(typeof text !== 'string'||!text||text.includes('\0')||!text.isWellFormed()) throw Error('Нужен непустой текст в UTF-8 без нулевых символов.');
+  if(Buffer.byteLength(text)>LIMIT) throw Error('Недостаточно памяти для передачи одним сообщением. Раздели текст на части.');
 }
 function encode(text,maxPacket=512) {
   checkText(text);
   if(!Number.isInteger(maxPacket)||maxPacket<112||maxPacket>4096)throw Error('Размер пакета должен быть от 112 до 4096 байт.');
-  const size=arguments[1]===undefined?SIZE:payloadSize(maxPacket);
+  let size=arguments[1]===undefined?SIZE:payloadSize(maxPacket);
   const bytes=Buffer.from(text);
   const encoded=deflateRawSync(bytes).toString('base64url');
+  // Keep the original framing for small transfers. Reserve up to eight
+  // sequence digits when a large message needs more than 9999 packets.
+  if(encoded.length>9999*size)size=Math.min(size,payloadSize(maxPacket,8));
   const chunks=[];
   for(let offset=0;offset<encoded.length;offset+=size)chunks.push(encoded.slice(offset,offset+size));
   const id=token();

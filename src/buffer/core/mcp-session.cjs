@@ -1,5 +1,6 @@
 'use strict';
 const {randomBytes}=require('node:crypto');
+const {maxMessageBytes}=require('./text-capacity.cjs');
 const {setTimeout:pause}=require('node:timers/promises');
 const {createClient,exchange,stop,decode,mcpTimeout}=require('./mcp-link.cjs');
 const {validate,sessionTools,sessionChanges}=require('./mcp-tools.cjs');
@@ -49,7 +50,8 @@ function createSessionClient(board,options={}){
   }
   async function accept(op,abort,report){
     // Leave time for the handshake and final receipt after a late invitation.
-    const signal=AbortSignal.any([abort,AbortSignal.timeout(timing.total??(op==='check'?mcpTimeout+35000:230000))]);
+    const timeout=timing.total??(op==='check'?mcpTimeout+35000:null);
+    const signal=timeout===null?abort:AbortSignal.any([abort,AbortSignal.timeout(timeout)]);
     const ctx={board,store,platform:'darwin',timing,op,signal};
     const nonce=token();
     const receipt=(ok,stored=false)=>exchange(ctx,'K512',JSON.stringify({v:1,nonce,ok,stored}));
@@ -61,7 +63,7 @@ function createSessionClient(board,options={}){
       report(check?'Ожидаю ответ приложения Ubuntu…':'Принимаю снимок проекта…');
       const fields=['op','nonce','version'];
       if(!check)fields.push('saved','files');
-      const reply=decode(await exchange(ctx,'J512'),fields,check?512:200000);
+      const reply=decode(await exchange(ctx,'J512'),fields,check?512:maxMessageBytes);
       if(reply.op!==op||reply.nonce!==nonce||!validVersion(reply.version))throw mismatch();
       contact(reply.version);
       if(check){
@@ -118,7 +120,9 @@ function createSessionClient(board,options={}){
       if(abort.aborted)throw Error('Запрос отменён.');
       const sessionTool=sessionTools.some(t=>t.name===name);
       let result;
-      if(studio||name==='start_edit_session'||name==='end_edit_session'||hasResult(name)||sessionChanges.some(t=>t.name===name)||
+      if(studio&&name==='vm_speed_test'){
+        result=await edits.speedTest(abort,report);
+      }else if(studio||name==='start_edit_session'||name==='end_edit_session'||hasResult(name)||sessionChanges.some(t=>t.name===name)||
           (isChange(name)&&(edits.active()||options.sessionEditsOnly))){
         result=await edits.call(name,args,abort,report,event);
       }else if(isChange(name)){
@@ -162,7 +166,7 @@ function createSessionClient(board,options={}){
     }
   }
   // Studio controls and signed tool calls share one register and one grant.
-  // Only these two local methods can route private controls to the edit client.
+  // Only local methods can route private controls to the edit client.
   let queue;
   function enqueue(task){
     const result=queue?queue.then(task):task();
@@ -176,6 +180,7 @@ function createSessionClient(board,options={}){
   }
   call.folders=signal=>enqueue(()=>invoke('__studio_folders',{},signal,undefined,true));
   call.selectFolder=(id,signal)=>enqueue(()=>invoke('__studio_select',{id},signal,undefined,true));
+  call.speedTest=(signal,report)=>enqueue(()=>invoke('vm_speed_test',{},signal,report,true));
   call.active=edits.active;
   call.access=edits.access;
   call.owns=edits.owns;

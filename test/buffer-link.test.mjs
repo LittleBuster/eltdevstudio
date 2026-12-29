@@ -133,6 +133,40 @@ test('auto discovery pairs before Codex, then grants the signed session to one c
   assert.equal(frames.length, sent, 'FIND must stop while connected')
 })
 
+test('only an embedded speed request can wait for discovery, and it stays on the original VM', async t => {
+  const { host, guest, frames, bindings, cleanup, peer } = fixture(t, fastAuto)
+  host.available('alpha')
+  await assert.rejects(peer()('vm_speed_test'), /встроенном Codex/)
+  const chat = host.createPeer({ ...modes, embedded: true })
+  cleanup.push(chat.close)
+  const messages = []
+  const pending = chat.call('vm_speed_test', {}, AbortSignal.timeout(3000), (m) => messages.push(m))
+  assert.match(messages[0], /подключение Buffer512/)
+  await offer(guest('alpha'), firstId)
+  await until(() => frames.some(({ text }) => text.startsWith('B512 SPEED? ')))
+  host.lost('alpha')
+  host.available('beta')
+  await assert.rejects(pending, /отменён|завершён/)
+  assert.deepEqual(bindings, ['alpha', null, 'beta'])
+  assert.ok(frames.every(({ text, id }) => !text.startsWith('B512 SPEED? ') || id === 'alpha'))
+})
+
+test('embedded edits without a session never start a one-off guest transfer', async t => {
+  const { host, request, frames, cleanup } = fixture(t)
+  await request('connect', { id: 'alpha' })
+  const chat = host.createPeer({ ...modes, embedded: true })
+  cleanup.push(chat.close)
+  const messages = []
+  await assert.rejects(
+    chat.call('create_file', { path: 'main.c', content: 'int value;' }, AbortSignal.timeout(1000), (m) =>
+      messages.push(m),
+    ),
+    /start_edit_session/,
+  )
+  assert.deepEqual(messages, [])
+  assert.deepEqual(frames, [])
+})
+
 test('auto reconnect handles STOP, fresh EDIT after a crash, and ignores stale receipts and other VMs', async t => {
   const { host, request, peer, guest, frames } = fixture(t, fastAuto)
   const first = peer()

@@ -17,6 +17,17 @@ const date = new Intl.DateTimeFormat('ru-RU', {
 const time = new Intl.DateTimeFormat('ru-RU', { timeStyle: 'medium' })
 const results = { done: 'Готово', error: 'Ошибка', cancelled: 'Отменено', active: 'В работе' }
 const label = (op: TftpOperation) => (op.direction === 'read' ? 'Отправка на ' : 'Приём от ') + op.peer
+const blockReasons = {
+  default: 'Клиент не указал размер блока',
+  requested: 'Размер задал клиент',
+  fallback: 'Нет подтверждения параметров',
+}
+function transferDetails(op: TftpOperation) {
+  if (!op.download) return op.message
+  const { blockSize, windowSize, blockReason } = op.download
+  const details = op.message || 'Блок ' + blockSize + ' Б' + (windowSize > 1 ? ' · окно ' + windowSize : '')
+  return blockReason ? details + ' · ' + blockReasons[blockReason] : details
+}
 const arrow = (op: TftpOperation) => icon(op.direction === 'read' ? ArrowUpRight : ArrowDownLeft)
 
 export function createTftpPage(bytes: (n: number) => string, closeMenus: () => void) {
@@ -159,8 +170,11 @@ export function createTftpPage(bytes: (n: number) => string, closeMenus: () => v
         el('active').append(row)
         rows.set(op.id, row)
       }
-      const rate = (op.bytes * 1000) / Math.max(100, Date.now() - op.start)
+      const rate = (op.bytes * 1000) / Math.max(100, Date.now() - (op.download?.start ?? op.start))
       speed += rate
+      const description = row.querySelector('.tf-transfer-bottom span:first-child')!
+      description.textContent = [label(op), transferDetails(op)].filter(Boolean).join(' · ')
+      description.setAttribute('title', description.textContent)
       const bar = row.querySelector('progress')!
       if (op.total != null) bar.value = op.total ? Math.min(op.bytes / op.total, 1) : 0
       row.querySelector('b')!.textContent = bar.position < 0 ? 'Приём' : Math.floor(100 * bar.position) + ' %'
@@ -185,8 +199,11 @@ export function createTftpPage(bytes: (n: number) => string, closeMenus: () => v
       const name = node('div', 'tf-file')
       name.append(arrow(op), node('span', '', op.name))
       cell.append(name)
+      const details = transferDetails(op)
+      if (details && (op.message || op.download?.blockReason) && (op.status === 'error' || op.status === 'done'))
+        cell.append(node('div', 'tf-log-message', details))
       const status = node('td', '', results[op.status])
-      row.title = [op.name, label(op), bytes(op.bytes), op.message].filter(Boolean).join(' · ')
+      row.title = [op.name, label(op), bytes(op.bytes), details].filter(Boolean).join(' · ')
       row.append(
         node('td', '', time.format(op.start)),
         cell,

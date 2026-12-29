@@ -1,6 +1,6 @@
-import { createElement, Bell, Folder, Inbox, Pencil, Paperclip } from 'lucide'
+import { createElement, Bell, Download, File, FileText, Folder, Inbox, Pencil } from 'lucide'
 import { fold } from '../mail-api'
-import type { InboxCommand, InboxState, MailFolder, InboxItem } from '../mail-api'
+import type { InboxBody, InboxCommand, InboxState, MailFolder, InboxItem } from '../mail-api'
 import { node } from './codex-content'
 
 const el = (id: string) => document.getElementById('mail-' + id)!
@@ -10,7 +10,7 @@ const clock = new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-dig
 const day = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short' })
 const full = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeStyle: 'short' })
 
-export function inboxView(request: (cmd: InboxCommand) => Promise<void>) {
+export function inboxView(request: (cmd: InboxCommand) => Promise<void>, bytes: (n: number) => string) {
   const dialog = el('folder-dialog') as HTMLDialogElement
   const query = field('query')
   const name = field('folder-name')
@@ -121,6 +121,38 @@ export function inboxView(request: (cmd: InboxCommand) => Promise<void>) {
     else folders.append(node('p', '', 'Создайте папку для писем с похожей темой.'))
   }
 
+  function drawFiles({ uid, files }: InboxBody) {
+    const list = el('read-files')
+    list.hidden = !files.length
+    list.replaceChildren(...files.map(({ id, name, size, canOpen }) => {
+      const row = node('div', 'mail-attachment')
+      const main = node('button', 'mail-attachment-file')
+      const info = node('span')
+      const filename = node('bdi')
+      // Ellipsize only the stem so the file type remains visible on narrow cards.
+      const suffix = name.match(/\.[a-z0-9]{1,10}$/i)?.[0] ?? ''
+      filename.append(node('span', '', name.slice(0, name.length - suffix.length)), suffix)
+      const length = bytes(size)
+      const label = canOpen ? 'Открыть' : 'Сохранить'
+      const save = () => void request({ action: 'saveAttachment', uid, id })
+      info.append(filename, node('small', '', length + ' · ' + label))
+      main.append(createElement(canOpen ? FileText : File), info)
+      main.title = label + ' «' + name + '»'
+      main.setAttribute('aria-label', main.title + ', ' + length)
+      main.onclick = canOpen ? () => void request({ action: 'openAttachment', uid, id }) : save
+      row.append(main)
+      if (canOpen) {
+        const download = node('button', 'mail-attachment-save')
+        download.append(createElement(Download))
+        download.title = 'Сохранить «' + name + '»'
+        download.setAttribute('aria-label', download.title)
+        download.onclick = save
+        row.append(download)
+      } else main.append(createElement(Download))
+      return row
+    }))
+  }
+
   function drawBody(item?: InboxItem) {
     const body = state.body
     const show = !!item && !!body && item.uid === body.uid
@@ -131,9 +163,7 @@ export function inboxView(request: (cmd: InboxCommand) => Promise<void>) {
     el('author').textContent = item.from || item.address || 'Отправитель не указан'
     el('read-address').textContent = item.from !== item.address ? item.address : ''
     el('date').textContent = item.date ? full.format(item.date) : ''
-    const files = el('read-files')
-    files.hidden = !body.files.length
-    files.replaceChildren(createElement(Paperclip), node('span', '', body.files.join(' · ')))
+    drawFiles(body)
     if (el('body').textContent !== body.text) {
       el('body').textContent = body.text || 'Нет текста письма.'
       el('reader').scrollTop = 0

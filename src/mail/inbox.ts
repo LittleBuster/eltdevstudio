@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto'
-import { fold, type InboxAccount, type InboxBatch, type InboxBody, type InboxCommand, type InboxItem,
+import { fold, type InboxAccount, type InboxBatch, type InboxCommand, type InboxItem,
   type InboxState, type MailCertificate, type MailFolder } from '../mail-api.ts'
+import { attachmentPreviews, saveAttachment, type FileActions } from './attachments.ts'
 import { accountStore, credentials, validHeader, type Vault } from './config.ts'
-import { imap, LoginRejected, type InboxProfile } from './imap.ts'
+import { imap, LoginRejected, type InboxProfile, type ReceivedMessage } from './imap.ts'
 import { CertificateRequired, MailError } from './transport.ts'
 
-type Options = {
+type Options = FileActions & {
   settings: string
   storage: Vault
   transport?: typeof imap
@@ -65,7 +66,8 @@ export function createInbox(options: Options) {
   let saved = false
   let folders: MailFolder[] = []
   let list: InboxBatch | undefined
-  let body: InboxBody | undefined
+  const previews = attachmentPreviews()
+  let message: ReceivedMessage | undefined
   let updated: number | undefined
   let loadError: string | undefined
   let busy = false
@@ -88,8 +90,15 @@ export function createInbox(options: Options) {
     return {
       account: current && { host: current.host, port: current.port, login: current.login },
       saved, fingerprint: current?.pin, certificate: pending && { ...pending.certificate },
-      folders, items: list?.items ?? [], more: list?.more ?? false, body, updated, error,
+      folders, items: list?.items ?? [], more: list?.more ?? false, updated, error,
+      // Only metadata crosses IPC. Save and preview use the original decoded bytes.
+      body: message && { uid: message.uid, text: message.text, files: message.files.map(f => ({ ...f.info })) },
     }
+  }
+
+  function setMessage(next?: ReceivedMessage) {
+    previews.clear()
+    message = next
   }
 
   function reset() {
@@ -97,7 +106,8 @@ export function createInbox(options: Options) {
     options.dismiss?.()
     latestUid = 0
     paused = undefined
-    pending = current = list = body = updated = loadError = undefined
+    setMessage()
+    pending = current = list = updated = loadError = undefined
     folders = []
     saved = false
   }
@@ -178,11 +188,11 @@ export function createInbox(options: Options) {
         arrivals(response)
         schedule()
       }
-      if (list?.validity !== response.validity) body = undefined
+      if (list?.validity !== response.validity) setMessage()
       list = merge(list, response, query.action === 'list' && !!query.before)
-      if (body && !list.items.some(item => item.uid === body?.uid)) body = undefined
+      if (message && !list.items.some(item => item.uid === message?.uid)) setMessage()
       updated = Date.now()
-    } else body = response
+    } else setMessage(response)
     return state()
   }
 
@@ -255,12 +265,26 @@ export function createInbox(options: Options) {
       } else if (cmd.action === 'read') {
         if (!list?.items.some(item => item.uid === cmd.uid)) return state('Обновите список входящих писем.')
         return await exchange(current, saved, { action: 'read', uid: cmd.uid, validity: list.validity })
+      } else if (cmd.action === 'saveAttachment' || cmd.action === 'openAttachment') {
+        const file = message && message.uid === cmd.uid && message.files.find(f => f.info.id === cmd.id)
+        if (!file) return state('Вложение недоступно. Откройте письмо заново.')
+        if (cmd.action === 'openAttachment') {
+          await previews.show(file, options.preview, signal)
+        } else {
+          const path = await options.chooseSave(file.info.name)
+          if (!path) return state()
+          await saveAttachment(path, file.content, signal)
+          return { ...state(), notice: 'Вложение сохранено.' }
+        }
       } else if (cmd.action === 'folder' || cmd.action === 'deleteFolder') {
         await updateFolders(cmd, current)
       } else return state(invalid)
       return state()
     } catch (e) {
-      return state(e instanceof MailError ? e.message : 'Не удалось выполнить операцию IMAP.')
+      if (e instanceof MailError) return state(e.message)
+      if (cmd.action === 'openAttachment') return state('Не удалось открыть вложение. Попробуйте сохранить файл.')
+      if (cmd.action === 'saveAttachment') return state('Не удалось сохранить вложение. Проверьте доступ к папке.')
+      return state('Не удалось выполнить операцию IMAP.')
     } finally {
       busy = false
     }

@@ -54,7 +54,7 @@ function createIndexMonitor(parent){
     const owner=randomUUID(),pid=process.pid;
     if(!save('index.json',{owner,pid,status:null}))return;
     const lifetime=new AbortController(),signal=lifetime.signal;
-    let timer,pending,last='',sequence=0,done=false,paused=true,replyPrefix='';
+    let timer,pending,last='',lateReply='',sequence=0,done=false,paused=true,replyPrefix='';
     const current=()=>!signal.aborted&&read('index.json')?.owner===owner;
     function publish(value){
       const status=counters(value);
@@ -82,9 +82,12 @@ function createIndexMonitor(parent){
       if(!current())return 'skipped';
       // Do not overwrite text copied by the user or another client's frames.
       const cancel=abort?AbortSignal.any([signal,abort]):signal;
-      const line=(await board.read(512,cancel)).trim();
+      // An interrupted speed probe can still be on the register, or its
+      // exact, precomputed reply may arrive just after cancellation.
+      const line=(await board.read(Math.max(512,last.length,lateReply.length),cancel)).trim();
       if(cancel.aborted||paused||(lease&&lease.until<=Date.now()))return 'skipped';
-      if(!last||line!==last)return consume(line);
+      if(!last||(line!==last&&(!lateReply||line!==lateReply)))return consume(line);
+      lateReply='';
       const nonce=randomBytes(12).toString('base64url');
       const request='B512 INDEX? '+grant.id+' '+(++sequence)+' '+nonce;
       const signed=request+' '+sign(null,Buffer.from(request),grant.privateKey).toString('base64url');
@@ -132,7 +135,7 @@ function createIndexMonitor(parent){
     }
     return {publish,suspend,heartbeat,
       resume(){paused=false;schedule()},
-      frame(line){last=line;replyPrefix='';done=false},
+      frame(line,expected=''){last=line??'';lateReply=expected;replyPrefix='';done=false},
       close(){clearTimeout(timer);if(current())save('index.json',null);lifetime.abort()}
     };
   }

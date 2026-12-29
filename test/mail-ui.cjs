@@ -45,6 +45,11 @@ const messages = [
 const password = 'fake-mail-test-secret'
 const report = 'Проверка завершена.\n\nСтенд MES-12 прошёл все тесты. Подробный отчёт во вложении.'
 const attachment = { id: 'report', name: 'MES-12.log', size: 84592 }
+const incoming = [
+  { ...attachment, canOpen: true },
+  { id: 'pdf', name: 'Протокол испытаний стенда MES-12 — сборка 2.6.1.pdf', size: 1258291, canOpen: true },
+  { id: 'bin', name: 'MES-12-2.6.1.bin', size: 8388608, canOpen: false },
+]
 const recipient = 'team@example.org', hidden = 'qa@example.org'
 
 app.once('browser-window-created', (_, win) => {
@@ -72,8 +77,12 @@ app.once('browser-window-created', (_, win) => {
         inbox.items = [{ ...messages[0], uid: 129, subject: 'НОВАЯ СБОРКА', date: Date.now() }, ...messages]
         break
       case 'read':
-        inbox.body = { uid: cmd.uid, files: [attachment.name], text: report + '\n\n<build> 2.6.1 </build>' }
+        inbox.body = { uid: cmd.uid, files: cmd.uid === 128 ? incoming : [], text: report + '\n\n<build> 2.6.1 </build>' }
         break
+      case 'openAttachment':
+        return cmd.id === 'pdf' ? { ...inbox, error: 'Ошибка открытия вложения.' } : inbox
+      case 'saveAttachment':
+        return cmd.id === 'bin' ? inbox : { ...inbox, notice: 'Вложение сохранено.' }
       default: throw Error(cmd.action)
     }
     return inbox
@@ -137,6 +146,10 @@ app.once('browser-window-created', (_, win) => {
     await until('innerWidth === 920')
     await capture(id + '-narrow')
     assert.ok(await js("['header','#mail-page','#mail-" + id + "'].every(s => $(s).scrollWidth <= $(s).clientWidth + 1)"))
+    if (id === 'inbox') {
+      assert.ok(await js("['#mail-reader','#mail-read-files','.mail-attachment'].every(s => $(s).scrollWidth <= $(s).clientWidth + 1)"))
+      assert.ok(await js("Array.from(document.querySelectorAll('.mail-attachment button')).every(b => b.checkVisibility() && b.getAttribute('aria-label'))"))
+    }
     win.setContentSize(1360, 800)
     await until('innerWidth > 920')
   }
@@ -181,6 +194,20 @@ app.once('browser-window-created', (_, win) => {
       assert.ok(await js("$('#mail-body').textContent.includes('<build>') && !$('#mail-body').children.length"))
       await capture('inbox')
       await narrow('inbox')
+      assert.equal(await js("document.querySelectorAll('.mail-attachment').length"), 3)
+      assert.equal(await js("$('.mail-attachment:nth-child(2) bdi').textContent"), incoming[1].name)
+      assert.match(await js("$('.mail-attachment small').textContent"), /КиБ/)
+      await click('.mail-attachment bdi')
+      assert.deepEqual(actions.at(-1), { action: 'openAttachment', uid: 128, id: 'report' })
+      await click('.mail-attachment:nth-child(2) .mail-attachment-file')
+      assert.deepEqual(actions.at(-1), { action: 'openAttachment', uid: 128, id: 'pdf' })
+      assert.equal(await js("$('#mail-notice.mail-error').textContent"), 'Ошибка открытия вложения.')
+      await click('.mail-attachment:nth-child(2) .mail-attachment-save')
+      assert.deepEqual(actions.at(-1), { action: 'saveAttachment', uid: 128, id: 'pdf' })
+      assert.equal(await js("$('#mail-notice:not(.mail-error)').textContent"), 'Вложение сохранено.')
+      await click('.mail-attachment:last-child bdi')
+      assert.deepEqual(actions.at(-1), { action: 'saveAttachment', uid: 128, id: 'bin' })
+      assert.ok(await js("$('#mail-notice').hidden && $('#mail-message').checkVisibility()"))
       await input('query', 'ALEX')
       assert.deepEqual(await uids(), [126])
       await input('query', '')
@@ -223,6 +250,7 @@ app.once('browser-window-created', (_, win) => {
       wc.send('inbox-open', 'rule', 130)
       await until("$('#mail-message').checkVisibility() && $('#mail-read-subject').textContent === 'Сборка MES · 2.6.2'")
       assert.deepEqual(actions.at(-1), { action: 'read', uid: 130 })
+      assert.ok(await js("$('#mail-read-files').hidden && !$('#mail-read-files').children.length"))
       assert.equal(await value('query'), '')
       assert.deepEqual(await uids(), [130, 129, 128, 126, 124, 121])
       const pencil = '.mail-folder button[aria-label]'
@@ -258,7 +286,7 @@ app.once('browser-window-created', (_, win) => {
       assert.equal(await value('text'), '')
       assert.ok(await js("$('#mail-files').hidden && $('#mail-send').disabled"))
       assert.deepEqual(errors, [])
-      console.log('IMAP folders, notification settings, trust, messages and SMTP draft, attachments and Bcc retry passed')
+      console.log('IMAP folders, notification settings, trust, attachment actions and SMTP draft, attachments and Bcc retry passed')
       app.quit()
     } catch (e) {
       console.error(e, errors)

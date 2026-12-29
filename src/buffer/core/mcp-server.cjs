@@ -1,6 +1,7 @@
 'use strict';
+const {maxMessageBytes:LIMIT}=require('./text-capacity.cjs');
 const {isUtf8}=require('node:buffer');
-const {attachmentTool,parseScreen,screenTool,validAttachmentArgs,validInput,vmInputTool}=require('../screen.cjs');
+const {attachmentTool,parseScreen,screenTool,validAttachmentArgs,validInput,vmInputTool,vmSpeedTestTool}=require('../screen.cjs');
 const versions=['2025-11-25','2025-06-18','2025-03-26','2024-11-05'];
 const object=x=>x!==null && typeof x==='object' && !Array.isArray(x);
 const identifier=x=>typeof x==='string' || Number.isSafeInteger(x);
@@ -44,6 +45,7 @@ function serveMcp({version,tools,call,input=process.stdin,output=process.stdout}
     const image=screen||(attachment&&params.arguments.mode==='page');
     let progress=0,last=-Infinity,stage=screen?'Запрашиваю снимок экрана ВМ.':
       params.name===vmInputTool.name?'Управляю виртуальной машиной.':
+      params.name===vmSpeedTestTool.name?'Измеряю скорость канала Studio ↔ Buffer512 по SPICE.':
       attachment?'Читаю вложение чата.':'Ожидаю ответ в «Buffer512» на Ubuntu.';
     function report(message){
       if(progressToken===undefined||active!==job||signal.aborted||closed)return;
@@ -107,7 +109,7 @@ function serveMcp({version,tools,call,input=process.stdin,output=process.stdout}
     if(method!=='tools/call')return fail(id,-32601,'Method not found');
     const token=params._meta?.progressToken;
     if(!tools.some(t=>t.name===params.name)||('arguments' in params&&!object(params.arguments))||
-       (params.name===screenTool.name&&Object.keys(params.arguments??{}).length)||
+       ((params.name===screenTool.name||params.name===vmSpeedTestTool.name)&&Object.keys(params.arguments??{}).length)||
        (params.name===vmInputTool.name&&!validInput(params.arguments))||
        (params.name===attachmentTool.name&&!validAttachmentArgs(params.arguments))||
        Object.keys(params).some(k=>!['name','arguments','_meta'].includes(k))||
@@ -122,19 +124,27 @@ function serveMcp({version,tools,call,input=process.stdin,output=process.stdout}
     void invoke(id,params,token);
   }
 
-  // Limit in bytes before decoding. Discard any oversized frame through LF,
-  // even when it arrives one byte at a time, then resume at the next frame.
-  const line=Buffer.alloc(64*1024);
+  // Grow only for bytes already received. Never reserve a full request
+  // up front and release large buffers at the next newline.
+  const baseline=64*1024;
+  let line=Buffer.allocUnsafe(baseline);
   let used=0,oversized=false;
   function consume(chunk){
     if(typeof chunk==='string')chunk=Buffer.from(chunk);
     for(let start=0;!closed && start<chunk.length;){
       const newline=chunk.indexOf(10,start);
       const end=newline===-1?chunk.length:newline;
-      if(used+end-start>line.length)oversized=true;
+      const needed=used+end-start;
+      if(needed>LIMIT)oversized=true;
+      if(!oversized&&needed>line.length){
+        const larger=Buffer.allocUnsafe(Math.min(LIMIT,Math.max(line.length*2,needed)));
+        line.copy(larger,0,0,used);
+        line=larger;
+      }
       if(!oversized)used+=chunk.copy(line,used,start,end);
       if(newline===-1)return;
       const frame=line.subarray(0,used),tooLong=oversized;
+      if(line.length>baseline)line=Buffer.allocUnsafe(baseline);
       used=0;oversized=false;start=newline+1;
       if(tooLong){fail(null,-32600,'Request too large');continue}
       if(!frame.length)continue;

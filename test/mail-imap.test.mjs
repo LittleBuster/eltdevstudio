@@ -8,6 +8,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createServer } from 'node:tls'
 import { imap } from '../src/mail/imap.ts'
+import { createInbox } from '../src/mail/inbox.ts'
+import { receiveFile } from '../src/mail/attachments.ts'
 import { CertificateRequired } from '../src/mail/transport.ts'
 
 const openssl = ['/opt/homebrew/opt/openssl@3/bin/openssl', '/usr/local/opt/openssl@3/bin/openssl'].find(existsSync)
@@ -71,8 +73,9 @@ async function serve(t, options = {}) {
             data += '* ' + seq + ' FETCH (UID ' + seq * 2 + ' FLAGS (' + flags + ') RFC822.SIZE 256 ENVELOPE ' + env + ')\r\n'
           }
         } else if (line.startsWith('UID FETCH 204 ')) {
-          const size = options.big ? 40 * 1024 * 1024 : Buffer.byteLength(source)
-          const body = line.includes('BODY.PEEK[]') ? ' BODY[]<0> {' + size + '}\r\n' + source : ''
+          const message = options.message ?? source
+          const size = options.big ? 40 * 1024 * 1024 : Buffer.byteLength(message)
+          const body = line.includes('BODY.PEEK[]') ? ' BODY[]<0> {' + size + '}\r\n' + message : ''
           data = '* 102 FETCH (UID 204 RFC822.SIZE ' + size + body + ')\r\n'
         } else {
           socket.write(tag + ' BAD unknown command\r\n')
@@ -133,12 +136,81 @@ test('A monitored INBOX catches up after more than 100 arrivals only in the same
   assert.equal(replaced.more, true)
 })
 
-test('IMAP preview uses BODY.PEEK, returns text and attachment names only', async t => {
+test('IMAP reads decoded attachments and text together via BODY.PEEK without marking mail read', async t => {
   const { commands, profile } = await serve(t)
   const body = await imap(profile, { action: 'read', uid: 204, validity }, signal)
-  assert.deepEqual(body, { uid: 204, text: 'Tom & Joe\nПривет', files: ['test.bin'] })
+  assert.equal(body.uid, 204)
+  assert.equal(body.text, 'Tom & Joe\nПривет')
+  assert.equal(body.files.length, 1)
+  const [{ info, content }] = body.files
+  assert.ok(info.id)
+  assert.deepEqual(info, { id: info.id, name: 'test.bin', size: 4, canOpen: false })
+  assert.deepEqual(content, Buffer.from('test'))
   assert.ok(commands.some(line => line.includes('BODY.PEEK[]')))
   assert.ok(!commands.some(line => /SELECT|STORE|BODY\[|EXPUNGE/.test(line)))
+})
+
+test('attachment suggestions keep visible extensions and never supply a path or launch unknown files', () => {
+  const file = (filename, mimeType = 'application/octet-stream') =>
+    receiveFile({ filename, mimeType, content: new Uint8Array(0) }, 2).info
+  assert.equal(file('C:\\data\\report.PDF').name, 'report.PDF')
+  assert.equal(file('a/b/../CON.txt').name, '_CON.txt')
+  assert.equal(file(null, 'image/png').name, 'Вложение 3.png')
+  assert.equal(file('..').name, 'Вложение 3.bin')
+  const long = file('Тест'.repeat(150) + '.PDF')
+  assert.ok(Buffer.byteLength(long.name) <= 180 && long.canOpen && long.name.endsWith('.PDF'))
+  for (const name of ['test.pdf.exe', 'device.bin', 'setup.cmd', 'open.url', 'photo.jpg.lnk', 'run.desktop',
+    'test\u202epdf.scr', 'read.html', 'empty', 'A'.repeat(400) + '.exe']) {
+    const info = file(name, 'application/pdf')
+    assert.ok(!info.canOpen)
+    assert.doesNotMatch(info.name, /[\p{Bidi_Control}]/u)
+  }
+})
+
+test('duplicate filenames, encoded names and binary contents survive IMAP to preview and save without refetching', async t => {
+  const message = source.replace('--mail--', [
+    '--mail', 'Content-Type: text/plain', "Content-Disposition: attachment; filename*=UTF-8''..%2F%D0%BB%D0%BE%D0%B3.txt",
+    'Content-Transfer-Encoding: base64', '', 'cHJpdmF0ZQ==',
+    '--mail', 'Content-Type: text/plain', "Content-Disposition: attachment; filename*=UTF-8''%D0%BB%D0%BE%D0%B3.txt",
+    'Content-Transfer-Encoding: base64', '', 'AP+A', '--mail--',
+  ].join('\r\n'))
+  const { commands, profile } = await serve(t, { message })
+  const dir = mkdtempSync(join(tmpdir(), 'eds-mail-test-'))
+  const target = join(dir, 'saved.txt')
+  const opened = [], picked = []
+  const inbox = createInbox({
+    settings: join(dir, 'settings.json'),
+    async preview(path, name) { opened.push({ path, name, content: readFileSync(path) }) },
+    async chooseSave(name) { picked.push(name); return target },
+  })
+  t.after(() => { inbox.close(); rmSync(dir, { recursive: true, force: true }) })
+  const { certificate } = await inbox.request({ action: 'configure', account: profile, password: profile.password, remember: false })
+  assert.ok(certificate)
+  await inbox.request({ action: 'trust', ...certificate })
+  const { body } = await inbox.request({ action: 'read', uid: 204 })
+  const [bin, a, b] = body.files
+  assert.deepEqual(body.files.map(f => f.name), ['test.bin', 'лог.txt', 'лог.txt'])
+  assert.notEqual(a.id, b.id)
+  assert.equal(a.size, 7)
+  assert.equal(b.size, 3)
+  assert.ok(!JSON.stringify(body).includes('content'))
+  const open = id => inbox.request({ action: 'openAttachment', uid: 204, id })
+  assert.ok((await open(bin.id)).error)
+  assert.equal((await open(a.id)).error, undefined)
+  assert.equal((await open(b.id)).error, undefined)
+  assert.equal(opened.length, 2)
+  assert.notEqual(opened[0].path, opened[1].path)
+  assert.equal(opened[0].content.toString(), 'private')
+  assert.deepEqual(opened[1].content, Buffer.from([0, 255, 128]))
+  const saved = await inbox.request({ action: 'saveAttachment', uid: 204, id: b.id })
+  assert.ok(saved.notice && !saved.error)
+  assert.deepEqual(picked, ['лог.txt'])
+  assert.deepEqual(readFileSync(target), opened[1].content)
+  assert.ok(!JSON.stringify(saved).includes(dir))
+  assert.equal(commands.filter(cmd => cmd.includes('BODY.PEEK[]')).length, 1)
+  inbox.close()
+  assert.ok(opened.every(file => !existsSync(file.path)))
+  assert.ok(existsSync(target))
 })
 
 test('UIDVALIDITY, authentication and message size must pass before downloading a body', async t => {

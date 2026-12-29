@@ -39,6 +39,10 @@ try {
   assert.deepEqual(await request('ping'), {})
   const { tools } = await request('tools/list')
   assert.equal(new Set(tools.map((t) => t.name)).size, 93)
+  const create = tools.find((tool) => tool.name === 'create_file')
+  assert.equal(create.inputSchema.properties.content.maxLength, undefined)
+  // Exercise the packaged stdio reader without requesting a real file change.
+  assert.deepEqual(await request('ping', { _meta: { padding: 'Ж'.repeat(160000) } }), {})
   const check = await request('tools/call', { name: 'check_connection', arguments: {} })
   assert.equal(check.isError, true)
   assert.match(check.content[0].text, /Eltex Developer Studio/)

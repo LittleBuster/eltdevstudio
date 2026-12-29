@@ -54,8 +54,9 @@ async function localWriter({ path, name, previous }: LocalDestination, signal: A
   return { target, name }
 }
 
-async function reserve(folder: TftpFolder, file: Firmware, signal: AbortSignal) {
+async function reserve(folder: TftpFolder, file: Firmware, signal: AbortSignal, replace: boolean) {
   const base = filename(file)
+  if (replace) return { target: await folder.replace(base, file.size, signal), name: base }
   const extension = extname(base)
   const stem = base.slice(0, base.length - extension.length)
   for (let n = 0; n < 100; n++) {
@@ -73,9 +74,9 @@ async function reserve(folder: TftpFolder, file: Firmware, signal: AbortSignal) 
 }
 
 export async function download(client: Source, destination: TftpFolder | LocalDestination, file: Firmware, signal: AbortSignal,
-  progress: (name: string, bytes: number) => void) {
+  progress: (name: string, bytes: number) => void, replace = false) {
   const { target, name } = 'open' in destination
-    ? await reserve(destination, file, signal)
+    ? await reserve(destination, file, signal, replace)
     : await localWriter(destination, signal)
   try {
     signal.throwIfAborted()

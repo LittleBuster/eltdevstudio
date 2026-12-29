@@ -500,6 +500,16 @@ async function exercise(phase) {
     check(get('#codex-pair-start').disabled, 'Require the active guest before pairing')
     check(!visible('#codex-pair-code'), 'Do not show a code before pairing')
     fits()
+  } else if (phase === 'buffer-text') {
+    const editor = get('#mcp-editor')
+    editor.value = '/* Данные */\r\n'.repeat(100000)
+    editor.dispatchEvent(new Event('input'))
+    check(!get('#mcp-send').disabled && !get('#mcp-copy').disabled, 'Allow large Buffer512 text')
+    const size = get('#mcp-size').textContent.replace(/\s/g, '')
+    check(size === new TextEncoder().encode(editor.value).length + 'Б·100001стр.', 'UTF-8 size and line count')
+    editor.value = ''
+    editor.dispatchEvent(new Event('input'))
+    check(get('#mcp-send').disabled && get('#mcp-copy').disabled, 'Block empty Buffer512 text')
   } else if (phase === 'guest') {
     await until(() => visible('#codex-pair-start:enabled'), 'Pair with the active guest')
     check(get('#codex-pair-title').textContent === 'Приглашение Buffer512', 'Invitation title')
@@ -694,6 +704,7 @@ app.once('browser-window-created', (_, win) => {
       const buffer = await wc.executeJavaScript("window.spice.buffer({action: 'state'})")
       wc.send('buffer-state', { ...buffer, target, invitation })
       await run('invitation')
+      await run('buffer-text')
       // Only the renderer has this session. Supply its first frame without a SPICE process.
       const { port1, port2 } = new MessageChannelMain()
       ipcMain.once('connect', (_, id) => {

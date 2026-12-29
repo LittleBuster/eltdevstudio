@@ -16,8 +16,7 @@ const el = (name: string) => document.getElementById('validator-' + name)!
 const button = (name: string) => el(name) as HTMLButtonElement
 const field = (name: string) => el(name) as HTMLInputElement
 const date = new Intl.DateTimeFormat('ru-RU', { day: '2-digit', month: '2-digit', year: '2-digit' })
-const clock = new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' })
-const checked = new Intl.DateTimeFormat('ru-RU', { timeStyle: 'medium' })
+const clock = new Intl.DateTimeFormat('ru-RU', { timeStyle: 'medium' })
 const statuses = { done: 'Готово', error: 'Ошибка', cancelled: 'Отменено', queued: 'В очереди', active: 'Загрузка' }
 const pending = (op: ValidatorTransfer) => op.status === 'active' || op.status === 'queued'
 const transferKey = (id: number, local = false) => (local ? 'disk:' : 'tftp:') + id
@@ -126,7 +125,8 @@ export function createValidatorPage(bytes: (n: number) => string, closeMenus: ()
         loadFilter(result.filter)
       }
       apply(result)
-      if (command.action === 'state' && initialSearch && state?.configured && !state.certificate && !state.loading) {
+      if ((command.action === 'state' || command.action === 'trust') &&
+        initialSearch && state?.configured && !state.certificate && !state.loading) {
         initialSearch = false
         if (!state.files.length && !state.error) void send({ action: 'search', filter: state.filter, page: 1 })
       }
@@ -272,7 +272,7 @@ export function createValidatorPage(bytes: (n: number) => string, closeMenus: ()
     const { monitor: watch, folder } = state
     monitor.setAttribute('aria-pressed', String(!!watch))
     notifications.setAttribute('aria-pressed', String(!!state.notifications))
-    monitor.title = watch ? 'Остановить мониторинг' : 'Скачивать новые файлы по текущим фильтрам'
+    monitor.title = watch ? 'Остановить мониторинг' : 'Скачивать новые и обновлённые прошивки по текущим фильтрам'
     const selected = watch?.filter ?? filter()
     const scope = [
       selected.all ? 'Все пользователи' : 'Мои файлы', selected.validator || 'все отделы',
@@ -280,10 +280,11 @@ export function createValidatorPage(bytes: (n: number) => string, closeMenus: ()
     ].filter(Boolean).join(' · ')
     const info = el('monitor-info')
     info.textContent = !folder && !watch ? 'Для мониторинга выберите папку на вкладке TFTP.' :
-      watch ? scope : 'Скачивать только новые версии по этим фильтрам каждые 10 с.'
+      watch ? scope + ' · Автозамена в TFTP' :
+        'Проверять раз в 10 с. Новые и обновлённые прошивки заменят одноимённые файлы в TFTP.'
     info.title = scope
     el('check').hidden = !watch
-    el('check').textContent = watch?.lastCheck ? 'Проверено в ' + checked.format(watch.lastCheck) + ' · каждые 10 с' : 'Первая проверка…'
+    el('check').textContent = watch?.lastCheck ? 'Проверено в ' + clock.format(watch.lastCheck) + ' · каждые 10 с' : 'Первая проверка…'
     el('monitor-error').hidden = !watch?.error
     el('monitor-error').textContent = watch?.error || ''
   }
@@ -396,8 +397,8 @@ export function createValidatorPage(bytes: (n: number) => string, closeMenus: ()
   function renderTransfers() {
     if (!state) return
     const { transfers } = state
-    const signature = JSON.stringify([state.loading, state.folder, removing(), transfers.map(({ id, local, auto, status, name, error }) =>
-      [id, local, auto, status, name, error])])
+    const signature = JSON.stringify([state.loading, state.folder, removing(), transfers.map(({ id, local, auto, status, name, path, total, error }) =>
+      [id, local, auto, status, name, path, total, error])])
     if (signature !== renderedTransfers) {
       renderedTransfers = signature
       progress.clear()

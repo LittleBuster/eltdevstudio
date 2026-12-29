@@ -1,6 +1,8 @@
 import { randomBytes, randomUUID } from 'node:crypto'
+import { setTimeout as delay } from 'node:timers/promises'
 import core, { type Activity, type SessionClient } from './core/index.cjs'
 import { DirectBoard } from './direct.ts'
+import { vmSpeedTestTool } from './screen.cjs'
 import { vmProjects } from './vm-projects.ts'
 import type { BufferRequest, BufferState, IndexStatus } from '../buffer-api.ts'
 import type { Modes, Peer } from './transport.ts'
@@ -380,7 +382,23 @@ export function createHost(options: Options) {
     report: (s: string) => void,
   ) {
     const binding = board
-    if (peer !== background && pairing) await pairing.done
+    const speedTest = name === vmSpeedTestTool.name
+    if (speedTest) {
+      if (!modes.embedded) throw Error('Тест скорости доступен только во встроенном Codex.')
+      if (!params || Object.getPrototypeOf(params) !== Object.prototype || Object.keys(params).length)
+        throw Error('Тест скорости с ВМ не принимает параметров.')
+      // Discovery and a folder change may still be negotiating the grant.
+      // Let them finish on the pinned board, without driving any window.
+      const negotiating = () => !owner() || !!pairing || inFlight === background
+      if (target && automatic && negotiating()) {
+        report('Ожидаю автоматическое подключение Buffer512 на ВМ…')
+        const until = Date.now() + Math.min(intervals.timeout, 8000)
+        while (binding === board && !peer.closed && !disposed && !transferLog && negotiating() && Date.now() < until) {
+          await delay(80, undefined, { signal })
+        }
+      }
+    }
+    if (!speedTest && peer !== background && pairing) await pairing.done
     if (binding !== board) throw Error(noTarget)
     if (!target || disposed || peer.closed) return reject('Канал MCP недоступен', noTarget)
     const current = owner()
@@ -388,10 +406,12 @@ export function createHost(options: Options) {
       return reject('Сессия занята', 'Сессия открыта в другом клиенте Codex.')
     if (inFlight || transferLog) return reject('Канал занят', busy)
     signal.throwIfAborted()
+    if (speedTest && !current)
+      throw Error('Нет активной сессии Buffer512. Проверьте, что на ВМ запущен Buffer512 с автоприёмом MCP.')
     // Never use a previous guest session or an unrelated local snapshot for
     // a bound chat. Check here as well as in the chat guard, after any await.
     const bindingState = projectLink.state
-    if (modes.embedded && bindingState) {
+    if (modes.embedded && bindingState && !speedTest) {
       if (bindingState.status !== 'ready') throw Error(bindingState.message || 'Папка на ВМ ещё не подключена.')
       if (['open_project', 'close_project', 'list_files', 'read_file', 'grep', 'find_symbol'].includes(name))
         throw Error('Для привязанной папки используйте project_tree, read_source, search_code или find_definition.')
@@ -425,7 +445,9 @@ export function createHost(options: Options) {
         peer.client = core.createSessionClient(board, {
           ...services,
           get snapshotOnly() { return policy.snapshotOnly },
-          get sessionEditsOnly() { return policy.sessionEditsOnly },
+          // Automatic chat edits must never fall back to a one-off guest
+          // transfer, even if a preconnected session drops after handoff.
+          get sessionEditsOnly() { return policy.sessionEditsOnly || policy.embedded === true },
           get boundProject() { return !!(policy.embedded && projectLink.state) },
           timing: automatic?.timing,
           store,
@@ -433,7 +455,7 @@ export function createHost(options: Options) {
         })
       }
       const call = peer.client
-      const answer = call(name, params, signal, report)
+      const answer = speedTest ? call.speedTest(signal, report) : call(name, params, signal, report)
       notify()
       const result = await answer
       if (peer.closed || call !== peer.client) throw Error('Сеанс завершён.')
@@ -505,8 +527,9 @@ export function createHost(options: Options) {
   async function request(msg: BufferRequest) {
     try {
       const { action, text } = msg
-      if (text !== undefined && (typeof text !== 'string' || Buffer.byteLength(text) > core.LIMIT))
-        throw Error('Лимит текста — 256 КиБ.')
+      if (text !== undefined && typeof text !== 'string') throw Error('Ожидается текст.')
+      if (text !== undefined && Buffer.byteLength(text) > core.LIMIT)
+        throw Error('Недостаточно памяти для передачи одним сообщением. Разделите текст на части.')
       switch (action) {
         case 'state':
           return snapshot()

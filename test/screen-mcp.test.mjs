@@ -13,7 +13,7 @@ import { buildSync } from 'esbuild'
 import { profileDirectory } from '../src/app-profile.ts'
 import core from '../src/buffer/core/index.cjs'
 import { summaryFor } from '../src/buffer/core/dev-tools.cjs'
-import { attachmentTool, listen, proxy, screenTool, vmInputTool } from '../src/buffer/transport.ts'
+import { attachmentTool, listen, proxy, screenTool, vmInputTool, vmSpeedTestTool } from '../src/buffer/transport.ts'
 
 // Synthetic 2 × 2 black frames, no real VM or clipboard.
 const png =
@@ -24,6 +24,7 @@ const url = 'data:image/png;base64,' + png
 const name = 'capture_vm_screen'
 const attachment = 'read_chat_attachment'
 const vmInput = 'vm_input'
+const speedTest = 'vm_speed_test'
 const click = { action: 'click', x: 30, y: 80 }
 const file = randomUUID()
 const modes = { embedded: true, snapshotOnly: false, sessionEditsOnly: false }
@@ -97,13 +98,13 @@ test('Windows MCP entry answers on the first stdout line and gates embedded tool
   const embedded = ['--user-data-dir=' + data, '--mcp', '--embedded']
   assert.deepEqual(external, core.allTools.map((tool) => tool.name))
   assert.deepEqual(run(embedded, ''), external)
-  assert.deepEqual(run(embedded, randomUUID()), [...external, name, vmInput, attachment])
+  assert.deepEqual(run(embedded, randomUUID()), [...external, name, vmInput, attachment, speedTest])
   mkdirSync(legacy, { recursive: true })
   assert.deepEqual(run(['--mcp', '--snapshot-only'], '', existing), external)
   assert.equal(existsSync(join(existing, productName)), false)
 })
 
-async function stdio(t, call, tools = [...core.allTools, screenTool, attachmentTool, vmInputTool]) {
+async function stdio(t, call, tools = [...core.allTools, screenTool, attachmentTool, vmInputTool, vmSpeedTestTool]) {
   const input = new PassThrough()
   const output = new PassThrough()
   const server = core.serveMcp({ version: 'test', tools, call, input, output })
@@ -161,20 +162,62 @@ function host(t, call, flags = modes) {
   return { client, session, path: join(dir, 'host.sock') }
 }
 
-test('only embedded MCP offers VM Use, never the guest, external MCP or batch_query', async (t) => {
+test('only embedded MCP offers VM Use and speed tests, never the guest, external MCP or batch_query', async (t) => {
   const external = await stdio(t, assert.fail, core.allTools)
   const listed = (await external('tools/list')).result.tools
   assert.equal(listed.length, 93)
-  assert.ok(!listed.some((tool) => tool.name === vmInput))
-  const request = { name: vmInput, arguments: click }
-  assert.equal((await external('tools/call', request)).error.code, -32602)
-  assert.throws(() => summaryFor('batch_query', { requests: [request] }), /только именованные запросы чтения/)
   const guest = core.createSessionClient({})
   t.after(() => guest.close())
-  await assert.rejects(guest(vmInput, click), /Неизвестный инструмент/)
   // Even an inherited token must be ignored when the embedded flag is absent.
   const { client } = host(t, assert.fail, { ...modes, embedded: false })
-  await assert.rejects(client.call(vmInput, click, new AbortController().signal), /Управление ВМ/)
+  for (const [name, args, error] of [[vmInput, click, /Управление ВМ/], [speedTest, {}, /Тест скорости/]]) {
+    assert.ok(!listed.some((tool) => tool.name === name))
+    const request = { name, arguments: args }
+    assert.equal((await external('tools/call', request)).error.code, -32602)
+    assert.throws(() => summaryFor('batch_query', { requests: [request] }), /только именованные запросы чтения/)
+    await assert.rejects(guest(name, args), /Неизвестный инструмент/)
+    await assert.rejects(client.call(name, args, new AbortController().signal), error)
+  }
+})
+
+test('embedded VM speed test forwards no arguments and returns a text report through IPC', async (t) => {
+  const calls = []
+  const report = 'Studio ↔ Buffer512'
+  const { client } = host(t, async (name, args) => {
+    calls.push({ name, args })
+    return report
+  })
+  const ask = await stdio(t, client.call)
+  const spec = (await ask('tools/list')).result.tools.find((tool) => tool.name === speedTest)
+  assert.match(spec.description, /Studio ↔ Buffer512 по SPICE/)
+  assert.deepEqual(spec.inputSchema, { type: 'object', properties: {}, additionalProperties: false })
+  for (const args of [null, [], { sessionId: 'other' }]) {
+    assert.equal((await ask('tools/call', { name: speedTest, arguments: args })).error.code, -32602)
+    await assert.rejects(client.call(speedTest, args, new AbortController().signal), /Тест скорости/)
+  }
+  assert.deepEqual(calls, [])
+  for (const args of [undefined, {}]) {
+    const { result } = await ask('tools/call', { name: speedTest, arguments: args })
+    assert.deepEqual(result, { isError: false, content: [{ type: 'text', text: report }] })
+    assert.deepEqual(calls.splice(0), [{ name: speedTest, args: {} }])
+  }
+})
+
+test('VM speed test IPC forwards progress and drops late data after cancellation', { timeout: 5000 }, async (t) => {
+  const caller = new AbortController()
+  const updates = []
+  const { client } = host(t, async (_name, _args, signal, report) => {
+    report('measuring')
+    await once(signal, 'abort')
+    report('late update')
+    return 'late result'
+  })
+  const result = client.call(speedTest, {}, caller.signal, (message) => {
+    updates.push(message)
+    caller.abort()
+  })
+  await assert.rejects(result, /Тест скорости с ВМ отменён/)
+  assert.deepEqual(updates, ['measuring'])
 })
 
 test('embedded VM input forwards one bounded action and returns plain text', async (t) => {
@@ -372,7 +415,7 @@ test('malformed, mislabeled and oversized images produce a tool error without ec
   }
 })
 
-test('a 6 MiB PNG crosses the local socket, preserving the 2 MiB limit for normal calls', async (t) => {
+test('a 6 MiB PNG crosses the socket only in image mode for VM and attachment tools', async (t) => {
   const frame = Buffer.from(png, 'base64')
   const chunk = Buffer.alloc(6 * 1024 * 1024 - frame.length, 65)
   chunk.writeUInt32BE(chunk.length - 12)
@@ -387,7 +430,7 @@ test('a 6 MiB PNG crosses the local socket, preserving the 2 MiB limit for norma
   assert.equal(result.content[0].data, data)
   const page = await ask('tools/call', { name: attachment, arguments: { id: file, mode: 'page', page: 1 } })
   assert.equal(page.result.content[0].data, data)
-  assert.equal((await ask('tools/call', { name: 'project_status' })).result.isError, true)
+  assert.equal((await ask('tools/call', { name: vmInput, arguments: click })).result.isError, true)
   const oversized = await ask('tools/call', { name: attachment, arguments: { id: file, mode: 'text' } })
   assert.equal(oversized.result.isError, true)
 })
@@ -423,6 +466,7 @@ test(
     ]) {
       for (const call of [
         { name, args: args ?? {} },
+        { name: speedTest, args: args ?? {} },
         { name: attachment, args: { id: file, mode: 'text', ...args } },
         { name: vmInput, args: { ...click, ...args } },
       ])
@@ -443,6 +487,7 @@ test(
 test('a session change withholds late replies from all private tools', async (t) => {
   for (const params of [
     { name },
+    { name: speedTest },
     { name: attachment, arguments: { id: file, mode: 'text' } },
     { name: vmInput, arguments: click },
   ]) {

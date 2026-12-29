@@ -32,6 +32,9 @@ global.fetch = child.execFile = child.spawn = require('node:https').request = ()
 
 const origin = 'https://validator.example.org'
 const certificate = { origin, fingerprint: Array.from({ length: 32 }, (_, i) => (224 + i).toString(16).toUpperCase()).join(':') }
+const startupFolder = join(profile, 'TFTP')
+mkdirSync(startupFolder)
+writeFileSync(join(profile, 'tftp.json'), JSON.stringify({ folder: startupFolder, port: 1069, running: false }))
 const folder = '/Users/demo/Downloads/TFTP'
 const catalog = [
   ['ESR', 'lab', 'edge/edge-3.8.2-rc4.bin', 48, 'Сборка для стенда'],
@@ -58,6 +61,12 @@ app.once('browser-window-created', (_, win) => {
   const wc = win.webContents
   win.show = () => {}
   wc.setBackgroundThrottling(false)
+  let startup
+  const send = wc.send.bind(wc)
+  wc.send = (name, ...args) => {
+    if (name === 'validator-state') startup ??= args[0]
+    send(name, ...args)
+  }
   const errors = []
   wc.on('console-message', event => {
     if (event.level === 'error') errors.push(event.message)
@@ -281,6 +290,12 @@ app.once('browser-window-created', (_, win) => {
     try {
       win.setContentSize(1420, 870)
       wc.focus()
+      // The real main process initializes the service before any tab request,
+      // taking its destination from the restored but stopped TFTP service.
+      await until(() => !!startup)
+      assert.equal(startup.folder, startupFolder)
+      assert.equal(actions.length, 0)
+      assert.equal((await js("window.spice.tftp({action: 'state'})")).running, false)
       await click('#validator')
       await until("$('#validator-page').checkVisibility() && $('#validator-config').checkVisibility() && $('main').inert")
       assert.ok(await js("$('#tftp').nextElementSibling === $('#validator')"))
@@ -357,6 +372,7 @@ app.once('browser-window-created', (_, win) => {
       await until('!' + progress)
 
       await input('#validator-search', 'gateway')
+      assert.ok(await js("$('#validator-monitor-info').textContent.includes('заменят одноимённые файлы')"))
       await click('#validator-monitor')
       await until(monitoring)
       assert.deepEqual(last('monitor').filter, { ...filter, search: 'gateway' })
@@ -438,6 +454,22 @@ app.once('browser-window-created', (_, win) => {
       await checkNoKey()
       await click('#validator-back')
       await until("!$('#validator-page').checkVisibility() && !$('main').inert")
+      // A restored monitor arrives while the tab is hidden. Its initial
+      // catalog search keeps the user's latest-only setting independently.
+      const restored = { search: 'switch', validator: 'MES', all: true, latest: true }
+      push({ origin, configured: true, saved: true, filter: restored, monitor: { filter: { ...restored, latest: false } } })
+      await until("$('#validator-indicator').checkVisibility()")
+      await click('#validator')
+      await until(monitoring + ' && ' + files + ".includes('switch-2.6.1.img')")
+      assert.deepEqual(last('search'), { action: 'search', filter: restored, page: 1 })
+      assert.equal(await js("$('#validator-search').value"), restored.search)
+      assert.ok(await js("$('#validator-monitor-info').textContent.includes('Автозамена в TFTP')"))
+      assert.equal(actions.filter(c => c.action === 'monitor').length, 1, 'No manual start command on restore')
+      const stamp = "$('#validator-files td:nth-child(4) small').textContent"
+      const time = await js(stamp)
+      const [original] = state.files
+      push({ files: [{ ...original, created_at: new Date(Date.parse(original.created_at) + 3000).toISOString() }] })
+      await until(stamp + ' !== ' + JSON.stringify(time))
       assert.deepEqual(errors, [])
       console.log('Validator keys, trust, search, local and TFTP downloads, monitor, notifications, confirmed deletion and minimum window passed')
       app.quit()

@@ -4,6 +4,7 @@ const {join,isAbsolute}=require('node:path');
 const {randomUUID}=require('node:crypto');
 
 const labels={
+  vm_speed_test:'Тест скорости с ВМ',
   start_edit_session:'Открытие сессии MCP',end_edit_session:'Завершение сессии MCP',
   project_status:'Статус проекта',open_project:'Приём проекта',close_project:'Закрытие проекта',
   check_connection:'Проверка связи с Ubuntu',list_files:'Список файлов',read_file:'Чтение файла',

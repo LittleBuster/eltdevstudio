@@ -17,7 +17,7 @@ export function createMailPage(bytes: (n: number) => string, closeMenus: () => v
   const page = el('page')
   const security = listbox(button('security'), closeMenus)
   const password = field('password')
-  const folderView = inboxView(run)
+  const folderView = inboxView(run, bytes)
   const confirm = el('confirm') as HTMLDialogElement
   const form = el('config') as HTMLFormElement
   let incoming = true
@@ -206,6 +206,8 @@ export function createMailPage(bytes: (n: number) => string, closeMenus: () => v
     if (cmd.action === 'configure') password.value = ''
     working(true)
     const progress = action === 'send' ? 'Отправляем письмо…' :
+      action === 'openAttachment' ? 'Открываем вложение…' :
+      action === 'saveAttachment' ? 'Сохраняем вложение…' :
       action === 'configure' || action === 'verify' ? 'Проверяем сертификат и данные входа…' :
       action === 'refresh' || action === 'more' || action === 'read' ? 'Получаем почту…' : ''
     notice(progress)
@@ -222,7 +224,7 @@ export function createMailPage(bytes: (n: number) => string, closeMenus: () => v
           ' адресатов. В черновике остались отклонённые адреса — ' + sent.rejected.join(', ') :
           'SMTP-сервер принял письмо.' + (data.error ? ' ' + data.error : ''), !!sent.rejected.length || !!data.error)
       } else {
-        notice(data.error || (action === 'verify' ? 'Вход на SMTP-сервер выполнен.' : ''), !!data.error)
+        notice(data.error || (incoming ? inbox?.notice : action === 'verify' ? 'Вход на SMTP-сервер выполнен.' : ''), !!data.error)
         if (!data.error) {
           if (action === 'configure' || action === 'forget') {
             editing = false

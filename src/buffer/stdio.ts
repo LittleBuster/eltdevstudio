@@ -1,5 +1,5 @@
 import { mkdirSync } from 'node:fs'
-import { proxy, screenTool, vmInputTool, attachmentTool } from './transport.ts'
+import { proxy, screenTool, vmInputTool, attachmentTool, vmSpeedTestTool } from './transport.ts'
 import core from './core/index.cjs'
 
 // Both the GUI-backed and the Windows Node-only launcher use the same
@@ -19,7 +19,7 @@ export async function serveStdio(root: string, version: string, args: string[]) 
   try {
     const tools =
       flags.length === 1 && flags[0] === '--embedded' && process.env.SPICEBRIDGE_SESSION
-        ? [...core.allTools, screenTool, vmInputTool, attachmentTool]
+        ? [...core.allTools, screenTool, vmInputTool, attachmentTool, vmSpeedTestTool]
         : core.allTools
     await core.serveMcp({ tools, call: link.call, version })
   } finally {

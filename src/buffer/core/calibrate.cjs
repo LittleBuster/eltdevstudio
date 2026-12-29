@@ -84,4 +84,4 @@ async function calibrate(io,platform,progress,options={}){
 
   throw Error('Калибровку запускает Buffer512 на Ubuntu.');
 }
-module.exports={calibrate,MAX};
+module.exports={calibrate,MAX,patterned};

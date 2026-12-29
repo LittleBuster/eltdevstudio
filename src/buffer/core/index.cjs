@@ -1,5 +1,5 @@
 'use strict';
-// Eltex Developer Studio host adaptation of LittleBuster/buffer512 v1.5.1 (99177f5).
+// Eltex Developer Studio host adaptation of LittleBuster/buffer512.
 // See README.md in this directory for source provenance and boundaries.
 // No macOS clipboard fallback. The caller supplies the pinned SPICE board.
 const {createServices}=require('./services.cjs');

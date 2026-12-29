@@ -85,6 +85,7 @@ body.framed header { -webkit-app-region: no-drag }
 .tab[data-state="error"] .select-tab svg { color: var(--alert) }
 body > nav { gap: 6px; z-index: 3 }
 body > nav button { font-size: 14px; font-weight: 510; height: 34px }
+#auto-hide-toolbar { padding-inline: 9px }
 #display { padding: 0 13px; margin-right: 4px }
 #clipboard, #mcp, #codex { flex: none; padding-inline: 12px }
 #zoom { min-width: 81px; font-weight: 490 }
@@ -331,13 +332,14 @@ footer #session-state { color: var(--hint) }
   color: #bac9d0; background: transparent; border-color: var(--line);
 }
 .tool-open > nav, .tool-open > main { visibility: hidden }
-.tool-open.fullscreen header { visibility: visible; transform: none }
-.tool-open.fullscreen > nav { display: none }
 footer button { gap: 24px; font-size: 13px; margin-right: -9px; height: 28px }
 .dot { height: 8px; width: 8px; border-radius: 50%; background: #53636e }
 .dot[data-state="connected"] { background: #4bdd76 }
 .dot[data-state="connecting"] { background: #fab249 }
 .dot[data-state="error"] { background: var(--alert) }
+@media (max-width: 1540px) {
+  #auto-hide-toolbar { font-size: 0; gap: 0; padding-inline: 0 }
+}
 @media (max-width: 1380px) {
   body > nav { gap: 4px; padding: 0 10px }
   body > nav .divider { margin-inline: 5px }
@@ -353,11 +355,12 @@ footer button { gap: 24px; font-size: 13px; margin-right: -9px; height: 28px }
   #display, #clipboard, #mcp, #codex { padding-inline: 6px; gap: 5px }
   .fullscreen > nav #fullscreen { padding-inline: 6px }
 }
-@media (max-width: 1090px) {
+@media (max-width: 1120px) {
   #send-file span { display: none }
 }
 @media (max-width: 990px) {
   .fullscreen #display { font-size: 0; gap: 0; padding-inline: 0 }
+  .fullscreen > nav { gap: 2px }
 }
 @media (max-width: 1050px) {
   .intro h1 { font-size: 25px }
@@ -371,9 +374,11 @@ footer button { gap: 24px; font-size: 13px; margin-right: -9px; height: 28px }
 #filter-row .dropdown { margin-left: auto; width: 176px }
 #filter-note { margin: 0 0 4px; font-size: 12px }
 #filter-note + .block { margin-top: 12px; border-top: 1px solid var(--line) }
-body.fullscreen { display: block }
-.fullscreen main { height: 100vh }
-.fullscreen header, .fullscreen > nav {
+body.fullscreen { grid-template-rows: 49px 49px 1fr }
+.fullscreen > nav { z-index: 4 }
+/* Only the floating toolbar overlaps the VM. Revealing it must not resize the guest. */
+.auto-hide-toolbar main { grid-row: 1 / -1 }
+.auto-hide-toolbar header, .auto-hide-toolbar > nav {
   position: absolute;
   left: 0;
   right: 0;
@@ -384,15 +389,15 @@ body.fullscreen { display: block }
   visibility: hidden;
   transition: transform .18s, visibility .18s;
 }
-.fullscreen > nav { top: 49px; box-shadow: 0 6px 25px #0005 }
-.fullscreen.reveal header, .fullscreen.reveal > nav { visibility: visible; transform: translateY(0) }
+.auto-hide-toolbar > nav { top: 49px; box-shadow: 0 6px 25px #0005 }
+.auto-hide-toolbar.reveal header, .auto-hide-toolbar.reveal > nav { visibility: visible; transform: translateY(0) }
 .fullscreen footer { display: none }
-.fullscreen aside { position: absolute; top: 0; right: 0; bottom: 0; width: var(--panel-width); z-index: 3; box-shadow: -10px 0 32px #0004 }
+.fullscreen aside { position: absolute; top: 98px; right: 0; bottom: 0; width: var(--panel-width); z-index: 3; box-shadow: -10px 0 32px #0004 }
 /* Keep local actions and notices clear of the overlay without resizing the guest. */
 .fullscreen main:has(aside:not([hidden])) .center:not(#drop) { right: var(--panel-width) }
 .fullscreen main:has(aside:not([hidden])) #notice {
   left: calc((100% - var(--panel-width)) / 2);
   max-width: calc(100% - var(--panel-width) - 48px);
 }
-.fullscreen.reveal aside { top: 98px }
+.auto-hide-toolbar:not(.reveal) aside { top: 0 }
 .fullscreen #fullscreen { padding: 0 11px; color: var(--mint); border-color: var(--selected) }

@@ -62,7 +62,6 @@ export type ChatState = {
   running: boolean
   loading: boolean
   error?: string
-  approval?: { id: string; title: string; message: string; details?: string }
   target?: { id: string; title: string }
 }
 export type ChatEvent = { type: 'state'; state: ChatState } | { type: 'delta'; id: string; text: string }
@@ -96,4 +95,3 @@ export type ChatRequest =
   | { action: 'moveThread'; id: string; projectId?: string }
   | { action: 'send'; text: string; image?: ChatImage; files?: string[] }
   | { action: 'resume' | 'model' | 'effort'; id: string }
-  | { action: 'approval'; id: string; allow: boolean }

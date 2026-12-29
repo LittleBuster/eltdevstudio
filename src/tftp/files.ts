@@ -1,13 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import { constants, type BigIntStats } from 'node:fs'
-import { link, lstat, open, opendir, realpath, unlink, type FileHandle } from 'node:fs/promises'
+import { link, lstat, open, opendir, realpath, rename, unlink, type FileHandle } from 'node:fs/promises'
 import { basename, isAbsolute, join, parse, resolve } from 'node:path'
 
 type Request = { name: string; direction: 'read' | 'write'; size?: number; signal: AbortSignal }
 type Entry = { name: string; size: number; modified: number }
 export type TftpFile = {
   size?: number
-  read?: (length: number) => Promise<Buffer>
+  read?: (length: number, fromStart?: boolean) => Promise<Buffer>
   write?: (chunk: Buffer) => Promise<void>
   finish: () => Promise<void>
   discard: () => Promise<void>
@@ -17,10 +17,12 @@ export type TftpFolder = {
   identity: string
   list: () => Promise<{ files: Entry[]; truncated: boolean }>
   open: (request: Request, allowWrite: boolean) => Promise<TftpFile>
+  replace: (name: string, size: number, signal: AbortSignal) => Promise<TftpFile>
 }
 
 const maxUpload = 4 * 1024 ** 3
 const maxEntries = 2000
+const readAhead = 64 * 1024
 // Darwin's O_NOFOLLOW_ANY (sys/fcntl.h) also checks the parent components.
 // The two flags are mutually exclusive on macOS.
 const windows = process.platform === 'win32'
@@ -136,10 +138,10 @@ export async function openFolder(path: string): Promise<TftpFolder> {
 
   async function transfer(
     { name, direction, size, signal }: Request,
-    allowWrite: boolean,
+    writes: 'disabled' | 'create' | 'replace',
   ): Promise<TftpFile> {
     const writing = direction === 'write'
-    if (!validName(name) || (writing ? allowWrite !== true : direction !== 'read')) throw denied()
+    if (!validName(name) || (writing ? writes === 'disabled' : direction !== 'read')) throw denied()
     if (writing && size != null && (!Number.isSafeInteger(size) || size < 0 || size > maxUpload))
       throw tooLarge()
     const target = join(root, name)
@@ -148,8 +150,14 @@ export async function openFolder(path: string): Promise<TftpFolder> {
     if (writing && pending.has(key)) throw exists()
     if (writing) pending.add(key)
     let file: FileHandle | undefined, identity: BigIntStats | undefined, closing: Promise<void> | undefined
+    let previous: BigIntStats | undefined
     let offset = 0
 
+    async function checkTarget(stat: BigIntStats) {
+      if (!regular(stat)) throw denied()
+      // An 8.3 alias must not expose a dotfile, temporary upload or *.asar.
+      if (windows && basename(await realpath(target)).toLowerCase() !== name.toLowerCase()) throw denied()
+    }
     function checkActive() {
       if (signal.aborted || closing) throw new FileError(0, 'Передача отменена.')
     }
@@ -175,19 +183,19 @@ export async function openFolder(path: string): Promise<TftpFolder> {
       checkActive()
       await checkRoot()
       if (temp) {
-        try {
-          await info(target)
-          throw exists()
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+        previous = await info(target).catch((error) => {
+          if (error.code !== 'ENOENT') throw error
+          return undefined
+        })
+        if (previous) {
+          if (writes !== 'replace') throw exists()
+          await checkTarget(previous)
         }
         file = await open(temp, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | noFollow, 0o600)
         identity = await file.stat({ bigint: true })
       } else {
         const before = await info(target)
-        if (!regular(before)) throw denied()
-        // An 8.3 alias must not expose a dotfile, temporary upload or *.asar.
-        if (windows && basename(await realpath(target)).toLowerCase() !== name.toLowerCase()) throw denied()
+        await checkTarget(before)
         file = await open(target, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | noFollow)
         identity = await file.stat({ bigint: true })
         if (!regular(identity) || !same(before, identity)) throw denied()
@@ -203,20 +211,41 @@ export async function openFolder(path: string): Promise<TftpFolder> {
 
     const handle = file
     const original = identity
-    async function read(length: number) {
+    let page: Buffer | undefined
+    let pageStart = 0
+    async function read(length: number, fromStart = false) {
       checkActive()
       if (!Number.isInteger(length) || length < 1 || length > 65464) throw denied()
-      const data = Buffer.allocUnsafe(Math.min(length, size! - offset))
+      // Reuse the open file and cached page if the first RRQ is renegotiated.
+      if (fromStart) offset = 0
+      const remaining = size! - offset
+      if (!remaining) return Buffer.alloc(0)
+      const count = Math.min(length, remaining)
       try {
-        // A short TFTP block signals EOF. Do not mistake a partial OS read for EOF.
-        for (let n = 0; n < data.length; ) {
-          const { bytesRead } = await handle.read(data, n, data.length - n, offset + n)
-          checkActive()
-          if (!bytesRead) throw new FileError(0, 'Файл изменился во время передачи.')
-          n += bytesRead
+        if (!page || offset < pageStart || offset + count > pageStart + page.length) {
+          // Read whole blocks together without reusing memory held by earlier packets.
+          const capacity = Math.floor(readAhead / length) * length
+          const data = Buffer.allocUnsafe(Math.min(capacity, remaining))
+          // A short TFTP block signals EOF. Do not mistake a partial OS read for EOF.
+          for (let n = 0; n < data.length; ) {
+            const { bytesRead } = await handle.read(data, n, data.length - n, offset + n)
+            checkActive()
+            if (!bytesRead) throw new FileError(0, 'Файл изменился во время передачи.')
+            n += bytesRead
+          }
+          page = data
+          pageStart = offset
         }
-        offset += data.length
-        return data
+        // A local edit or truncation may have invalidated cached data.
+        if (offset > 0 && count === remaining) {
+          const current = await handle.stat({ bigint: true })
+          checkActive()
+          if (current.size !== original.size || current.mtimeNs !== original.mtimeNs)
+            throw new FileError(0, 'Файл изменился во время передачи.')
+        }
+        const start = offset - pageStart
+        offset += count
+        return page.subarray(start, start + count)
       } catch (error) {
         throw failure(error)
       }
@@ -246,9 +275,19 @@ export async function openFolder(path: string): Promise<TftpFolder> {
           await checkRoot()
           const current = await info(temp)
           if (!regular(current) || !same(original, current) || current.size !== BigInt(offset)) throw denied()
-          checkActive()
-          // Unlike rename, link atomically fails if the destination appeared during the transfer.
-          await link(temp, target)
+          if (previous) {
+            // Only a monitored import can replace a file. Leave concurrent local edits intact.
+            const latest = await info(target)
+            if (!regular(latest) || !same(previous, latest) || previous.ctimeNs !== latest.ctimeNs ||
+                previous.mtimeNs !== latest.mtimeNs || previous.size !== latest.size)
+              throw new FileError(6, 'Файл в папке TFTP изменился во время загрузки.')
+            checkActive()
+            await rename(temp, target)
+          } else {
+            // Unlike rename, link atomically fails if the destination appeared during the transfer.
+            checkActive()
+            await link(temp, target)
+          }
         }
       } catch (error) {
         throw failure(error)
@@ -262,6 +301,7 @@ export async function openFolder(path: string): Promise<TftpFolder> {
     path,
     identity: directory.dev + ':' + directory.ino + ':' + directory.birthtimeNs,
     list,
-    open: transfer,
+    open: (request, allowWrite) => transfer(request, allowWrite === true ? 'create' : 'disabled'),
+    replace: (name, size, signal) => transfer({ name, direction: 'write', size, signal }, 'replace'),
   }
 }

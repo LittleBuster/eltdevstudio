@@ -25,6 +25,8 @@ import {
   MonitorCog,
   MoveHorizontal,
   PanelBottom,
+  PanelTopClose,
+  PanelTopOpen,
   PanelsRightBottom,
   Play,
   ArrowUp,
@@ -95,10 +97,12 @@ let immersive = false
 let restorePanel: Panel | undefined
 let restoreDefaults = false
 let autoPanel = true
+let autoHideToolbar = false
 const defaults: Display = { zoom: 'fit', automatic: false, retina: false, filter: 'sharp' }
 
 function readPreferences() {
   try {
+    autoHideToolbar = localStorage.getItem('autoHideToolbar') === 'true'
     const saved = JSON.parse(localStorage.getItem('display') || '{}')
     if (
       ['fit', 'fill', 'stretch', 'native'].includes(saved.zoom) ||
@@ -118,6 +122,7 @@ function savePreferences() {
   try {
     localStorage.setItem('display', JSON.stringify(defaults))
     localStorage.setItem('autoPanel', String(autoPanel))
+    localStorage.setItem('autoHideToolbar', String(autoHideToolbar))
   } catch {
     notify(`Не удалось сохранить настройки на ${hostName}.`)
   }
@@ -247,6 +252,7 @@ function showPage(next?: ToolPage) {
   const on = !!next
   if (on && document.pointerLockElement) document.exitPointerLock()
   document.body.classList.toggle('tool-open', on)
+  syncToolbar()
   document.querySelector<HTMLElement>('body > nav')!.inert = on
   document.querySelector('main')!.inert = on
   for (const name of tools) pressed(name, next === name)
@@ -300,10 +306,11 @@ function showPanel(next?: Panel, newConnections = false, remember = true) {
   codex.show(!toolPage && (codexMain || panel === 'codex'))
   render()
 }
-// Keep one live conversation, including the draft, history filter and pending approvals.
+// Keep one live conversation, including the draft and history filter.
 function moveCodex(main: boolean) {
   codexMain = main
   document.body.classList.toggle('codex-main', main)
+  syncToolbar()
   el('codex-main').hidden = !main
   el('surfaces').hidden = main
   el('workspace').setAttribute('aria-label', main ? 'Чат Codex' : 'Экран виртуальной машины')
@@ -451,6 +458,7 @@ function activate(tab?: Tab, keepChat = false) {
     active.tab.classList.remove('active')
   }
   active = tab
+  syncToolbar()
   if (codexMain && !keepChat) {
     moveCodex(false)
     showPanel(panel, editDefaults)
@@ -957,43 +965,73 @@ function render() {
   buffer.setActive(active?.session, s?.state === 'connected', !!s?.agent)
 }
 
-function reveal(on: boolean) {
-  document.body.classList.toggle('reveal', on)
-  if (!on) closeMenus()
-}
+const toolbarToggle = button('auto-hide-toolbar')
 let hideControls = 0
-function scheduleHide() {
+function cancelHide() {
   window.clearTimeout(hideControls)
+  hideControls = 0
+}
+function syncToolbar() {
+  const viewingVm = !!active && !toolPage && !codexMain
+  toolbarToggle.hidden = !viewingVm
+  const enabled = viewingVm && immersive && autoHideToolbar
+  document.body.classList.toggle('auto-hide-toolbar', enabled)
+  if (!enabled) {
+    cancelHide()
+    document.body.classList.remove('reveal')
+  }
+}
+function renderToolbarToggle() {
+  pressed('auto-hide-toolbar', autoHideToolbar)
+  toolbarToggle.title = autoHideToolbar
+    ? 'Закрепить верхнюю панель в полноэкранном режиме'
+    : 'Автоматически скрывать верхнюю панель в полноэкранном режиме'
+  toolbarToggle.replaceChildren(icon(autoHideToolbar ? PanelTopOpen : PanelTopClose), 'Автоскрытие')
+}
+renderToolbarToggle()
+toolbarToggle.onclick = () => {
+  autoHideToolbar = !autoHideToolbar
+  renderToolbarToggle()
+  syncToolbar()
+  if (immersive && autoHideToolbar) {
+    document.body.classList.add('reveal')
+    scheduleHide()
+  }
+  savePreferences()
+  active?.viewer.focus()
+}
+function scheduleHide() {
+  cancelHide()
   hideControls = window.setTimeout(() => {
     hideControls = 0
-    if (!document.querySelector('.menu:not([hidden])')) reveal(false)
+    if (!document.querySelector('header:hover, body > nav:hover, .menu:not([hidden])'))
+      document.body.classList.remove('reveal')
   }, 650)
 }
 document.addEventListener('pointermove', (e) => {
-  if (!immersive) return
+  if (!document.body.classList.contains('auto-hide-toolbar')) return
   if (e.clientY <= 5 && !e.buttons) {
-    window.clearTimeout(hideControls)
-    hideControls = 0
-    reveal(true)
+    cancelHide()
+    document.body.classList.add('reveal')
   } else if (document.body.classList.contains('reveal')) {
-    if (e.clientY < 99) {
-      window.clearTimeout(hideControls)
-      hideControls = 0
-    } else if (!hideControls && !document.querySelector('header:hover, body > nav:hover')) scheduleHide()
+    if (e.clientY < 99) cancelHide()
+    else if (!hideControls) scheduleHide()
   }
 })
 bridge.onFullscreen((on, restored) => {
   if (immersive === on) return
   immersive = on
   document.body.classList.toggle('fullscreen', on)
-  reveal(false)
+  closeMenus()
+  syncToolbar()
   if (on) {
     restorePanel = panel
     restoreDefaults = editDefaults
     if (!restored && !toolPage && !codexMain && panel !== 'codex') showPanel(undefined, false, false)
     title('fullscreen', `Выйти из полноэкранного режима (${fullscreenKey})`)
     button('fullscreen').replaceChildren(icon(Minimize), 'Выйти')
-    notify(`Выход из полноэкранного режима — Esc или ${fullscreenKey}. Панель управления у верхнего края.`, 4200)
+    const hint = autoHideToolbar && !toolbarToggle.hidden ? ' Для показа панели подведите курсор к верхнему краю.' : ''
+    notify(`Выход из полноэкранного режима — Esc или ${fullscreenKey}.${hint}`, 4200)
   } else {
     el('notice').hidden = true
     title('fullscreen', `На весь экран (${fullscreenKey})`)

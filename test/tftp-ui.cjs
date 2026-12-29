@@ -166,7 +166,7 @@ app.once('browser-window-created', (_, win) => {
       assert.equal(running.allowWrite, true)
       assert.equal(running.port, port)
 
-      await transfer(port, false, 'startup.cfg', config)
+      await transfer(port, false, './startup.cfg', config)
       await transfer(port, true, 'switch-01.cfg', config)
       await until(
         "$('#tftp-history').rows.length === 2 && $('#tftp-files').textContent.includes('switch-01.cfg')",
@@ -205,6 +205,67 @@ app.once('browser-window-created', (_, win) => {
       assert.equal(final.running, true)
       assert.equal(final.operations.filter((item) => item.status === 'done').length, 2)
       assert.ok(!final.files.some((item) => item.name === 'diagnostics.tar'))
+      const missing = await socket()
+      clients.push(missing)
+      for (let i = 0; i < 12; i++) {
+        const reply = once(missing, 'message', { signal: AbortSignal.timeout(2500) })
+        missing.send(Buffer.from('\0\x01./missing.stk\0octet\0'), port, host)
+        const [packet] = await reply
+        assert.equal(packet.readUInt16BE(), 5)
+        assert.equal(packet.readUInt16BE(2), 1)
+      }
+      await until("$('#tftp-history').rows.length === 16")
+      assert.equal(await js("$('#tftp-history .tf-log-message').textContent"), 'Файл не найден.')
+      assert.ok(await js("$('#tftp-idle').scrollHeight <= $('#tftp-idle').clientHeight + 1"))
+      await capture('tftp-log-errors')
+      const requestConfig = (options) => {
+        const reply = once(missing, 'message', { signal: AbortSignal.timeout(2500) })
+        missing.send(Buffer.from('\0\x01./startup.cfg\0octet\0' + options), port, host)
+        return reply
+      }
+      for (const [options, reason] of [
+        ['', 'Клиент не указал размер блока'],
+        ['blksize\0' + '512\0', 'Размер задал клиент'],
+      ]) {
+        let [packet, remote] = await requestConfig(options)
+        if (options) {
+          assert.equal(packet.readUInt16BE(), 6)
+          const next = once(missing, 'message', { signal: AbortSignal.timeout(2500) })
+          missing.send(Buffer.from([0, 4, 0, 0]), remote.port, host)
+          packet = (await next)[0]
+        }
+        assert.deepEqual(packet, Buffer.concat([Buffer.from([0, 3, 0, 1]), config]))
+        const detail = JSON.stringify('Блок 512 Б · ' + reason)
+        await until(`$('#tftp-active').textContent.includes(${detail})`)
+        missing.send(Buffer.from([0, 4, 0, 1]), remote.port, host)
+        await until(`$('#tftp-history').rows[0].textContent.includes(${detail})`)
+      }
+      const [negotiation] = await requestConfig('blksize\0' + '1024\0')
+      assert.equal(negotiation.readUInt16BE(), 6)
+      const [data, peer] = await requestConfig('')
+      assert.equal(peer.port, port)
+      assert.deepEqual(data, Buffer.concat([Buffer.from([0, 3, 0, 1]), config]))
+      await until("$('#tftp-active').textContent.includes('Режим совместимости')")
+      assert.ok(await js("$('#tftp-active').textContent.includes('Нет подтверждения параметров')"))
+      assert.ok(await js("[...document.querySelectorAll('.tf-transfer-bottom span')].every(s => s.scrollWidth <= s.clientWidth + 1)"))
+      missing.send(Buffer.from([0, 4, 0, 1]), port, host)
+      await until("$('#tftp-history').textContent.includes('Режим совместимости')")
+      assert.ok(await js("$('#tftp-history').rows[0].textContent.includes('Нет подтверждения параметров')"))
+      assert.ok(await js("$('#tftp-history .tf-log-message').scrollWidth <= $('#tftp-history .tf-log-message').clientWidth + 1"))
+      await capture('tftp-compatible')
+      await requestConfig('tsize\0' + '0\0')
+      const [fast, source] = await requestConfig(['blksize', '1468', 'windowsize', '8', ''].join('\0'))
+      assert.equal(source.port, port)
+      assert.equal(fast.readUInt16BE(), 6)
+      const packet = once(missing, 'message', { signal: AbortSignal.timeout(2500) })
+      missing.send(Buffer.from([0, 4, 0, 0]), port, host)
+      assert.deepEqual((await packet)[0], Buffer.concat([Buffer.from([0, 3, 0, 1]), config]))
+      await until("$('#tftp-active').textContent.includes('1468 Б · окно 8')")
+      assert.ok(await js("!$('#tftp-active').textContent.includes('Нет подтверждения параметров')"))
+      assert.ok(await js("[...document.querySelectorAll('.tf-transfer-bottom span')].every(s => s.scrollWidth <= s.clientWidth + 1)"))
+      await capture('tftp-window')
+      missing.send(Buffer.from([0, 4, 0, 1]), port, host)
+      await until("$('#tftp-history').textContent.includes('1468 Б · окно 8')")
       console.log('TFTP tab, live UDP progress, background activity, cancellation and narrow layout passed')
       app.quit()
     } catch (error) {

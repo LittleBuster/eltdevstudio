@@ -209,7 +209,7 @@ export function createTftp({ settings, choose, reveal, emit, listen69 }: Options
     }
     active.set(op.id, { op, cancel })
     changed()
-    function complete(status: TftpOperation['status'], message?: string) {
+    function complete(status: TftpOperation['status'], message = op.message) {
       if (!active.delete(op.id)) return
       history.unshift({ ...op, status, message, end: Date.now() })
       if (history.length > 100) history.pop()
@@ -227,6 +227,14 @@ export function createTftp({ settings, choose, reveal, emit, listen69 }: Options
         size: op.total,
         read: file.read,
         write: file.write,
+        download(port, blockSize, windowSize, direct, blockReason) {
+          op.download = { start: Date.now(), blockSize, windowSize, blockReason }
+          if (direct) {
+            const window = windowSize > 1 ? ' · окно ' + windowSize : ''
+            op.message = 'Режим совместимости · UDP ' + port + ' · ' + blockSize + ' Б' + window
+          }
+          changed()
+        },
         progress(bytes) {
           op.bytes = bytes
           changed()
