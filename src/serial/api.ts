@@ -13,6 +13,11 @@ export type SerialDevice = {
   productId?: string
 }
 
+// Device names can be reused by a different USB adapter between launches.
+export function serialIdentity(device: SerialDevice) {
+  return JSON.stringify([device.path, device.vendorId?.toLowerCase(), device.productId?.toLowerCase(), device.serialNumber])
+}
+
 export type SerialOptions = {
   path: string
   baudRate: number
@@ -24,12 +29,12 @@ export type SerialOptions = {
 
 export type SerialCommand =
   | { type: 'list' }
-  | { type: 'open'; options: SerialOptions }
+  | { type: 'open'; options: SerialOptions; resume?: string }
   | { type: 'close'; id: number }
   | { type: 'write'; id: number; data: Uint8Array }
   | { type: 'break'; id: number }
 
-export type SerialResult = { error?: string; ports?: SerialDevice[]; id?: number }
+export type SerialResult = { error?: string; ports?: SerialDevice[]; id?: number; identity?: string }
 export type SerialEvent =
   | { type: 'data'; id: number; data: Uint8Array }
   | { type: 'closed'; id: number; error?: string }

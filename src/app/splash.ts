@@ -84,6 +84,12 @@ export function createSplash(display: Display) {
       const action = await answer.promise
       return closed ? undefined : action
     },
+    startWorkspace() {
+      if (closed) return
+      // An unsuccessful install must not disable Open Now or the watchdog.
+      installing = false
+      arm()
+    },
     complete() {
       if (closed) return
       installing = false

@@ -71,6 +71,31 @@ test('serial rejects malformed settings and a port removed after scanning', asyn
   assert.equal(open.mock.callCount(), 0)
 })
 
+test('serial startup only reopens the original device and leaves a replaced adapter available for manual use', async (t) => {
+  const device = { path, vendorId: '0403', productId: '6001', serialNumber: 'A502' }
+  const service = createSerial(() => {}, async () => [device])
+  t.after(() => service.close())
+  const open = t.mock.method(autoDetect(), 'open', async () => ({
+    isOpen: true,
+    read: () => new Promise(() => {}),
+    close: async () => {},
+  }))
+  const first = await connect(service)
+  assert.ok(first.id && first.identity)
+  await disconnect(service, first.id)
+  const restore = () => service.request({ type: 'open', options: settings, resume: first.identity })
+  const restored = await restore()
+  assert.ok(restored.id)
+  assert.equal(restored.identity, first.identity)
+  await disconnect(service, restored.id)
+  device.serialNumber = 'B613'
+  assert.match((await restore()).error ?? '', /вручную/)
+  assert.equal(open.mock.callCount(), 2)
+  const manual = await connect(service)
+  assert.ok(manual.id)
+  assert.notEqual(manual.identity, first.identity)
+})
+
 test('serial closes late native handles and preserves a newer session', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const first = Promise.withResolvers()

@@ -1,17 +1,3 @@
-header #mail {
-  flex: none; margin-left: 8px; padding: 0 13px; font-weight: 560; gap: 8px;
-  background: #192630; border-color: #3a505a;
-}
-header #mail svg { color: var(--mint); width: 18px; height: 18px }
-header #mail[aria-pressed=true] { border-color: var(--selected); background: var(--soft); color: var(--mint) }
-#mail-indicator { background: var(--mint); width: 7px; height: 7px; border-radius: 50% }
-@media (max-width: 1120px) {
-  header #mail { padding-inline: 8px; font-size: 13px; gap: 6px }
-}
-@media (max-width: 990px) {
-  header .brand { font-size: 0; letter-spacing: 0 }
-  header .brand img { margin-right: 0 }
-}
 #mail-page {
   position: fixed; inset: 49px 0 36px; display: flex; flex-direction: column; font-size: 13px;
   background: #0e161d; --pad: clamp(16px,1.8vw,30px); --muted: #9fb3c1;

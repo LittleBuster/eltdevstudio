@@ -21,6 +21,7 @@ const legacyName = 'SpiceBridge512'
 const address = 'https://engine.example.test'
 const vm = { id: '11111111-1111-4111-8111-111111111111', name: 'Ubuntu', status: 'up' }
 const host = '127.0.0.1'
+const appRelease = 'https://api.github.com/repos/LittleBuster/eltdevstudio/releases/latest'
 
 async function configure(profile: string) {
   const { OvirtProfiles }: typeof import('../../src/ovirt/profiles.ts') = require('../../src/ovirt/profiles.ts')
@@ -49,7 +50,7 @@ async function configure(profile: string) {
 
 async function launch() {
   const phases = ['restore', 'buffer', 'empty']
-  if (process.platform === 'darwin') phases.push('update')
+  if (process.platform === 'darwin') phases.push('update', 'install-failed')
   for (const phase of phases) {
     const profile = mkdtempSync(prefix)
     try {
@@ -80,9 +81,11 @@ function runElectron() {
   const { app, net, safeStorage, screen, utilityProcess }: typeof import('electron') = require('electron')
   const [phase, profile] = process.argv.slice(-2)
   const withVm = phase === 'restore' || phase === 'buffer'
+  const installFailed = phase === 'install-failed'
+  const updating = phase === 'update' || installFailed
   assert.ok(profile.startsWith(prefix), 'Run with node test/ui/startup.cts')
   // Mirror the renamed package's default paths, plus a custom profile for the updater.
-  const initialPath = phase === 'update' ? profile : join(profile, productName)
+  const initialPath = updating ? profile : join(profile, productName)
   if (withVm) mkdirSync(initialPath)
   app.setName(productName)
   app.setPath('appData', profile)
@@ -99,8 +102,7 @@ function runElectron() {
   if (bundled) {
     // Exercise an actual local CLI handshake in a fresh, signed-out profile.
     global.fetch = async (url) => {
-      if (url === 'https://api.github.com/repos/LittleBuster/eltdevstudio/releases/latest')
-        return new Response(null, { status: 404 })
+      if (url === appRelease) return new Response(null, { status: 404 })
       assert.equal(url, 'https://api.github.com/repos/openai/codex/releases/latest')
       const name = 'codex-package-' + (process.arch === 'arm64' ? 'aarch64' : 'x86_64') + '-apple-darwin.tar.gz'
       return Response.json({
@@ -118,10 +120,12 @@ function runElectron() {
       })
     }
   } else Object.assign(child, { execFile: offline, spawn: offline })
+  const requests: string[] = []
   let stream: ReadableStreamDefaultController<Uint8Array> | undefined
-  if (phase === 'update') {
-    // Use real metadata parsing, download progress, and a deliberately
-    // incomplete stream. Never unpack an archive or start the installer.
+  if (updating) {
+    // The development build has no install target. Use real metadata parsing,
+    // download progress and an incomplete Codex stream. No DMG or unpacking.
+    assert.equal(app.isPackaged, false)
     app.whenReady().then(() => {
       // Electron exposes this test hook at runtime only.
       assert.ok('setVersion' in app && typeof app.setVersion === 'function')
@@ -134,6 +138,7 @@ function runElectron() {
     const dmg =
       'LittleBuster/eltdevstudio/releases/download/v0.4.8/eltex-developer-studio-0.4.8-' + process.arch + '.dmg'
     global.fetch = async (url) => {
+      requests.push(String(url))
       if (url === 'https://github.com/' + cli)
         return new Response(
           new ReadableStream({
@@ -215,6 +220,7 @@ function runElectron() {
   }
   Object.assign(utilityProcess, { fork })
 
+  const mainReady = Promise.withResolvers<Electron.BrowserWindow>()
   const windows: Electron.BrowserWindow[] = []
   const shown: Electron.BrowserWindow[] = []
   app.on('browser-window-created', (_, win) => {
@@ -223,7 +229,9 @@ function runElectron() {
     }
     windows.push(win)
     win.webContents.once('did-finish-load', () => {
-      if (new URL(win.webContents.getURL()).pathname.endsWith('/index.html'))
+      const page = new URL(win.webContents.getURL()).pathname
+      if (page.endsWith('/index.html')) mainReady.resolve(win)
+      if (page.endsWith('/splash.html'))
         verify(win).then(
           () => app.quit(),
           (e) => {
@@ -234,9 +242,56 @@ function runElectron() {
     })
   })
 
-  async function verify(main: Electron.BrowserWindow) {
+  async function verify(splash: Electron.BrowserWindow) {
+    const inspect = (code: string) => splash.webContents.executeJavaScript(code)
+    async function until(code: string) {
+      for (let i = 0; i < 650; i++) {
+        if (await inspect(code)) return
+        await wait(20)
+      }
+      assert.fail(code)
+    }
+    const preview = async (name: 'startup' | 'download' | 'offer') => {
+      const row = { startup: 'services', download: 'transfer', offer: 'offer' }[name]
+      const layout = await inspect(`(() => {
+      const current = document.getElementById('${row}')
+      const bounds = current.getBoundingClientRect()
+      const track = document.querySelector('#overall').getBoundingClientRect()
+      const end = current.lastElementChild.getBoundingClientRect().right
+      return bounds.top > track.bottom && bounds.bottom < innerHeight &&
+        innerHeight - bounds.bottom < innerWidth * .03 && Math.abs(end - track.right) < 2 &&
+        current.scrollWidth <= current.clientWidth
+    })()`)
+      assert.ok(layout, 'The ' + row + ' row must fit beneath the progress bar and use its full width')
+      if (!process.env.SB512_SCREENSHOTS || installFailed) return
+      await wait(250)
+      writeFileSync(
+        join(process.env.SB512_SCREENSHOTS, name + '.png'),
+        (await splash.webContents.capturePage()).toPNG(),
+      )
+      if (name === 'startup') {
+        const height = await inspect("Math.floor(document.querySelector('.art').clientHeight)")
+        const width = await inspect('innerWidth')
+        const art = await splash.webContents.capturePage({ x: 0, y: 0, width, height })
+        writeFileSync(join(process.env.SB512_SCREENSHOTS, 'banner.png'), art.toPNG())
+        const header = await main.webContents.capturePage({ x: 0, y: 0, width: await js('innerWidth'), height: 49 })
+        writeFileSync(join(process.env.SB512_SCREENSHOTS, 'header.png'), header.toPNG())
+      }
+    }
+    if (updating) {
+      await until("!document.querySelector('#offer').hidden")
+      assert.match(await inspect("document.querySelector('#release').textContent"), /0\.4\.8/)
+      assert.ok(await inspect("document.querySelector('#transfer').hidden && !window.spice"))
+      await preview('offer')
+      assert.equal(windows.length, 1, 'Only the splash may exist until the update decision')
+      assert.deepEqual(requests, [appRelease], 'Studio must check its own release before Codex')
+      assert.equal(await inspect("document.querySelector('[data-step]').dataset.step"), 'app')
+      assert.ok(await inspect(`Array.from(document.querySelectorAll('[data-step]:not([data-step=app])'))
+        .every(item => item.dataset.status === 'waiting')`))
+      await inspect(`document.querySelector('#${installFailed ? 'install' : 'dismiss'}').click()`)
+    }
+    const main = await mainReady.promise
     const js = (script: string) => main.webContents.executeJavaScript(script)
-    const splash = windows[0]
     assert.equal(windows[1], main)
     const display = screen.getDisplayMatching(main.getBounds())
     const frame = splash.getBounds()
@@ -253,62 +308,29 @@ function runElectron() {
     assert.equal(app.getName(), productName)
     assert.equal(await js('document.title'), productName)
     assert.equal(await js("document.querySelector('.brand').textContent.trim()"), productName)
-    const preview = async (name: 'startup' | 'download' | 'offer') => {
-      const row = { startup: 'services', download: 'transfer', offer: 'offer' }[name]
-      const layout = await inspect(`(() => {
-      const current = document.getElementById('${row}')
-      const bounds = current.getBoundingClientRect()
-      const track = document.querySelector('#overall').getBoundingClientRect()
-      const end = current.lastElementChild.getBoundingClientRect().right
-      return bounds.top > track.bottom && bounds.bottom < innerHeight &&
-        innerHeight - bounds.bottom < innerWidth * .03 && Math.abs(end - track.right) < 2 &&
-        current.scrollWidth <= current.clientWidth
-    })()`)
-      assert.ok(layout, 'The ' + row + ' row must fit beneath the progress bar and use its full width')
-      if (!process.env.SB512_SCREENSHOTS) return
-      await wait(250)
-      writeFileSync(
-        join(process.env.SB512_SCREENSHOTS, name + '.png'),
-        (await splash.webContents.capturePage()).toPNG(),
-      )
-      if (name === 'startup') {
-        const height = await inspect("Math.floor(document.querySelector('.art').clientHeight)")
-        const width = await inspect('innerWidth')
-        const art = await splash.webContents.capturePage({ x: 0, y: 0, width, height })
-        writeFileSync(join(process.env.SB512_SCREENSHOTS, 'banner.png'), art.toPNG())
-        const header = await main.webContents.capturePage({ x: 0, y: 0, width: await js('innerWidth'), height: 49 })
-        writeFileSync(join(process.env.SB512_SCREENSHOTS, 'header.png'), header.toPNG())
-      }
-    }
-    const inspect = (code: string) => splash.webContents.executeJavaScript(code)
-    async function until(code: string) {
-      for (let i = 0; i < 650; i++) {
-        if (await inspect(code)) return
-        await wait(20)
-      }
-      assert.fail(code)
-    }
-    if (phase === 'update') {
+    if (updating) {
       await until("!document.querySelector('#transfer').hidden && document.querySelector('#download').value === 50")
+      await until("document.querySelector('[data-step=buffer]').dataset.status === 'skipped'")
+      assert.equal(
+        await inspect("document.querySelector('[data-step=app]').dataset.status"),
+        installFailed ? 'warning' : 'done',
+      )
       assert.match(await inspect("document.querySelector('#component').textContent"), /Codex CLI.*Code Mode Host/)
       assert.equal(await inspect("document.querySelector('#size').textContent"), '8 из 16 МиБ')
       assert.ok(await inspect("document.querySelector('#offer').hidden && !window.spice"))
+      assert.ok(!shown.includes(main))
       await preview('download')
       assert.ok(stream)
       stream.close()
-      await until("!document.querySelector('#offer').hidden")
-      assert.equal(await inspect("document.querySelector('[data-step=buffer]').dataset.status"), 'skipped')
-      assert.match(await inspect("document.querySelector('#release').textContent"), /0\.4\.8/)
-      assert.ok(await inspect("document.querySelector('#transfer').hidden"))
-      assert.ok(!shown.includes(main))
-      await preview('offer')
-      await inspect("document.querySelector('#dismiss').click()")
     }
     if (withVm) {
       const { port, worker } = await connected.promise
       await until(
-        "document.querySelector('#overall').value === 78 && /изображения/.test(document.querySelector('#stage').textContent)",
+        "document.querySelector('#overall').value === 82 && /изображения/.test(document.querySelector('#stage').textContent)",
       )
+      for (const step of ['terminal', 'elphgram']) {
+        assert.equal(await inspect(`document.querySelector('[data-step=${step}]').dataset.status`), 'skipped')
+      }
       assert.equal(await inspect("document.querySelector('[data-step=buffer]').dataset.status"), 'waiting')
       assert.ok(shown.includes(splash) && !splash.isDestroyed(), 'Splash should still be open')
       assert.ok(!shown.includes(main), 'SPICE connected without a frame must not reveal the main window')
@@ -365,8 +387,10 @@ function runElectron() {
     assert.ok(splash.isDestroyed())
     assert.equal(logins, withVm ? 1 : 0)
     const codex = await js("window.spice.codex({action:'state'})")
-    if (phase === 'update') {
-      assert.equal(await js("window.spice.appUpdate('state').then(s => s.phase)"), 'idle')
+    if (updating) {
+      assert.equal(requests.filter(url => url === appRelease).length, 1, 'No second Studio update check')
+      assert.ok(!requests.some(url => url.endsWith('.dmg')))
+      assert.equal(await js("window.spice.appUpdate('state').then(s => s.phase)"), installFailed ? 'error' : 'idle')
       assert.ok(await js("!document.querySelector('dialog[open]')"))
     }
     if (bundled) assert.equal(codex.status, 'signedOut', 'Codex App Server should have read the empty profile')

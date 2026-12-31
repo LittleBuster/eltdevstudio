@@ -59,6 +59,7 @@ import { createCodexPanel, codexIcons } from './codex/codex.ts'
 import { createConnections } from './ovirt/ovirt.ts'
 import { createTftpPage } from './tftp/tftp.ts'
 import { createValidatorPage, validatorIcons } from './validator/validator.ts'
+import { createElphgramPage, elphgramIcons } from './elphgram/elphgram.ts'
 import { createMailPage, mailIcons } from './mail/mail.ts'
 import { createNotesPage, notesIcons } from './notes/notes.ts'
 import { createTerminalPage, terminalIcons } from './terminal/terminal.ts'
@@ -88,7 +89,7 @@ const tabs: Tab[] = []
 let active: Tab | undefined
 let panel: Panel | undefined
 let codexMain = false
-const tools = ['tftp', 'validator', 'terminal', 'mail', 'notes'] as const
+const tools = ['tftp', 'validator', 'terminal', 'mail', 'elphgram', 'notes'] as const
 type ToolPage = typeof tools[number]
 let toolPage: ToolPage | undefined
 let vmOnly = false
@@ -140,6 +141,7 @@ createIcons({
     ...validatorIcons,
     ...mailIcons,
     ...notesIcons,
+    ...elphgramIcons,
     Activity,
     Camera,
     Check,
@@ -247,6 +249,7 @@ const buffer = createBufferPanel({
 const tftp = createTftpPage(bytes, closeMenus)
 const terminal = createTerminalPage(bytes, closeMenus)
 const mail = createMailPage(bytes, closeMenus)
+const elphgram = createElphgramPage(() => showPage('elphgram'))
 const notes = createNotesPage(() => showPage('notes'))
 const validator = createValidatorPage(bytes, closeMenus, () => showPage('tftp'))
 function showPage(next?: ToolPage) {
@@ -265,6 +268,7 @@ function showPage(next?: ToolPage) {
   validator.show(next === 'validator')
   terminal.show(next === 'terminal')
   mail.show(next === 'mail')
+  elphgram.show(next === 'elphgram')
   notes.show(next === 'notes')
   codex.show(!on && (codexMain || panel === 'codex'))
   active?.viewer.setVisible(!on && !codexMain)
@@ -1091,6 +1095,7 @@ bridge.onAction((action) => {
     case 'tftp':
     case 'validator':
     case 'mail':
+    case 'elphgram':
     case 'notes':
     case 'terminal':
       showPage(toolPage === action ? undefined : action)
@@ -1152,3 +1157,6 @@ function restoreLayout() {
 }
 restoreLayout()
 bridge.ready()
+if (location.search !== '?smoke') {
+  void terminal.restore().then(bridge.terminalRestored, () => bridge.terminalRestored('warning'))
+}

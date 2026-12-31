@@ -1,9 +1,3 @@
-header #connections {
-  flex: none; padding: 0 13px; font-weight: 560; gap: 8px;
-  background: #192630; border-color: #3a505a;
-}
-header #connections svg { color: var(--mint); width: 18px; height: 18px }
-header #connections[aria-expanded=true] { border-color: var(--selected); background: var(--soft) }
 #ovirt-window {
   padding: 0;
   width: 864px;

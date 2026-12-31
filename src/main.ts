@@ -20,6 +20,8 @@ import { createFileTransfers } from './vm/file-transfer.ts'
 import { createTftp } from './tftp/service.ts'
 import { createValidator } from './validator/service.ts'
 import { createMail } from './mail/service.ts'
+import type { Viewport } from './elphgram/api.ts'
+import { createElphgram } from './elphgram/service.ts'
 import { createNotes } from './notes/service.ts'
 import { createInbox } from './mail/inbox.ts'
 import { desktopAlerts, inboxAlerts } from './app/notifications.ts'
@@ -120,14 +122,18 @@ let tftp: ReturnType<typeof createTftp> | undefined
 let validator: ReturnType<typeof createValidator> | undefined
 let mail: ReturnType<typeof createMail> | undefined
 let notes: ReturnType<typeof createNotes> | undefined
+let elphgram: ReturnType<typeof createElphgram> | undefined
 let pendingNote = false
 let inbox: ReturnType<typeof createInbox> | undefined
 let serial: ReturnType<typeof createSerial> | undefined
 let bufferHost: ReturnType<typeof createHost> | undefined
 let chat: ReturnType<typeof createChat> | undefined
+let codexRuntime: ReturnType<typeof createRuntime> | undefined
 let appUpdater: ReturnType<typeof createAppUpdater> | undefined
+let quitting = false
 let splash: ReturnType<typeof createSplash> | undefined
 const startup = startupProgress(view => splash?.render(view))
+const terminalRestore = Promise.withResolvers<StartupResult>()
 let prepareCodex: Promise<void>
 let pendingFullscreen = false
 const startupProblems: string[] = []
@@ -156,6 +162,7 @@ function setupChat() {
       chat?.publish()
     },
   })
+  codexRuntime = runtime
   const init = runtime.init()
   // An early 'start' from a restored sidebar must use the same verified
   // binary as the background launch, including a just-installed update.
@@ -218,27 +225,33 @@ function setupChat() {
     requestScreen: screens.request,
     requestInput: vmInputs.request,
   }))
+  app.once('will-quit', () => {
+    appChat.close()
+    runtime.close()
+  })
+}
+
+function setupUpdater() {
   const updater = (appUpdater = createAppUpdater({
-    version,
+    version: app.getVersion(),
     appPath: macOS && app.isPackaged ? resolve(process.execPath, '../../..') : '',
     notify: state => {
       if (splash) startup.update('app', state)
       else emit('app-update-state', state)
     },
     canInstall: () =>
-      !appChat.busy &&
+      !chat?.busy &&
       !pendingNote &&
       !tftp?.busy &&
       !fileTransfers.busy &&
       !bufferHost?.busy &&
-      !['downloading', 'verifying', 'installing'].includes(runtime.state().phase),
-    quit: () => app.quit(),
+      !['downloading', 'verifying', 'installing'].includes(codexRuntime?.state().phase ?? ''),
+    quit: () => {
+      quitting = true
+      app.quit()
+    },
   }))
-  app.once('will-quit', () => {
-    appChat.close()
-    runtime.close()
-    updater.close()
-  })
+  app.once('will-quit', updater.close)
 }
 function setupBuffer() {
   const root = app.getPath('userData')
@@ -338,6 +351,8 @@ function stop(tab: Entry) {
   }, 1200).unref()
 }
 function clear() {
+  elphgram?.close()
+  elphgram = undefined
   pendingNote = false
   notes = undefined
   inbox?.close()
@@ -680,6 +695,7 @@ function menu() {
           item('Валидатор', 'Cmd+Shift+L', 'validator'),
           item('Терминал', 'Cmd+Shift+U', 'terminal'),
           item('Почта', 'Cmd+Shift+E', 'mail'),
+          item('Elphgram', 'Cmd+Shift+G', 'elphgram'),
           item('Заметки', 'Cmd+Shift+N', 'notes'),
           item('Буфер обмена', 'Cmd+Shift+C', 'clipboard'),
           { label: 'Полноэкранный режим', accelerator: macOS ? 'Ctrl+Cmd+F' : 'F11', click: toggle },
@@ -725,6 +741,8 @@ function create(saved: ReturnType<typeof windowState> | undefined) {
   // window is still behind the splash. Restore normal throttling on reveal.
   if (splash) wc.setBackgroundThrottling(false)
   wc.on('did-start-loading', () => {
+    elphgram?.close()
+    elphgram = undefined
     serial?.close()
     serial = undefined
   })
@@ -823,10 +841,36 @@ async function restoreBuffer(): Promise<StartupResult> {
   return 'skipped'
 }
 
+async function checkStudioUpdate(): Promise<StartupResult> {
+  const updater = appUpdater
+  if (!macOS || !updater) return 'skipped'
+  const state = await updater.request('check')
+  if (state.phase === 'error') return 'warning'
+  if (state.phase !== 'available' || !state.latest || !splash) return 'done'
+
+  startup.offer(state.latest)
+  const action = await splash.confirm()
+  startup.offer()
+  if (!action) return 'done'
+  const result = await updater.request(action)
+  if (result.phase === 'error') {
+    startupProblem(result.message || 'Не удалось установить обновление приложения.')
+    return 'warning'
+  }
+  return 'done'
+}
+
 async function startServices() {
   startup.status('ui', 'done')
-  const services = Promise.all([
+  await Promise.all([
     startup.run('tftp', restoreTftp),
+    // Port settings live in the renderer. Limit the splash wait, not the
+    // driver's open operation, so a slow adapter can still come online.
+    startup.run('terminal', () => Promise.race([
+      terminalRestore.promise,
+      delay(5000, 'warning' as const, { ref: false }),
+    ])),
+    startup.run('elphgram', async () => elphgram ? elphgram.warmup() : 'skipped'),
     startup.run('ovirt', async () => {
       // A file opened from Finder takes precedence over automatic tabs.
       await enqueue([])
@@ -838,30 +882,8 @@ async function startServices() {
       return state === 'ready' ? 'done' : state === 'signedOut' ? 'skipped' : 'warning'
     })),
   ])
-  // Check in parallel, but serialize the two installations. A restart
-  // requires explicit consent and must not interrupt a runtime update.
-  const release = startup.run('app', async () => {
-    const updater = appUpdater
-    if (!macOS || !updater) return 'skipped'
-    const state = await updater.request('check')
-    if (state.phase === 'error') return 'warning'
-    if (state.phase === 'available' && state.latest) {
-      await services
-      if (!splash) return 'done'
-      startup.offer(state.latest)
-      const action = await splash.confirm()
-      startup.offer()
-      if (!action) return 'done'
-      const result = await updater.request(action)
-      if (result.phase === 'error') {
-        startupProblem(result.message || 'Не удалось установить обновление приложения.')
-        return 'warning'
-      }
-    }
-    return 'done'
-  })
-  await Promise.all([services, release])
 }
+
 const on = <Args extends unknown[]>(name: string, fn: (...args: Args) => void) =>
   ipcMain.on(name, (evt, ...args: Args) => {
     if (evt.sender === win?.webContents && evt.senderFrame === evt.sender.mainFrame) fn(...args)
@@ -872,6 +894,10 @@ on('ready', () => {
   // A restored macOS Space may have entered full screen before the
   // renderer subscribed, or the renderer may have been reloaded.
   if (fullscreen) emit('fullscreen', true, true)
+  if (win && !smoke) {
+    elphgram ??= createElphgram(win, join(app.getPath('userData'), 'elphgram.json'),
+      event => emit('elphgram-event', event))
+  }
   if (!smoke && first) {
     inboxService()
     void startServices().finally(() => splash?.complete())
@@ -879,6 +905,9 @@ on('ready', () => {
     if (!smoke) void restoreTftp()
     void enqueue([])
   }
+})
+on('terminal-restored', (result: StartupResult) => {
+  terminalRestore.resolve(result === 'done' || result === 'skipped' ? result : 'warning')
 })
 on('first-frame', (id: string, success: boolean) => {
   if (tabs.has(id)) startup.frame(id, success === true)
@@ -1014,6 +1043,12 @@ ipcMain.handle('inbox', async (event, cmd) => {
   return service.request(cmd)
 })
 on('note-pending', (pending) => { pendingNote = pending === true })
+on('elphgram-viewport', (rect: Viewport | null) => elphgram?.viewport(rect))
+ipcMain.handle('elphgram', (event, cmd) => {
+  if (!ready || !win || event.sender !== win.webContents || event.senderFrame !== event.sender.mainFrame || !elphgram)
+    return 'Elphgram недоступен.'
+  return elphgram.request(cmd)
+})
 ipcMain.handle('notes', async (event, cmd) => {
   if (!ready || !win || event.sender !== win.webContents || event.senderFrame !== event.sender.mainFrame)
     throw Error('Недоступный запрос заметок.')
@@ -1299,21 +1334,32 @@ if (rpc) {
   // A note may still be saving when the user quits. Keep IPC and the other
   // services alive until the window accepts the close.
   app.on('will-quit', () => {
+    quitting = true
     dismissSplash()
     clear()
   })
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     // Standalone Electron scripts can embed the viewer without a launcher.
     const standalone = app.isPackaged || app.getAppPath() === resolve(__dirname, '..')
     const saved = smoke ? undefined : windowState(app.getPath('userData'), screen)
     if (saved && (standalone || process.argv.includes('--splash'))) {
       splash = createSplash(screen.getDisplayMatching(saved.bounds))
-      startup.publish()
     }
     // The packaged app inherits its macOS icon from the bundle. Only Electron in
     // development needs a Dock override, with the same insets as the ICNS.
     if (!app.isPackaged) app.dock?.setIcon(join(__dirname, '../build/dock.png'))
     menu()
+    setupUpdater()
+    if (!smoke) {
+      // The renderer itself restores serial ports and starts other clients.
+      // Keep even the hidden workspace uncreated until the update decision.
+      const check = startup.run('app', checkStudioUpdate)
+      await (splash ? Promise.race([check, splash.reveal]) : check)
+      if (quitting) return
+      splash?.startWorkspace()
+      startup.status('ui', 'running')
+      startup.status('local', 'running')
+    }
     setupBuffer()
     setupChat()
     if (smoke) verify()

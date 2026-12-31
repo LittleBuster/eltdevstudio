@@ -11,6 +11,11 @@ const api: Client = {
     ipc.on('inbox-open', (_, id, uid) => cb(id, uid))
   },
   mail: (command) => ipc.invoke('mail', command),
+  elphgram: (command) => ipc.invoke('elphgram', command),
+  elphgramViewport: (rect) => ipc.send('elphgram-viewport', rect),
+  onElphgram: (cb) => {
+    ipc.on('elphgram-event', (_, event) => cb(event))
+  },
   notes: (command) => ipc.invoke('notes', command),
   notePending: (pending) => ipc.send('note-pending', pending),
   validator: (command) => ipc.invoke('validator', command),
@@ -53,6 +58,7 @@ const api: Client = {
     ipc.on('buffer-state', (_, state) => cb(state))
   },
   ready: () => ipc.send('ready'),
+  terminalRestored: (result) => ipc.send('terminal-restored', result),
   firstFrame: (id, success) => ipc.send('first-frame', id, success),
   open: () => ipc.send('open'),
   sendFile: (sessionId) => ipc.send('send-file', sessionId),

@@ -68,15 +68,45 @@ body.fullscreen header, body.framed header { padding-left: 14px }
 body.framed header { -webkit-app-region: no-drag }
 .brand { flex: none; font-weight: 630; font-size: 18px; letter-spacing: -.025em }
 .brand strong { font-weight: inherit; white-space: nowrap }
-@media (max-width: 1160px) { .brand { font-size: 15px } }
 .brand span, #welcome b { color: var(--mint) }
 .brand img { margin-right: 10px; -webkit-user-drag: none }
 .brand::after { content: ''; margin: 0 18px; height: 22px; width: 1px; background: #475460 }
-#tabs:not(:empty) { margin-left: 12px }
-#tabs { min-width: 0; gap: 5px; overflow-x: auto; scrollbar-width: none }
-.tab { height: 35px; border-radius: 7px; border: 1px solid var(--line); flex: 0 0 auto; padding: 0 4px 0 2px; color: #b6c4ce }
+header > button {
+  flex: none; padding: 0 13px; font-weight: 560; gap: 8px; background: #192630; border-color: #3a505a;
+}
+header > button + button { margin-left: 8px }
+header > button svg { width: 18px; height: 18px; color: var(--mint) }
+header > button > span {
+  display: grid; place-items: center; min-width: 18px; height: 18px; border-radius: 12px;
+  padding-inline: 5px; background: var(--mint); font-weight: 650; color: #0a2722; font-size: 11px;
+}
+header > button > span:empty { min-width: 7px; height: 7px; padding: 0 }
+@media (max-width: 1500px) {
+  header > button { padding-inline: 8px; gap: 6px; font-size: 13px }
+}
+@media (max-width: 1420px) {
+  header:has(#tabs:not(:empty)) .brand strong { display: none }
+  header:has(#tabs:not(:empty)) .brand img { margin-right: 0 }
+}
+@media (max-width: 1260px) {
+  header .brand strong { display: none }
+  header .brand img { margin-right: 0 }
+  header > button { padding-inline: 6px; gap: 4px }
+  header > button + button { margin-left: 4px }
+}
+@media (max-width: 1170px) {
+  header:has(#tabs:not(:empty)) > button { font-size: 0; gap: 0; padding-inline: 9px }
+  header:has(#tabs:not(:empty)) > button > span { margin-left: 5px }
+}
+@media (max-width: 1030px) {
+  header > button { font-size: 0; gap: 0; padding-inline: 9px }
+  header > button > span { margin-left: 5px }
+}
+#tabs:empty { display: none }
+#tabs { flex: 1; min-width: 0; margin-right: 12px; gap: 5px; overflow-x: auto; scrollbar-width: none }
+.tab { height: 35px; border-radius: 7px; border: 1px solid var(--line); flex: 0 0 auto; max-width: 100%; padding: 0 4px 0 2px; color: #b6c4ce }
 .tab.active { color: var(--text); background: #1b262f; border-color: var(--selected) }
-.tab .select-tab { justify-content: start; font-size: 14px; height: 29px; font-weight: 520; min-width: 104px; max-width: 225px }
+.tab .select-tab { justify-content: start; font-size: 14px; height: 29px; font-weight: 520; min-width: min(104px, 100% - 25px); max-width: 225px }
 .tab svg { width: 17px; height: 17px }
 .tab .close-tab, .panel-heading button, #notice button { width: 25px; height: 25px; min-width: 25px }
 .tab .close-tab svg, #notice button svg { width: 15px; height: 15px }

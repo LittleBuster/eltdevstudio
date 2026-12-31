@@ -1,0 +1,109 @@
+/* Elph Nova • Mint */
+html[data-mac-theme="mint"],
+html[data-mac-theme="mint"] el-main {
+  color-scheme: dark !important;
+  background-color: var(--pui-color-bg) !important;
+
+  /* Surfaces */
+  --pui-color-bg: #0d1719 !important;
+  --pui-color-bg-surface: #142225 !important;
+  --pui-color-bg-surface-hovered: #1c3033 !important;
+  --pui-color-bg-surface-pressed: #243c3f !important;
+  --pui-color-bg-surface-secondary: #192b2e !important;
+  --pui-color-bg-surface-secondary-hovered: #22383b !important;
+  --pui-color-bg-surface-secondary-pressed: #2a4446 !important;
+  --pui-color-bg-surface-tertiary: #203437 !important;
+  --pui-color-bg-surface-tertiary-hovered: #294245 !important;
+  --pui-color-bg-surface-tertiary-pressed: #304d50 !important;
+  --pui-color-bg-floating: #1b2e31 !important;
+  --pui-color-bg-floating-hovered: #243c3f !important;
+  --pui-color-bg-floating-pressed: #2d474a !important;
+  --pui-color-bg-modal: #17282b !important;
+
+  /* Controls */
+  --pui-color-bg-accent: #1d3033 !important;
+  --pui-color-bg-accent-hovered: #274144 !important;
+  --pui-color-bg-accent-pressed: #2f4d50 !important;
+  --pui-color-bg-accent-secondary: #253d40 !important;
+  --pui-color-bg-accent-secondary-hovered: #304c4f !important;
+  --pui-color-bg-accent-secondary-pressed: #385659 !important;
+  --pui-color-bg-accent-tertiary: #345154 !important;
+  --pui-color-bg-accent-tertiary-hovered: #406064 !important;
+  --pui-color-bg-accent-tertiary-pressed: #4b6d70 !important;
+  --pui-color-bg-accent-transparent: rgb(177 218 212 / 6%) !important;
+  --pui-color-bg-accent-transparent-hovered: rgb(177 218 212 / 10%) !important;
+  --pui-color-bg-accent-transparent-pressed: rgb(177 218 212 / 15%) !important;
+  --pui-color-bg-accent-transparent-secondary: rgb(177 218 212 / 10%) !important;
+  --pui-color-bg-accent-transparent-secondary-hovered: rgb(177 218 212 / 15%) !important;
+  --pui-color-bg-accent-transparent-secondary-pressed: rgb(177 218 212 / 20%) !important;
+
+  /* Soft selection and primary actions */
+  --pui-color-bg-surface-brand: #183a37 !important;
+  --pui-color-bg-surface-brand-hovered: #1d4641 !important;
+  --pui-color-bg-surface-brand-pressed: #22504a !important;
+  --pui-color-bg-accent-brand-secondary: #1c423e !important;
+  --pui-color-bg-accent-brand-secondary-hovered: #224d48 !important;
+  --pui-color-bg-accent-brand-secondary-pressed: #265851 !important;
+  --pui-color-bg-accent-brand: #78e6c4 !important;
+  --pui-color-bg-accent-brand-hovered: #96f1d4 !important;
+  --pui-color-bg-accent-brand-pressed: #57cdaa !important;
+  --pui-color-text-brand-on-bg-accent: #09251f !important;
+  --pui-color-icon-brand-on-bg-accent: #09251f !important;
+  --pui-color-icon-brand-on-bg-accent-hovered: #09251f !important;
+  --pui-color-icon-brand-on-bg-accent-pressed: #09251f !important;
+  --pui-color-focus-ring: #78e6c4 !important;
+
+  /* Typography and symbols */
+  --pui-color-text: #edf7f5 !important;
+  --pui-color-text-hovered: #f7fffd !important;
+  --pui-color-text-pressed: #d6ebe6 !important;
+  --pui-color-text-secondary: #b4cbc8 !important;
+  --pui-color-text-secondary-hovered: #d1e4e0 !important;
+  --pui-color-text-secondary-pressed: #e1f0ed !important;
+  --pui-color-text-tertiary: #91aba9 !important;
+  --pui-color-text-tertiary-hovered: #acc6c2 !important;
+  --pui-color-text-tertiary-pressed: #c6dad7 !important;
+  --pui-color-icon: #dcedea !important;
+  --pui-color-icon-hovered: #eef9f6 !important;
+  --pui-color-icon-pressed: #cde3df !important;
+  --pui-color-icon-secondary: #a2bcb9 !important;
+  --pui-color-icon-secondary-hovered: #c4dad6 !important;
+  --pui-color-icon-secondary-pressed: #d9ebe8 !important;
+  --pui-color-text-brand: #78e6c4 !important;
+  --pui-color-text-brand-hovered: #9ef4d9 !important;
+  --pui-color-text-brand-pressed: #61d7b3 !important;
+  --pui-color-icon-brand: #78e6c4 !important;
+  --pui-color-icon-brand-hovered: #9ef4d9 !important;
+  --pui-color-icon-brand-pressed: #61d7b3 !important;
+  --pui-color-text-link: #80e1d2 !important;
+  --pui-color-text-link-hovered: #abf4e7 !important;
+  --pui-color-text-link-pressed: #63cbbd !important;
+  --pui-color-icon-link: #80e1d2 !important;
+  --pui-color-icon-link-hovered: #abf4e7 !important;
+  --pui-color-icon-link-pressed: #63cbbd !important;
+
+  /* Dividers and outlines */
+  --pui-color-border: #385456 !important;
+  --pui-color-border-hovered: #527273 !important;
+  --pui-color-border-pressed: #688787 !important;
+  --pui-color-border-secondary: #263b3e !important;
+  --pui-color-border-secondary-hovered: #385456 !important;
+  --pui-color-border-secondary-pressed: #476768 !important;
+  --pui-color-border-accent: #486567 !important;
+  --pui-color-border-accent-hovered: #617e80 !important;
+  --pui-color-border-accent-pressed: #749293 !important;
+  --pui-color-border-brand: #58bfa2 !important;
+  --pui-color-border-brand-hovered: #78e6c4 !important;
+  --pui-color-border-brand-pressed: #46ac91 !important;
+}
+
+html[data-mac-theme="mint"] ::selection {
+  background-color: #297560;
+  color: #f7fffc;
+}
+html[data-mac-theme="mint"] :is(input, textarea, [contenteditable="true"]) {
+  caret-color: #78e6c4;
+}
+html[data-mac-theme="mint"] {
+  accent-color: #78e6c4;
+}

@@ -3,6 +3,7 @@ import {
   Plug, Plus, Square, Terminal as TerminalIcon, Type, Unplug, Usb,
 } from 'lucide'
 import { maxSerialPorts, serialDeviceKey, type SerialDevice, type SerialEvent, type SerialOptions } from '../../serial/api.ts'
+import type { StartupResult } from '../../app/startup.ts'
 import { bridge } from '../vm/viewer.ts'
 import { listbox } from '../shell/listbox.ts'
 import { node } from '../codex/codex-content.ts'
@@ -134,11 +135,12 @@ export function createTerminalPage(bytes: (n: number) => string, closeMenus: () 
       localStorage.setItem(storageKey, JSON.stringify({
         layout, fontSize, collapsed: config.hidden, active: tabs.indexOf(active),
         slots: slots.map((pane) => tabs.indexOf(pane)),
-        tabs: tabs.map(({ options, ending, echo }) => ({ ...options, ending, echo })),
+        tabs: tabs.map(({ options, ending, echo, resume }) => ({ ...options, ending, echo, resume })),
       }))
     } catch { /* Keep the current in-memory settings. */ }
   }
   function change() {
+    if (!active.locked) active.resume = undefined
     active.rate = baud.value
     if (validRate(baud.value)) active.options.baudRate = Number(baud.value)
     active.options.dataBits = Number(button('dataBits').value) as SerialOptions['dataBits']
@@ -373,7 +375,10 @@ export function createTerminalPage(bytes: (n: number) => string, closeMenus: () 
     const pane = tabs.find((p) => p.id === event.id)
     if (pane) {
       pane.receive(event)
-      if (event.type === 'closed' && !page.hidden) void scan()
+      if (event.type === 'closed') {
+        save()
+        if (!page.hidden) void scan()
+      }
     } else if (opening) {
       const events = early.get(event.id) ?? []
       events.push(event)
@@ -381,21 +386,22 @@ export function createTerminalPage(bytes: (n: number) => string, closeMenus: () 
     }
   })
 
-  async function connect(pane: SerialPane) {
+  async function connect(pane: SerialPane, resume?: string) {
     if (pane.locked || !validRate(pane.rate) || !pane.path) return
     pane.busy = true
     pane.error = ''
     opening++
     controls()
     try {
-      const result = await request({ type: 'open', options: pane.options })
+      const result = await request({ type: 'open', options: pane.options, ...(resume && { resume }) })
       if (result.id === undefined) {
         pane.error = result.error || 'Не удалось открыть порт.'
-        void scan()
+        if (!page.hidden) void scan()
         return
       }
       if (pane === active) showSearch(false)
       pane.start(result.id, fontSize)
+      pane.resume = result.identity
       pane.search?.onDidChangeResults(({ resultIndex, resultCount }) => {
         if (pane === active) el('matches').textContent = !query.value ? '' :
           resultCount ? (resultIndex + 1) + ' / ' + resultCount : 'Нет'
@@ -418,11 +424,17 @@ export function createTerminalPage(bytes: (n: number) => string, closeMenus: () 
     pane.busy = true
     pane.error = ''
     controls()
+    // Persist the user's intent even if Studio quits while the driver is closing.
+    const resume = pane.resume
+    pane.resume = undefined
+    save()
     const result = await request({ type: 'close', id: pane.id })
     pane.busy = false
     if (result.error) {
       pane.error = result.error
+      if (pane.connected) pane.resume = resume
       controls()
+      save()
     } else pane.disconnected()
   }
   button('toggle').onclick = () => active.connected ? disconnect(active) : connect(active)
@@ -531,6 +543,14 @@ export function createTerminalPage(bytes: (n: number) => string, closeMenus: () 
   restored = true
   devices()
   return {
+    async restore(): Promise<StartupResult> {
+      // Only a successful open saves a device identity. Suggested and legacy
+      // tabs can contain valid paths even though the user never opened them.
+      const pending = tabs.filter(pane => pane.resume)
+      if (!pending.length) return 'skipped'
+      await Promise.all(pending.map(pane => connect(pane, pane.resume)))
+      return pending.every(pane => pane.connected) ? 'done' : 'warning'
+    },
     focus,
     closeMenu: () => menus.forEach((menu) => menu.close()),
     cycle(direction: number) {

@@ -3,7 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { autoDetect } from '@serialport/bindings-cpp'
 import { SerialPortStream } from '@serialport/stream'
 import {
-  maxSerialPorts, serialDeviceKey,
+  maxSerialPorts, serialDeviceKey, serialIdentity,
   type SerialCommand, type SerialDevice, type SerialEvent, type SerialOptions, type SerialResult,
 } from './api.ts'
 
@@ -131,7 +131,7 @@ export function createSerial(emit: (event: SerialEvent) => void, listPorts = sca
     finish(session, error)
   }
 
-  async function open(options: SerialOptions): Promise<SerialResult> {
+  async function open(options: SerialOptions, resume?: string): Promise<SerialResult> {
     if (!valid(options)) return { error: 'Проверьте параметры последовательного порта.' }
     const { path, baudRate, dataBits, stopBits, parity, flow } = options
     const key = serialDeviceKey(path)
@@ -149,11 +149,18 @@ export function createSerial(emit: (event: SerialEvent) => void, listPorts = sca
     // opens must not both reach the driver, including via the tty/cu alias.
     const session: Session = { id, key, port, opened: false, breaking: false, writes: new Set(), flush() {} }
     sessions.set(id, session)
+    let identity: string
     try {
       // Re-enumerate on open. Never pass an arbitrary renderer path to the OS.
       const ports = await discover()
       if (!sessions.has(session.id)) return { error: disconnected }
-      if (!ports.some((p) => p.path === path)) throw Error('ENOENT')
+      const device = ports.find((p) => p.path === path)
+      if (!device) throw Error('ENOENT')
+      identity = serialIdentity(device)
+      if (resume !== undefined && resume !== identity) {
+        finish(session)
+        return { error: 'Данные устройства изменились. Проверьте порт и подключитесь вручную.' }
+      }
       await deadline(new Promise<void>((resolve, reject) => {
         port.open((err) => {
           if (err) return reject(err)
@@ -206,7 +213,7 @@ export function createSerial(emit: (event: SerialEvent) => void, listPorts = sca
       size += data.length
       timer ??= setTimeout(session.flush, 8)
     })
-    return { id }
+    return { id, identity }
   }
 
   async function sendBreak(session: Session): Promise<SerialResult> {
@@ -242,7 +249,7 @@ export function createSerial(emit: (event: SerialEvent) => void, listPorts = sca
           return { error: 'Не удалось получить список портов. Повторите поиск.' }
         }
       case 'open':
-        return open(cmd.options)
+        return open(cmd.options, cmd.resume)
       case 'close':
         if (!session?.opened) return { error: disconnected }
         await stop(session)

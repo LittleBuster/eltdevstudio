@@ -124,6 +124,8 @@ try {
     LSMinimumSystemVersion: minimum,
     NSLocalNetworkUsageDescription:
       'Обмен файлами прошивок с устройствами локальной сети через TFTP и подключение к виртуальным машинам.',
+    NSMicrophoneUsageDescription: 'Микрофон для звонков и встреч в Elphgram.',
+    NSCameraUsageDescription: 'Камера для видеозвонков и встреч в Elphgram.',
     NSPasteboardUsageDescription: 'Обмен текстом с виртуальной машиной при включённой синхронизации.',
     CFBundleDocumentTypes: [
       {

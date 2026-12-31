@@ -2,7 +2,17 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { startupProgress, type StartupView } from '../../src/app/startup.ts'
 
-const services = ['ui', 'local', 'runtime', 'tftp', 'ovirt', 'chat', 'app'] as const
+const services = ['ui', 'local', 'runtime', 'tftp', 'terminal', 'elphgram', 'ovirt', 'chat', 'app'] as const
+
+test('the first update check leaves all workspace steps waiting', async () => {
+  let view!: StartupView
+  const boot = startupProgress(state => { view = state })
+  await boot.run('app', async () => 'done')
+  assert.equal(view.steps.app, 'done')
+  assert.ok(Object.entries(view.steps).every(([key, status]) => key === 'app' || status === 'waiting'))
+  boot.status('ui', 'running')
+  assert.match(view.label, /интерфейса/)
+})
 
 test('startup waits for each VM, including a frame delivered before oVirt finishes listing', async () => {
   const views: StartupView[] = []
@@ -58,6 +68,33 @@ test('startup completes without a warning if the VM or Buffer512 is absent', asy
     assert.equal(view.progress, 100)
     assert.equal(view.label, 'Рабочее место готово')
   }
+})
+
+test('terminal and Elphgram are independent startup steps, including partial restoration', async () => {
+  let view!: StartupView
+  const boot = startupProgress(state => { view = state })
+  for (const step of services) {
+    if (step !== 'terminal' && step !== 'elphgram') boot.status(step, 'done')
+  }
+  await boot.waitForFrames()
+  boot.status('buffer', 'skipped')
+  const ports = Promise.withResolvers<'warning'>()
+  const chat = Promise.withResolvers<'done'>()
+  const terminal = boot.run('terminal', () => ports.promise)
+  const elphgram = boot.run('elphgram', () => chat.promise)
+  assert.match(view.label, /терминалов/)
+  assert.equal(view.steps.elphgram, 'running')
+  const start = view.progress
+  ports.resolve('warning')
+  await terminal
+  assert.equal(view.steps.terminal, 'warning')
+  assert.match(view.label, /Elphgram/)
+  assert.ok(view.progress > start && view.progress < 100)
+  chat.resolve('done')
+  await elphgram
+  assert.equal(view.steps.elphgram, 'done')
+  assert.equal(view.progress, 100)
+  assert.match(view.label, /предупреждениями/)
 })
 
 test('skipping the wait releases a stalled session and does not cancel other services', async () => {

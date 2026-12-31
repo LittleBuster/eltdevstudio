@@ -1,0 +1,25 @@
+/* Elph paints this before the application bundle or its theme is available.
+   Keep the progress indicator and the server's own error/retry controls. */
+@media (prefers-color-scheme: dark) {
+  html:not([data-mac-theme]),
+  html:not([data-mac-theme]) body,
+  html body app-root > .app-splash {
+    color-scheme: dark !important;
+    background: #151619 !important;
+  }
+  html[data-mac-theme="mint"] body app-root > .app-splash {
+    background: #0d1719 !important;
+  }
+  app-root > .app-splash .app-splash__logo {
+    display: none !important;
+  }
+  app-root > .app-splash .app-splash__spinner {
+    width: 22px;
+    height: 22px;
+    border: 2px solid #8794a52e;
+    border-top-color: var(--pui-color-text-brand, #88bcff);
+  }
+  app-root > .app-splash .app-splash__error {
+    color: #edf2fb !important;
+  }
+}

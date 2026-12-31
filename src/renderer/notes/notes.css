@@ -1,26 +1,4 @@
-header #notes {
-  flex: none; margin-left: 8px; padding: 0 13px; font-weight: 560; gap: 8px;
-  background: #192630; border-color: #3a505a;
-}
-header #notes svg { color: var(--mint); width: 18px; height: 18px }
-header #notes[aria-pressed=true] { border-color: var(--selected); background: var(--soft); color: var(--mint) }
-#notes-indicator { background: var(--mint); width: 7px; height: 7px; border-radius: 50% }
 #notes-indicator.failed { background: var(--alert) }
-@media (max-width: 1280px) {
-  header :is(#terminal,#connections,#tftp,#validator,#mail,#notes) { padding-inline: 8px; gap: 6px; font-size: 13px }
-}
-@media (max-width: 1180px) {
-  header:has(#tabs:not(:empty)) .brand { font-size: 0; letter-spacing: 0 }
-  header:has(#tabs:not(:empty)) .brand img { margin-right: 0 }
-}
-@media (max-width: 1040px) {
-  header .brand { font-size: 0; letter-spacing: 0 }
-  header .brand img { margin-right: 0 }
-  header:has(#tabs:not(:empty)) :is(#terminal,#connections,#tftp,#validator,#mail,#notes) { padding-inline: 6px; gap: 4px; margin-left: 4px }
-}
-@media (max-width: 980px) {
-  header:has(#tabs:not(:empty)) .brand { display: none }
-}
 #notes-page {
   position: fixed; inset: 49px 0 36px; display: flex; flex-direction: column; font-size: 13px;
   background: #0e161d; --pad: clamp(16px,1.8vw,30px); --muted: #9fb3c1;

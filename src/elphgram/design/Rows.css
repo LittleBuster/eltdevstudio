@@ -1,0 +1,241 @@
+/* Nova installs a draggable sibling track for appOverflowScroll. A non-default
+   scrollbar-width on these viewports also enables the browser's native thumb. */
+:host el-navigation-panel :is(.folders-list, .chat-list)[appOverflowScroll] {
+  scrollbar-width: none !important;
+  scrollbar-gutter: auto !important;
+}
+:host el-navigation-panel :is(.folders-list, .chat-list)[appOverflowScroll]::-webkit-scrollbar {
+  display: none !important;
+}
+:host
+  el-navigation-panel
+  :is(app-rooms-virtuallist, app-topics-virtuallist, el-folders-list)
+  .overlay-scrollbar-thumb {
+  background-color: color-mix(in srgb, var(--mac-muted) 36%, transparent) !important;
+  border-radius: 6px;
+}
+:host
+  el-navigation-panel
+  :is(app-rooms-virtuallist, app-topics-virtuallist, el-folders-list)
+  .overlay-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, var(--mac-muted) 62%, transparent) !important;
+}
+
+/* With topics open, Nova reserves 75px for the rooms and places another
+   independent viewport alongside them. Keep the two 64px row grids intact. */
+:host el-navigation-panel :is(app-topics-virtuallist, el-supergroup-header, el-header:has(.compact-exit)) {
+  border-color: var(--mac-dim) !important;
+}
+:host el-navigation-panel el-supergroup-header {
+  gap: 6px;
+  padding-inline: 10px !important;
+}
+:host el-navigation-panel el-supergroup-header .close-topics-button {
+  margin-inline: 0 2px !important;
+}
+:host el-navigation-panel el-supergroup-header .room-info .room-name h3 {
+  font: 610 15px / 21px var(--mac-font);
+  letter-spacing: -0.24px;
+}
+:host el-navigation-panel app-topics-virtuallist .viewport-container {
+  min-height: 0;
+  box-sizing: border-box;
+}
+:host el-navigation-panel :is(app-rooms-virtuallist, app-topics-virtuallist) .chat-list {
+  min-width: 0;
+  min-height: 0;
+  overflow-x: hidden;
+  /* CDK offsets recycled rows itself. Scroll anchoring can otherwise
+       cancel an upward scroll when the preceding rows are inserted. */
+  overflow-anchor: none;
+  overscroll-behavior-y: none;
+}
+:host
+  el-navigation-panel
+  :is(app-rooms-virtuallist, app-topics-virtuallist)
+  .overlay-scrollbar:not(.overlay-scrollbar_horizontal) {
+  right: 1px;
+}
+@container chatlist (max-width: 170px) {
+  :host el-navigation-panel app-rooms-virtuallist .chat-list {
+    background: var(--mac-field) !important;
+  }
+  :host
+    el-navigation-panel
+    app-rooms-virtuallist
+    el-chat-card:not(.active-room):not(:hover):not(.context_menu_slave) {
+    --room-card-background-color: var(--mac-field) !important;
+  }
+  :host el-navigation-panel app-rooms-virtuallist el-chat-card {
+    min-width: 0 !important;
+    width: 100%;
+    box-sizing: border-box;
+  }
+  :host el-navigation-panel app-rooms-virtuallist .chat {
+    justify-content: center;
+    padding-inline: 0 !important;
+    gap: 0;
+  }
+  :host el-navigation-panel app-rooms-virtuallist .chat :is(.room-avatar, .topic-emoji) {
+    margin-inline: 0 !important;
+  }
+  /* Absolute unread badges inside .info must stay visible. */
+  :host el-navigation-panel app-rooms-virtuallist .chat .info {
+    flex: 0 0 0 !important;
+  }
+  :host el-navigation-panel app-rooms-virtuallist .chat .info .subtitle el-unread-counter-badge {
+    right: 9px !important;
+  }
+}
+
+/* Round only the group shape. Keep the status cutouts and badges intact. */
+:host el-navigation-panel el-chat-card el-room-avatar.supergroup pui-avatar,
+:host el-navigation-panel el-chat-card el-room-avatar pui-avatar.pui-avatar--square {
+  --pui-avatar--shape-radius: 50% !important;
+  border-radius: 50% !important;
+}
+@container chatcard (min-width: 171px) {
+  :host el-navigation-panel el-chat-card .chat {
+    padding-inline: 11px 13px !important;
+  }
+  :host el-navigation-panel el-chat-card .room-avatar {
+    margin-inline-end: 10px !important;
+  }
+  :host el-navigation-panel el-chat-card .info .subtitle {
+    margin-top: 3px;
+  }
+}
+
+/* Let the text give way before the delivery marks, timestamp and unread count. */
+:host el-navigation-panel el-chat-card .chat .info,
+:host el-navigation-panel el-chat-card .info :is(.name-container, .name, .subtitle, .last-message) {
+  min-width: 0;
+}
+:host el-navigation-panel el-chat-card .info :is(.name-container, .subtitle) {
+  align-items: center;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+  column-gap: 5px;
+}
+:host el-navigation-panel el-chat-card .info .name-container .name {
+  flex: 1 1 0% !important;
+  align-items: center;
+}
+:host el-navigation-panel el-chat-card .info .name .name-text {
+  min-width: 0;
+  padding-right: 2px !important;
+}
+:host el-navigation-panel el-chat-card .info .name-container .icon {
+  margin-inline: 0 !important;
+}
+:host
+  el-navigation-panel
+  el-chat-card
+  .info
+  :is(.datetime, .indicators, el-unread-counter-badge, el-user-custom-status) {
+  flex-shrink: 0;
+}
+:host el-navigation-panel el-chat-card .info .name-container .datetime {
+  align-items: center !important;
+  gap: 3px !important;
+  max-width: 50%;
+}
+:host el-navigation-panel el-chat-card .info .datetime .secondary {
+  line-height: 15px !important;
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:host el-navigation-panel el-chat-card .info .subtitle {
+  --pui-font-body-s: 400 12.5px / 19px var(--mac-font);
+  --pui-font-body-s-strong: 560 12.5px / 19px var(--mac-font);
+}
+:host([data-mac-compact]) el-navigation-panel el-chat-card .info .subtitle {
+  --pui-font-body-s: 400 13.5px / 19px var(--mac-font);
+  --pui-font-body-s-strong: 560 13.5px / 19px var(--mac-font);
+}
+:host el-navigation-panel el-chat-card .subtitle .last-message {
+  flex: 1 1 0%;
+  font: inherit;
+}
+:host
+  el-navigation-panel
+  el-chat-card
+  .subtitle
+  :is(.last-message, app-message-one-line-view, .one-line-message) {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:host el-navigation-panel el-chat-card .last-message app-message-one-line-view {
+  display: block;
+  font: inherit;
+  line-height: 20px;
+}
+:host
+  el-navigation-panel
+  el-chat-card
+  .last-message
+  :is(.sender, .message-content-markdown, .attachment, .message, .sys-msg) {
+  font: inherit !important;
+  white-space: nowrap !important;
+  vertical-align: baseline;
+}
+:host el-navigation-panel el-chat-card .last-message .message-content-markdown :is(p, div, pre, blockquote) {
+  display: inline !important;
+  white-space: nowrap !important;
+  font: inherit;
+  margin: 0;
+  padding: 0;
+}
+:host el-navigation-panel el-chat-card .last-message .message-content-markdown br {
+  display: none;
+}
+:host el-navigation-panel el-chat-card .last-message app-message-one-line-attachments {
+  display: inline;
+  vertical-align: baseline;
+}
+:host el-navigation-panel el-chat-card .last-message app-message-one-line-attachments .attachment {
+  display: inline;
+}
+
+/* Draw a square and a pencil inside the existing new-chat button. */
+:host el-navigation-panel el-header .add-btn pui-icon[data-icon-name="plus"] {
+  position: relative;
+  inline-size: 20px;
+  block-size: 20px;
+  color: var(--mac-accent);
+}
+:host el-navigation-panel el-header .add-btn pui-icon[data-icon-name="plus"] .pui-icon__svg {
+  display: none;
+}
+:host el-navigation-panel el-header .add-btn pui-icon[data-icon-name="plus"]::before,
+:host el-navigation-panel el-header .add-btn pui-icon[data-icon-name="plus"]::after {
+  content: "";
+  position: absolute;
+  box-sizing: border-box;
+  pointer-events: none;
+}
+:host el-navigation-panel el-header .add-btn pui-icon[data-icon-name="plus"]::before {
+  left: 1px;
+  bottom: 1px;
+  width: 16px;
+  height: 16px;
+  border: 1.65px solid currentColor;
+  border-radius: 4px;
+  clip-path: polygon(0 0, 60% 0, 60% 44%, 100% 44%, 100% 100%, 0 100%);
+}
+:host el-navigation-panel el-header .add-btn pui-icon[data-icon-name="plus"]::after {
+  width: 4px;
+  height: 15px;
+  top: -1px;
+  right: 4px;
+  background: currentColor;
+  border-radius: 1.5px;
+  transform: rotate(45deg);
+  clip-path: polygon(0 0, 100% 0, 100% 80%, 50% 100%, 0 80%);
+}
