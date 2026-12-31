@@ -4,15 +4,17 @@ type Status = 'waiting' | 'running' | 'done' | 'skipped' | 'warning'
 export type StartupResult = Exclude<Status, 'waiting' | 'running'>
 type Component = 'runtime' | 'app'
 const stages = {
+  app: 'Проверка обновлений приложения…',
   ui: 'Загрузка интерфейса…',
   local: 'Проверка Codex CLI и Code Mode Host…',
   tftp: 'Восстановление сервера TFTP…',
+  terminal: 'Восстановление терминалов…',
+  elphgram: 'Подключение к Elphgram…',
   ovirt: 'Подключение к oVirt и загрузка списка ВМ…',
   vm: 'Ожидание изображения виртуальной машины…',
   buffer: 'Подключение к Buffer512 на ВМ…',
   runtime: 'Проверка обновлений Codex…',
   chat: 'Подключение к Codex и загрузка чатов…',
-  app: 'Проверка обновлений приложения…',
 }
 type Step = keyof typeof stages
 export type StartupView = {
@@ -32,8 +34,9 @@ export type StartupView = {
 // Keep credentials, VM names, release notes and conversation data in the main process.
 export function startupProgress(send: (view: StartupView) => void) {
   const steps: StartupView['steps'] = {
-    ui: 'running', local: 'running', runtime: 'waiting', app: 'waiting',
-    chat: 'waiting', tftp: 'waiting', ovirt: 'waiting', vm: 'waiting', buffer: 'waiting',
+    app: 'waiting', ui: 'waiting', local: 'waiting', runtime: 'waiting',
+    chat: 'waiting', tftp: 'waiting', terminal: 'waiting', elphgram: 'waiting',
+    ovirt: 'waiting', vm: 'waiting', buffer: 'waiting',
   }
   const keys = Object.keys(stages) as Step[]
   const pending = new Set<string>()

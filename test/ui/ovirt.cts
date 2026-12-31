@@ -184,6 +184,11 @@ function runElectron() {
       check(!document.body.innerText.includes('ticket-'), 'Secret in UI')
     }
     if (step === 'form' || step === 'removed') {
+      check(!visible('#tabs'), 'Empty VM strip takes no space')
+      check(
+        get('.brand').getBoundingClientRect().right === get('#connections').getBoundingClientRect().left,
+        'Connections follows the brand when no VM is open',
+      )
       click('#connections')
       await until(() => visible('#ovirt-address'), 'New server form')
       check(!(await state()).length && !get<HTMLInputElement>('#ovirt-password').value, 'Empty server list')
@@ -243,8 +248,9 @@ function runElectron() {
       const width = step === 'toolbar-wide' ? 1320 : 920
       await until(() => innerWidth === width, 'Resize to ' + width)
       const header = [...document.querySelectorAll<HTMLElement>('header > :is(button, #tabs)')]
+      const [tabs, ...tools] = header
       const panels = [...document.querySelectorAll<HTMLButtonElement>('body > nav > button')].slice(-4)
-      check(header.map((e) => e.id).join() === 'connections,tftp,validator,terminal,mail,notes,tabs', 'Header order')
+      check(header.map((e) => e.id).join() === 'tabs,connections,tftp,validator,terminal,mail,elphgram,notes', 'Header order')
       check(panels.map((e) => e.id).join() === 'clipboard,mcp,codex,settings', 'Session toolbar order')
       const reachable = (button: HTMLElement) => {
         const { x, y, width, height } = button.getBoundingClientRect()
@@ -259,7 +265,7 @@ function runElectron() {
       for (const bar of [get('header'), get('body > nav')]) {
         check(bar.scrollWidth <= bar.clientWidth + 1, bar.tagName + ' overflows at ' + width)
       }
-      for (const button of [...header.slice(0, -1), ...panels]) {
+      for (const button of [...tools, ...panels]) {
         check(reachable(button), 'Unreachable ' + button.id)
       }
       const base = getComputedStyle(panels[0])
@@ -283,12 +289,12 @@ function runElectron() {
           'Mismatched icon for ' + button.id,
         )
       }
-      const tabs = get('#tabs')
-      const fixed = header.slice(0, -1).map((button) => button.getBoundingClientRect().left)
+      const fixed = tools.map((button) => button.getBoundingClientRect().left)
       check(
-        get('#notes').getBoundingClientRect().right < tabs.getBoundingClientRect().left &&
-          tabs.getBoundingClientRect().right <= innerWidth,
-        'VM tabs fit after Notes',
+        visible('.brand') &&
+          get('.brand').getBoundingClientRect().right <= tabs.getBoundingClientRect().left &&
+          tabs.getBoundingClientRect().right < fixed[0],
+        'VM tabs fit between the brand and Connections',
       )
       check(reachable(get('#tabs .select-tab')) && reachable(get('#tabs .close-tab')), 'Active VM tab is accessible')
       const copies = Array.from({ length: 12 }, () => tabs.firstElementChild!.cloneNode(true) as Element)
@@ -296,7 +302,7 @@ function runElectron() {
       check(tabs.scrollWidth > tabs.clientWidth && tabs.clientWidth > 0, 'Extra VM tabs scroll inside their strip')
       tabs.scrollLeft = tabs.scrollWidth
       check(
-        fixed.every((left, i) => header[i].getBoundingClientRect().left === left),
+        fixed.every((left, i) => tools[i].getBoundingClientRect().left === left && reachable(tools[i])),
         'Fixed header buttons',
       )
       check(tabs.scrollLeft > 0 && reachable(get('#tabs .tab:last-child .close-tab')), 'Last VM tab is accessible')

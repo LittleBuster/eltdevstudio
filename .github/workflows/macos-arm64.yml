@@ -110,6 +110,7 @@ jobs:
           npm run test:terminal
           npm run test:validator
           npm run test:mail
+          npm run test:elphgram
           npm run test:notes
       - name: Verify the packaged Mac client
         if: runner.os == 'macOS'

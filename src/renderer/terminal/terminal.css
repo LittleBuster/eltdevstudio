@@ -1,13 +1,3 @@
-header #terminal {
-  flex: none; margin-left: 8px; padding: 0 13px; font-weight: 560; gap: 8px;
-  background: #192630; border-color: #3a505a;
-}
-header #terminal svg { color: var(--mint); width: 18px; height: 18px }
-header #terminal[aria-pressed=true] { border-color: var(--selected); background: var(--soft); color: var(--mint) }
-#terminal-indicator { background: var(--mint); width: 7px; height: 7px; border-radius: 50% }
-@media (max-width: 1050px) {
-  .brand::after { margin-inline: 12px }
-}
 #terminal-page {
   position: fixed; inset: 49px 0 36px; display: flex;
   background: var(--bg); font-size: 13px; font-variant-numeric: tabular-nums;

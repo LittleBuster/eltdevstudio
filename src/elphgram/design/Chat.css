@@ -1,0 +1,472 @@
+/* Scoped to Nova's el-main shadow tree. Leave the virtual row sizes, scroll
+   spacers, drag handles, editor events and attachment hit targets to Nova. */
+:host {
+  --mac-font: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --mac-contour: color-mix(in srgb, var(--mac-accent) 5%, transparent);
+  color: var(--mac-fg);
+  font-family: var(--mac-font);
+}
+:host ::selection {
+  color: var(--mac-fg);
+  background-color: color-mix(in srgb, var(--mac-accent) 33%, var(--mac-surface));
+}
+:host :is(input, textarea, [contenteditable="true"]) {
+  caret-color: var(--mac-accent);
+}
+:host :is(el-navigation-panel, .panel-container.left) {
+  border-color: var(--mac-dim) !important;
+}
+:host el-chat-messages-feed .scroll-container:not([appOverflowScroll]) {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--mac-muted) 24%, transparent) transparent;
+}
+
+/* Keep the folder nodes mounted for Nova. The menu takes no space in the
+   split view and is only enabled when its trigger can be installed. */
+:host([data-mac-drawer]) el-navigation-panel {
+  --left-side-width: 0px !important;
+}
+:host([data-mac-drawer]) el-navigation-panel .navigation-left-side {
+  display: none !important;
+}
+:host([data-mac-drawer]) el-navigation-panel .navigation-right-side {
+  width: 100% !important;
+}
+/* Nova sets the split basis to 0% on collapse. Its 168px minimum includes
+   the 96px folder strip that now lives in the drawer. Keep the native
+   divider and saved widths, including the independent full-screen layout. */
+@container style(--width: 0%) {
+  :host([data-mac-drawer])
+    el-overflow-panel.home-sidenav
+    > .panel-container.left:not(.fullscreen, .overflow) {
+    --minWidth: 72px;
+    --maxWidth: var(--minWidth);
+  }
+  /* A group adds a separate topics list beside the 75px avatar column. */
+  :host([data-mac-drawer])
+    el-overflow-panel.home-sidenav
+    > .panel-container.left:not(.fullscreen, .overflow):has(.navigation-right-side > app-topics-virtuallist) {
+    --minWidth: 320px;
+  }
+}
+:host
+  el-navigation-panel
+  :is(
+    .navigation-right-side,
+    .rooms,
+    el-header,
+    app-rooms-virtuallist,
+    app-topics-virtuallist,
+    el-supergroup-header,
+    el-search-results
+  ) {
+  background-color: var(--mac-panel) !important;
+}
+/* A single header row remains level with the conversation and topic title. */
+:host el-navigation-panel el-header:not(.navigation-right-side__header_hidden) {
+  display: flex;
+  position: relative;
+  align-items: center;
+  justify-content: flex-start;
+  flex: 0 0 60px !important;
+  height: 60px !important;
+  box-sizing: border-box;
+  padding: 0 10px !important;
+  gap: 7px;
+  border-bottom: 1px solid var(--mac-dim) !important;
+}
+:host el-navigation-panel el-header .mac-menu {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: 50%;
+  cursor: pointer;
+  border: 0;
+  background: transparent;
+  color: var(--mac-muted);
+  z-index: 2;
+}
+:host el-navigation-panel .mac-menu::before {
+  content: "";
+  width: 19px;
+  height: 2px;
+  background-color: currentColor;
+  border-radius: 2px;
+  box-shadow:
+    0 -5.5px currentColor,
+    0 5.5px currentColor;
+}
+:host el-navigation-panel el-header:has(.compact-exit) .mac-menu {
+  position: absolute;
+  left: calc(50% - 20px);
+}
+:host el-navigation-panel el-header:has(.mac-menu):has(.compact-exit) > :not(.mac-menu) {
+  visibility: hidden !important;
+}
+:host el-navigation-panel el-header .add-btn {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  color: var(--mac-accent) !important;
+  background: transparent !important;
+  --pui-button--icon-color: var(--mac-accent);
+  --pui-button--icon-color-hovered: var(--mac-accent);
+  border-radius: 50% !important;
+}
+:host el-navigation-panel el-header :is(.add-btn, .mac-menu):hover {
+  color: var(--mac-accent);
+  background: var(--mac-selected) !important;
+}
+:host el-header el-simple-filter {
+  flex: 1 1 0% !important;
+  min-width: 0;
+  margin: 0 !important;
+}
+:host el-header :is(pui-input-field, .pui-input-field) {
+  --pui-input-field--border-radius: 20px;
+  --pui-input-field--height: 38px;
+  --pui-input-field--width: 100%;
+  border-radius: 20px !important;
+  background: var(--mac-field) !important;
+  color: var(--mac-muted);
+}
+:host el-header :is(.pui-input-field__control, input) {
+  font: 400 14px var(--mac-font) !important;
+  color: var(--mac-fg) !important;
+  background: transparent !important;
+  border-color: transparent !important;
+}
+:host el-header pui-input-field:focus-within {
+  box-shadow: inset 0 0 0 1px var(--mac-accent);
+}
+:host el-header input::placeholder,
+:host textarea.chat-textarea::placeholder {
+  color: var(--mac-faint) !important;
+}
+:host el-navigation-panel :is(app-rooms-virtuallist, app-topics-virtuallist .viewport-container) {
+  padding: 0 !important;
+}
+:host el-navigation-panel app-topics-virtuallist el-supergroup-header {
+  height: 60px !important;
+  flex-basis: 60px !important;
+}
+:host el-chat-header,
+:host el-chat-header .header-container {
+  height: 60px !important;
+  min-height: 60px !important;
+}
+:host el-navigation-panel .chat-list {
+  padding-inline: 0 !important;
+}
+:host el-navigation-panel el-chat-card {
+  --room-card-background-color: var(--mac-panel) !important;
+  background-color: var(--room-card-background-color) !important;
+  border-radius: 0 !important;
+}
+:host el-navigation-panel el-chat-card:is(:hover, .context_menu_slave) {
+  --room-card-background-color: color-mix(in srgb, var(--mac-fg) 6%, var(--mac-panel)) !important;
+}
+:host el-navigation-panel el-chat-card:is(.active-room, .active-topic, .selected-supergroup) {
+  --room-card-background-color: var(--mac-selected) !important;
+}
+:host el-chat-card .info .name {
+  font: 590 14px / 20px var(--mac-font) !important;
+  letter-spacing: -0.25px;
+  color: var(--mac-fg);
+}
+:host el-chat-card:is(.active-room, .active-topic, .selected-supergroup) .info .name {
+  color: var(--mac-accent) !important;
+}
+:host el-chat-card .info .subtitle {
+  font: 400 12.5px / 19px var(--mac-font) !important;
+  letter-spacing: -0.15px;
+}
+:host el-chat-card .info .last-message {
+  color: var(--mac-muted) !important;
+}
+:host el-chat-card:is(.active-room, .active-topic, .selected-supergroup) .info .last-message {
+  color: color-mix(in srgb, var(--mac-muted), var(--mac-fg) 48%) !important;
+}
+:host el-chat-card .info :is(.datetime, .datetime .secondary) {
+  font: 400 11px / 16px var(--mac-font) !important;
+  font-variant-numeric: tabular-nums !important;
+  color: var(--mac-faint) !important;
+}
+:host el-unread-counter-badge pui-badge {
+  --pui-badge--min-height: 18px !important;
+  --pui-badge--min-width: 18px !important;
+  --pui-badge--font-size: 11px !important;
+  font-weight: 650 !important;
+  border-radius: 20px;
+}
+:host el-chat-card .indicators pui-badge:not([tone]):not([data-tone]) {
+  background-color: var(--mac-accent) !important;
+  color: var(--mac-on-accent) !important;
+}
+:host([data-mac-compact]) el-navigation-panel :is(app-rooms-virtuallist, app-topics-virtuallist) .chat-list {
+  /* Keep CDK's 64 logical pixels per row. */
+  zoom: 0.875;
+}
+:host([data-mac-compact]) el-chat-card .info .name {
+  font-size: 15px !important;
+}
+:host([data-mac-compact]) el-chat-card .info .subtitle {
+  font-size: 13.5px !important;
+}
+:host([data-mac-compact]) el-chat-card .info .datetime .secondary {
+  font-size: 12px !important;
+}
+
+/* Message area. Markers, selection, service messages and media keep their own layout. */
+:host :is(el-chat, el-chat .content, el-chat-messages-feed, .no-chat) {
+  background-color: var(--mac-feed) !important;
+}
+:host el-chat-header,
+:host el-chat-header .header-container {
+  background-color: var(--mac-surface) !important;
+  border-color: var(--mac-dim) !important;
+}
+:host el-chat-header .name-container .name {
+  font: 610 15px / 21px var(--mac-font) !important;
+  letter-spacing: -0.24px;
+}
+:host el-chat-header .secondary-info {
+  color: var(--mac-muted) !important;
+  font: 400 12px / 17px var(--mac-font) !important;
+}
+:host el-chat-messages-feed,
+:host .no-chat {
+  background-image:
+    linear-gradient(116deg, transparent 0%, var(--mac-feed) 42% 50%, transparent 100%),
+    repeating-radial-gradient(
+      ellipse 68% 115% at 117% -23%,
+      transparent 0 24px,
+      var(--mac-contour) 25px,
+      transparent 26px 28px
+    ) !important;
+  background-size: 100% 100% !important;
+  background-repeat: no-repeat !important;
+}
+:host([data-mac-plain]) :is(el-chat-messages-feed, .no-chat) {
+  background-image: none !important;
+}
+:host el-chat-messages-feed .scroll-container {
+  /* Nova positions the visible history when older pages are inserted. */
+  overflow-anchor: none;
+  overscroll-behavior-y: none;
+}
+:host el-chat-messages-feed .date-marker_placeholder {
+  /* Keep the reserved day slot independent of the smaller visible label. */
+  box-sizing: border-box;
+  min-height: 56px;
+}
+:host el-chat-messages-feed .date-marker span {
+  background: var(--mac-field) !important;
+  color: var(--mac-muted) !important;
+  border-radius: 25px !important;
+  font: 540 11.5px / 16px var(--mac-font) !important;
+  padding: 4px 12px !important;
+}
+:host el-chat-message {
+  --default-msg-border-radius: 16px !important;
+}
+:host el-chat-message .msg-default {
+  background-color: var(--mac-incoming) !important;
+  color: var(--mac-fg);
+  border-radius: 16px 16px 16px 5px !important;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 6%) !important;
+}
+:host el-chat-message .msg-default.from-current-user {
+  background-color: var(--mac-outgoing) !important;
+  border-radius: 16px 16px 5px 16px !important;
+  margin-right: 0 !important;
+  margin-left: 15px !important;
+}
+:host el-chat-message .chat-message.from-current-user {
+  justify-content: flex-end !important;
+}
+:host el-chat-message .avatar.from-current-user {
+  display: none !important;
+}
+:host el-chat-message .msg-tail::after {
+  content: none !important;
+}
+/* Nova measures a temporary span directly in the scroller to predict line wraps. */
+:host el-chat-messages-feed .scroll-container > .msg-text.plain-text,
+:host el-chat-message .msg-text {
+  font-family: var(--mac-font) !important;
+  font-size: var(--mac-message-size, 14px) !important;
+  letter-spacing: normal;
+  line-height: max(20px, calc(var(--mac-message-size, 14px) + 6px)) !important;
+}
+:host el-chat-message .user-info {
+  font: 610 12.5px / 20px var(--mac-font) !important;
+}
+:host el-chat-message .msg-time {
+  font: 400 11px / 16px var(--mac-font) !important;
+  font-variant-numeric: tabular-nums !important;
+}
+:host el-chat-message .msg-default.from-current-user:not(.no-text-attachment) .msg-time {
+  color: color-mix(in srgb, var(--mac-muted) 56%, var(--mac-fg)) !important;
+}
+:host el-message-reaction .message-reaction:not(.user-reacted) {
+  border-radius: 16px !important;
+  background: color-mix(in srgb, var(--mac-accent) 12%, var(--mac-incoming)) !important;
+}
+:host el-message-reaction .reaction-count {
+  font: 600 12px / 16px var(--mac-font) !important;
+}
+:host el-file-attachment .file-container {
+  background: color-mix(in srgb, var(--mac-feed) 52%, transparent);
+  border-radius: 11px;
+}
+:host el-file-attachment .file-name {
+  font: 600 13px / 18px var(--mac-font);
+}
+
+/* One input surface. Leave the textarea's height and overflow to Nova's autosizer. */
+:host el-chat-textarea {
+  --mac-input-action: 36px;
+  background: var(--mac-surface) !important;
+}
+:host el-chat-textarea .message-form-wrapper {
+  box-sizing: border-box;
+  padding: 0 !important;
+  background: var(--mac-surface) !important;
+  border-top: 1px solid var(--mac-dim);
+}
+/* The empty mention panel otherwise paints a second line over the composer. */
+:host el-chat-textarea .message-form-wrapper el-tag-clues-panel {
+  top: 0;
+  border-color: var(--mac-dim) !important;
+}
+:host el-chat-textarea .message-form-wrapper el-tag-clues-panel:not(:has(.tag-menu)) {
+  border: 0 !important;
+}
+:host el-chat-textarea .message-form-container {
+  margin: 0;
+  padding: 7px 12px 8px !important;
+  gap: 0 !important;
+  border: none !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+}
+:host el-chat-textarea .message-form-container > :is(el-action-message-panel, app-add-files-list) {
+  margin-block: 4px 8px;
+}
+:host el-chat-textarea .message-input-row {
+  gap: 6px !important;
+}
+:host el-chat-textarea .input-message-line {
+  min-height: var(--mac-input-action);
+  gap: 4px !important;
+}
+:host el-chat-textarea .textarea-area {
+  position: relative;
+  align-items: center;
+  min-height: var(--mac-input-action);
+  gap: 6px !important;
+  background: transparent !important;
+  border: none !important;
+  padding: 0 !important;
+}
+:host el-chat-textarea textarea.chat-textarea {
+  flex: 1 1 0;
+  width: auto !important;
+  min-width: 0;
+  min-height: 22px;
+  margin: 0 !important;
+  padding: 0 !important;
+  color: var(--mac-fg) !important;
+  font: 400 var(--mac-message-size, 15px) / 22px var(--mac-font) !important;
+  letter-spacing: -0.1px;
+  background: transparent !important;
+  border: 0 !important;
+}
+/* Keep the actual file chooser button and its listeners in the same DOM slot. */
+:host el-chat-textarea .textarea-area:has(.attach-file-btn) {
+  padding-inline-start: calc(var(--mac-input-action) + 7px) !important;
+}
+:host el-chat-textarea .textarea-inside-icons {
+  position: static;
+  align-self: flex-end;
+  align-items: center;
+  flex: none;
+  gap: 2px !important;
+}
+:host el-chat-textarea .textarea-inside-icons .attach-file-btn {
+  position: absolute !important;
+  inset-inline-start: 0;
+  bottom: 0;
+}
+:host
+  el-chat-textarea
+  :is(
+    .textarea-inside-icons > .attach-file-btn,
+    .textarea-inside-icons > button[icon="face-smile"],
+    .input-message-line > button[puiIconButton]
+  ) {
+  flex: none;
+  width: var(--mac-input-action) !important;
+  height: var(--mac-input-action) !important;
+  padding: 0 !important;
+  border-radius: 50% !important;
+  background: transparent !important;
+  --pui-button--icon-size: 22px;
+}
+:host el-chat-textarea .textarea-inside-icons > :is(.attach-file-btn, button[icon="face-smile"]):enabled,
+:host el-chat-textarea .input-message-line > button[icon="microphone"]:enabled {
+  color: var(--mac-muted) !important;
+  --pui-button--icon-color: var(--mac-muted);
+}
+:host el-chat-textarea .input-message-line > button[tone="accent"]:not([icon="microphone"]):enabled {
+  color: var(--mac-accent) !important;
+  --pui-button--icon-color: var(--mac-accent);
+}
+:host el-chat-textarea .mac-format-toggle {
+  appearance: none;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 9px;
+  cursor: pointer;
+  font: 500 16px / 1 var(--mac-font);
+  letter-spacing: -0.5px;
+  color: var(--mac-muted);
+  padding: 0;
+  background: transparent;
+}
+:host el-chat-textarea .mac-format-toggle:focus-visible {
+  outline: 2px solid var(--mac-accent);
+  outline-offset: -2px;
+}
+:host
+  el-chat-textarea
+  :is(
+    .mac-format-toggle[aria-expanded="true"],
+    .textarea-inside-icons > button:enabled:hover,
+    .input-message-line > button:enabled:hover
+  ) {
+  background: var(--mac-selected) !important;
+  color: var(--mac-accent) !important;
+  --pui-button--icon-color-hovered: var(--mac-accent);
+}
+:host el-chat-textarea .message-input:has(.mac-format-toggle[aria-expanded="false"]) > el-format-bar {
+  display: none !important;
+}
+:host el-chat-textarea el-format-bar {
+  height: auto !important;
+  row-gap: 4px;
+}
+@media (max-width: 930px) {
+  :host el-chat-textarea .message-form-container {
+    padding-inline: 6px !important;
+  }
+  :host el-chat-textarea .textarea-inside-icons {
+    gap: 0 !important;
+  }
+}

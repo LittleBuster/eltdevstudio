@@ -43,6 +43,7 @@ export class SerialPane {
   search?: SearchAddon
   term?: Terminal
   id?: number
+  resume?: string
   busy = false
   breaking = false
   error = ''
@@ -67,6 +68,7 @@ export class SerialPane {
       parity: saved.parity === 'even' || saved.parity === 'odd' ? saved.parity : 'none',
       flow: saved.flow === 'hardware' || saved.flow === 'software' ? saved.flow : 'none',
     }
+    if (this.path && typeof saved.resume === 'string' && saved.resume) this.resume = saved.resume
     this.rate = String(this.options.baudRate)
     this.ending = saved.ending === 'LF' || saved.ending === 'CR+LF' ? saved.ending : 'CR'
     this.echo = saved.echo === true
@@ -196,6 +198,7 @@ export class SerialPane {
 
   disconnected(message?: string) {
     this.id = undefined
+    this.resume = undefined
     this.breaking = false
     if (this.term) this.term.options.disableStdin = true
     if (message) this.error = message

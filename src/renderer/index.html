@@ -16,11 +16,13 @@
   <link rel="stylesheet" href="./validator.css">
   <link rel="stylesheet" href="./mail.css">
   <link rel="stylesheet" href="./notes.css">
+  <link rel="stylesheet" href="./elphgram.css">
   <script defer src="./ui.js"></script>
 </head>
 <body>
   <header>
     <div class="brand" title="Eltex Developer Studio"><img src="../assets/icon.png" width="34" height="34" alt=""><strong><span>Eltex</span> Developer Studio</strong></div>
+    <div id="tabs" role="group" aria-label="Вкладки виртуальных машин"></div>
     <button id="connections" title="Настройки подключений (⇧⌘O)" aria-haspopup="dialog" aria-controls="ovirt-window">
       <i data-lucide="server"></i>Подключения
     </button>
@@ -36,11 +38,12 @@
     <button id="mail" title="Почта (⇧⌘E)" aria-pressed="false" aria-controls="mail-page">
       <i data-lucide="mail"></i>Почта<span id="mail-indicator" hidden></span>
     </button>
+    <button id="elphgram" title="Мессенджер Elphgram (⇧⌘G)" aria-pressed="false" aria-controls="elphgram-page">
+      <i data-lucide="messages-square"></i>Elphgram<span id="elphgram-badge" hidden></span>
+    </button>
     <button id="notes" title="Заметки (⇧⌘N)" aria-pressed="false" aria-controls="notes-page">
       <i data-lucide="notebook-pen"></i>Заметки<span id="notes-indicator" hidden></span>
     </button>
-    <div id="tabs" role="group" aria-label="Вкладки виртуальных машин"></div>
-    <div class="space"></div>
   </header>
 
   <nav aria-label="Управление сеансом">
@@ -727,6 +730,71 @@
       </section>
     </div>
   </section>
+  <section id="elphgram-page" aria-label="Elphgram Nova" hidden>
+    <div class="eg-toolbar">
+      <h2>Elphgram Nova</h2>
+      <span id="elphgram-status" role="status"></span>
+      <div class="space"></div>
+      <bdi id="elphgram-address"></bdi>
+      <button id="elphgram-reload" title="Загрузить Elph Nova заново" hidden><i data-lucide="refresh-cw"></i></button>
+      <button id="elphgram-logout" title="Выйти из аккаунта Elph" hidden><i data-lucide="log-out"></i></button>
+      <button id="elphgram-settings" title="Настройки Elphgram" aria-controls="elphgram-config" hidden><i data-lucide="settings"></i></button>
+      <button id="elphgram-back" title="Вернуться к рабочему месту"><i data-lucide="x"></i></button>
+    </div>
+    <div id="elphgram-view" hidden></div>
+    <div id="elphgram-setup">
+      <form id="elphgram-config" autocomplete="off">
+        <div class="eg-intro">
+          <div class="eg-symbol"><i data-lucide="messages-square"></i></div>
+          <div>
+            <h2 id="elphgram-title">Подключение к Elphgram</h2>
+            <p id="elphgram-help">Укажите адрес сервера Elph Nova вашей организации. Вход откроется в этой вкладке.</p>
+          </div>
+        </div>
+        <label for="elphgram-server">Адрес сервера</label>
+        <div class="eg-server">
+          <i data-lucide="lock-keyhole"></i>
+          <input id="elphgram-server" type="url" required maxlength="2048" placeholder="https://chat.example.org" spellcheck="false" autocapitalize="off">
+        </div>
+        <div id="elphgram-options" hidden>
+          <div class="eg-prefs">
+            <h3><i data-lucide="palette"></i>Оформление</h3>
+            <label>Тема<select id="elphgram-theme">
+              <option value="mint">Тёмная мята</option><option value="dark">Графит</option>
+              <option value="light">Светлая</option><option value="system">Системная</option>
+            </select></label>
+            <label>Размер текста<select id="elphgram-font">
+              <option>13</option><option>14</option><option>15</option><option>16</option><option>17</option><option>18</option>
+            </select></label>
+            <label>Оформление Elphgram<input id="elphgram-enabled" type="checkbox"></label>
+            <label>Компактный список чатов<input id="elphgram-compact" type="checkbox"></label>
+            <label>Подписи папок<input id="elphgram-labels" type="checkbox"></label>
+            <label>Узор в чате<input id="elphgram-pattern" type="checkbox"></label>
+          </div>
+          <div class="eg-prefs">
+            <h3><i data-lucide="bell"></i>Уведомления</h3>
+            <label>Системные уведомления<input id="elphgram-alerts" type="checkbox"></label>
+            <label>Показывать<select id="elphgram-preview">
+              <option value="0">Имя и текст</option><option value="1">Только имя</option><option value="2">Скрыть всё</option>
+            </select></label>
+            <label>Звук сообщений<input id="elphgram-sound" type="checkbox"></label>
+            <label>При открытом чате<input id="elphgram-foreground" type="checkbox"></label>
+            <label>Звонки и встречи<input id="elphgram-meetings" type="checkbox"></label>
+          </div>
+        </div>
+        <p id="elphgram-error" role="alert" hidden></p>
+        <div class="eg-actions">
+          <button type="button" id="elphgram-disconnect" hidden>Отключить сервер</button>
+          <button type="button" id="elphgram-cancel" class="secondary" hidden>Отмена</button>
+          <button type="submit" id="elphgram-connect" class="primary">
+            <span>Подключиться</span><i data-lucide="arrow-right"></i>
+          </button>
+        </div>
+      </form>
+      <div id="elphgram-loading" role="status" hidden><i data-lucide="loader-circle"></i>Подключение к Elph Nova…</div>
+    </div>
+  </section>
+
   <section id="notes-page" aria-label="Заметки" hidden>
     <div class="notes-head">
       <h2>Заметки</h2>

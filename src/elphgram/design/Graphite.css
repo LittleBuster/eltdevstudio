@@ -1,0 +1,110 @@
+/* Elph Nova • Graphite */
+:is(html[data-mac-theme="dark"], html[data-mac-theme="system"][puitheme="dark"]),
+:is(html[data-mac-theme="dark"], html[data-mac-theme="system"][puitheme="dark"]) el-main {
+  color-scheme: dark !important;
+  background-color: var(--pui-color-bg) !important;
+
+  /* Surfaces */
+  --pui-color-bg: #151619 !important;
+  --pui-color-bg-surface: #1e2024 !important;
+  --pui-color-bg-surface-hovered: #292c31 !important;
+  --pui-color-bg-surface-pressed: #33363c !important;
+  --pui-color-bg-surface-secondary: #282b30 !important;
+  --pui-color-bg-surface-secondary-hovered: #33363c !important;
+  --pui-color-bg-surface-secondary-pressed: #3a3e45 !important;
+  --pui-color-bg-surface-tertiary: #303339 !important;
+  --pui-color-bg-surface-tertiary-hovered: #393d44 !important;
+  --pui-color-bg-surface-tertiary-pressed: #424750 !important;
+  --pui-color-bg-floating: #25272c !important;
+  --pui-color-bg-floating-hovered: #33363c !important;
+  --pui-color-bg-floating-pressed: #3d4047 !important;
+  --pui-color-bg-modal: #222429 !important;
+
+  /* Controls */
+  --pui-color-bg-accent: #282b30 !important;
+  --pui-color-bg-accent-hovered: #34383e !important;
+  --pui-color-bg-accent-pressed: #40454d !important;
+  --pui-color-bg-accent-secondary: #34373e !important;
+  --pui-color-bg-accent-secondary-hovered: #3f444c !important;
+  --pui-color-bg-accent-secondary-pressed: #494f58 !important;
+  --pui-color-bg-accent-tertiary: #474b53 !important;
+  --pui-color-bg-accent-tertiary-hovered: #555a63 !important;
+  --pui-color-bg-accent-tertiary-pressed: #5e6570 !important;
+  --pui-color-bg-accent-transparent: rgb(212 223 239 / 6%) !important;
+  --pui-color-bg-accent-transparent-hovered: rgb(212 223 239 / 10%) !important;
+  --pui-color-bg-accent-transparent-pressed: rgb(212 223 239 / 15%) !important;
+  --pui-color-bg-accent-transparent-secondary: rgb(212 223 239 / 10%) !important;
+  --pui-color-bg-accent-transparent-secondary-hovered: rgb(212 223 239 / 15%) !important;
+  --pui-color-bg-accent-transparent-secondary-pressed: rgb(212 223 239 / 20%) !important;
+
+  /* Soft selection and primary actions */
+  --pui-color-bg-surface-brand: #243448 !important;
+  --pui-color-bg-surface-brand-hovered: #2b4059 !important;
+  --pui-color-bg-surface-brand-pressed: #304865 !important;
+  --pui-color-bg-accent-brand-secondary: #273b52 !important;
+  --pui-color-bg-accent-brand-secondary-hovered: #2b415d !important;
+  --pui-color-bg-accent-brand-secondary-pressed: #314c6b !important;
+  --pui-color-bg-accent-brand: #88bcff !important;
+  --pui-color-bg-accent-brand-hovered: #a6cdff !important;
+  --pui-color-bg-accent-brand-pressed: #6da9f7 !important;
+  --pui-color-text-brand-on-bg-accent: #0d213b !important;
+  --pui-color-icon-brand-on-bg-accent: #0d213b !important;
+  --pui-color-icon-brand-on-bg-accent-hovered: #0d213b !important;
+  --pui-color-icon-brand-on-bg-accent-pressed: #0d213b !important;
+  --pui-color-focus-ring: #88bcff !important;
+
+  /* Typography and symbols */
+  --pui-color-text: #f1f3f6 !important;
+  --pui-color-text-hovered: #ffffff !important;
+  --pui-color-text-pressed: #dee2e9 !important;
+  --pui-color-text-secondary: #bec5cf !important;
+  --pui-color-text-secondary-hovered: #d7dce4 !important;
+  --pui-color-text-secondary-pressed: #e6eaf1 !important;
+  --pui-color-text-tertiary: #9fa8b6 !important;
+  --pui-color-text-tertiary-hovered: #b5bfcb !important;
+  --pui-color-text-tertiary-pressed: #cdd5de !important;
+  --pui-color-icon: #e3e7ed !important;
+  --pui-color-icon-hovered: #f5f7fb !important;
+  --pui-color-icon-pressed: #d0d7e0 !important;
+  --pui-color-icon-secondary: #b1bac8 !important;
+  --pui-color-icon-secondary-hovered: #cbd3de !important;
+  --pui-color-icon-secondary-pressed: #e1e6ed !important;
+  --pui-color-text-brand: #88bcff !important;
+  --pui-color-text-brand-hovered: #abd1ff !important;
+  --pui-color-text-brand-pressed: #78b1ff !important;
+  --pui-color-icon-brand: #88bcff !important;
+  --pui-color-icon-brand-hovered: #abd1ff !important;
+  --pui-color-icon-brand-pressed: #78b1ff !important;
+  --pui-color-text-link: #95c5ff !important;
+  --pui-color-text-link-hovered: #b6d8ff !important;
+  --pui-color-text-link-pressed: #80b8ff !important;
+  --pui-color-icon-link: #95c5ff !important;
+  --pui-color-icon-link-hovered: #b6d8ff !important;
+  --pui-color-icon-link-pressed: #80b8ff !important;
+
+  /* Dividers and outlines */
+  --pui-color-border: #41464e !important;
+  --pui-color-border-hovered: #585f6a !important;
+  --pui-color-border-pressed: #6e7885 !important;
+  --pui-color-border-secondary: #303339 !important;
+  --pui-color-border-secondary-hovered: #41464e !important;
+  --pui-color-border-secondary-pressed: #535963 !important;
+  --pui-color-border-accent: #515762 !important;
+  --pui-color-border-accent-hovered: #666f7c !important;
+  --pui-color-border-accent-pressed: #77818f !important;
+  --pui-color-border-brand: #6aa1e8 !important;
+  --pui-color-border-brand-hovered: #88bcff !important;
+  --pui-color-border-brand-pressed: #568bd6 !important;
+}
+
+:is(html[data-mac-theme="dark"], html[data-mac-theme="system"][puitheme="dark"]) ::selection {
+  background-color: #315c8b;
+  color: #f8fbff;
+}
+:is(html[data-mac-theme="dark"], html[data-mac-theme="system"][puitheme="dark"])
+  :is(input, textarea, [contenteditable="true"]) {
+  caret-color: #88bcff;
+}
+:is(html[data-mac-theme="dark"], html[data-mac-theme="system"][puitheme="dark"]) {
+  accent-color: #88bcff;
+}

@@ -5,9 +5,11 @@ import type { ChatRequest, ChatState, ChatEvent, ChatFile, AppUpdate } from '../
 import type { VmInput } from '../vm/vm-input.ts'
 import type { OvirtRequest, OvirtState } from '../ovirt/api.ts'
 import type { TftpCommand, TftpState, TftpUpdate } from '../tftp/api.ts'
+import type { StartupResult } from '../app/startup.ts'
 import type { SerialCommand, SerialEvent, SerialResult } from '../serial/api.ts'
 import type { ValidatorCommand, ValidatorState } from '../validator/api.ts'
 import type { MailCommand, MailState, InboxCommand, InboxState } from '../mail/api.ts'
+import type { ElphgramCommand, ElphgramEvent, Viewport } from '../elphgram/api.ts'
 import type { NotesCommand, NotesResult } from '../notes/api.ts'
 export type ScreenRequest = { id: string; sessionId: string; cancel?: boolean; automatic?: boolean }
 export type FileProgress = {
@@ -30,6 +32,7 @@ export type Action =
   | 'tftp'
   | 'validator'
   | 'mail'
+  | 'elphgram'
   | 'notes'
   | 'terminal'
   | 'codex'
@@ -50,6 +53,9 @@ export interface Client {
   onInboxUpdate(cb: (state: InboxState) => void): void
   onInboxOpen(cb: (id: string, uid: number) => void): void
   mail(command: MailCommand): Promise<MailState>
+  elphgram(command: ElphgramCommand): Promise<string>
+  elphgramViewport(rect: Viewport | null): void
+  onElphgram(cb: (event: ElphgramEvent) => void): void
   notes(command: NotesCommand): Promise<NotesResult>
   notePending(pending: boolean): void
   validator(command: ValidatorCommand): Promise<ValidatorState>
@@ -74,6 +80,7 @@ export interface Client {
   buffer(request: BufferRequest): Promise<BufferState>
   onBuffer(cb: (state: BufferState) => void): void
   ready(): void
+  terminalRestored(result: StartupResult): void
   firstFrame(id: string, success: boolean): void
   open(): void
   sendFile(sessionId: string): void

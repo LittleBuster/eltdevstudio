@@ -1,0 +1,75 @@
+#elphgram-page {
+  position: fixed; inset: 49px 0 36px; display: flex; flex-direction: column;
+  background: var(--bg); font-size: 13px;
+}
+.fullscreen #elphgram-page { bottom: 0 }
+#elphgram-page svg { width: 18px; height: 18px; flex: none; stroke-width: 1.8 }
+.eg-toolbar, .eg-intro, .eg-server, .eg-actions, .eg-prefs label, .eg-prefs h3, #elphgram-loading {
+  display: flex; align-items: center; gap: 10px;
+}
+.eg-toolbar {
+  height: 56px; padding: 0 18px 0 24px; flex: none; gap: 6px;
+  border-bottom: 1px solid var(--line); background: var(--bar);
+}
+.eg-toolbar h2 { font-size: 17px }
+.eg-toolbar button { width: 34px; padding: 0; color: #b6c8d3 }
+.eg-toolbar button:hover:enabled { color: var(--mint) }
+#elphgram-status { display: flex; align-items: center; gap: 7px; color: var(--hint); margin-left: 10px }
+#elphgram-status::before { content: ''; width: 7px; height: 7px; background: currentColor; border-radius: 50% }
+#elphgram-status[data-state=ready], #elphgram-loading, .eg-prefs h3 svg { color: var(--mint) }
+#elphgram-status[data-state=error], #elphgram-error { color: var(--alert) }
+#elphgram-address { color: var(--hint); max-width: 42%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; user-select: text }
+#elphgram-view { flex: 1; min-height: 0 }
+#elphgram-setup {
+  display: flex; flex: 1; overflow: auto; padding: 24px; scrollbar-color: #384852 transparent;
+  background: radial-gradient(ellipse at 50% 40%, #13312e66, transparent 64%), #0d151c;
+}
+#elphgram-config {
+  margin: auto; width: min(100%, 462px); padding: 28px; border-radius: 16px;
+  border: 1px solid #334651; background: linear-gradient(125deg,#16252e,#111c25);
+  box-shadow: 0 16px 46px #0003;
+}
+#elphgram-config:has(#elphgram-options:not([hidden])) { width: min(100%, 742px) }
+.eg-intro { gap: 16px; margin-bottom: 24px }
+.eg-symbol {
+  flex: none; display: grid; place-items: center; width: 56px; height: 56px;
+  border-radius: 16px; background: var(--soft); color: var(--mint); border: 1px solid #276554;
+}
+#elphgram-page .eg-symbol svg { width: 30px; height: 30px }
+#elphgram-title { font-size: 20px; letter-spacing: -.025em }
+#elphgram-help { color: #a9bdca; margin-top: 5px; line-height: 1.5 }
+#elphgram-config > label { font-weight: 560 }
+.eg-server {
+  background: #0b151d; color: var(--hint); border: 1px solid #3b505e; border-radius: 8px;
+  margin-top: 7px; padding: 0 12px;
+}
+.eg-server:focus-within { border-color: var(--mint); color: var(--mint); box-shadow: 0 0 0 2px var(--soft) }
+#elphgram-server { flex: 1; min-width: 0; border: 0; outline: 0; height: 42px; background: none; font-size: 14px; color: var(--text) }
+#elphgram-server::placeholder { color: #8299a8 }
+#elphgram-options {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 36px;
+  padding-block: 18px; margin-top: 20px; border-block: 1px solid var(--line);
+}
+.eg-prefs h3 { margin-bottom: 10px; font-weight: 600 }
+.eg-prefs label { height: 36px; justify-content: space-between; color: #cddbe4 }
+.eg-prefs label:has(:disabled) { opacity: .48; cursor: default }
+.eg-prefs select {
+  color: var(--text); font: inherit; background: #1b2b35; border-radius: 6px;
+  border: 1px solid #405565; padding: 4px 8px; cursor: pointer;
+}
+#elphgram-error { margin-top: 12px; line-height: 1.5 }
+.eg-actions { margin-top: 22px; justify-content: flex-end; font-size: 14px }
+#elphgram-disconnect { margin-right: auto; color: #ffaea1 }
+#elphgram-cancel[hidden] + #elphgram-connect { width: 100% }
+#elphgram-loading { margin: auto; font-size: 15px }
+#elphgram-loading svg { animation: elphgram-spin 1s linear infinite }
+@keyframes elphgram-spin { to { transform: rotate(360deg) } }
+@media (prefers-reduced-motion: reduce) { #elphgram-loading svg { animation: none } }
+@media (max-height: 765px) {
+  #elphgram-setup { padding: 10px }
+  #elphgram-config:has(#elphgram-options:not([hidden])) { padding: 16px 22px }
+  #elphgram-options { margin-top: 12px; padding-block: 10px }
+  .eg-prefs label { height: 31px }
+  .eg-intro { margin-bottom: 12px }
+  .eg-actions { margin-top: 12px }
+}

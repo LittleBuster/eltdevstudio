@@ -24,6 +24,7 @@ if (!process.versions.electron) {
 
 function runElectron() {
   const { app, ipcMain }: typeof import('electron') = require('electron')
+  const { serialIdentity }: typeof import('../../src/serial/api.ts') = require('../../src/serial/api.ts')
   const profile = process.argv.at(-1)
   assert.ok(profile && profile.startsWith(prefix), 'Run with node test/ui/terminal-ui.cts')
   app.setPath('userData', profile)
@@ -153,10 +154,17 @@ function runElectron() {
       wc.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' })
       wc.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' })
     }
-    async function reload() {
+    async function restart(expected: 'done' | 'skipped' | 'warning') {
       const loaded = once(wc, 'did-finish-load')
+      const restored = once(ipcMain, 'terminal-restored')
       wc.reload()
       await loaded
+      const [event, result] = await restored
+      assert.equal(event.sender, wc)
+      assert.equal(result, expected)
+    }
+    async function reload() {
+      await restart('skipped')
       await click('#terminal')
       await until("!$('#terminal-toggle').disabled")
     }
@@ -192,6 +200,9 @@ function runElectron() {
         let ports = devices.slice(0, 2)
         const commands: Exclude<import('../../src/serial/api.ts').SerialCommand, { type: 'list' }>[] = []
         let session = 30
+        let unavailable = ''
+        const identity = (path: string) => serialIdentity(ports.find(p => p.path === path)!)
+        const sessions = new Map<string, number>()
         const receive = (data: string | Buffer, id = session) =>
           wc.send('serial-event', { type: 'data', id, data: Buffer.from(data) })
         ipcMain.removeHandler('serial')
@@ -199,9 +210,11 @@ function runElectron() {
           if (cmd.type === 'list') return { ports }
           commands.push(cmd)
           if (cmd.type === 'open') {
+            if (cmd.options.path === unavailable) return { error: 'Устройство отключено.' }
             // A board can send its banner before the open reply reaches the renderer.
             if (++session === 31) receive(bootLines.join('\r\n'))
-            return { id: session }
+            sessions.set(cmd.options.path, session)
+            return { id: session, identity: identity(cmd.options.path) }
           }
           if (cmd.type === 'close') wc.send('serial-event', { type: 'closed', id: cmd.id })
           return {}
@@ -464,6 +477,47 @@ function runElectron() {
         await until("!$('#terminal-indicator').checkVisibility()")
         assert.deepEqual(commands.at(-1), { type: 'close', id: ids[0] })
         console.log('Four independent ports, input and BREAK routing, targeted close, grid and font restore passed')
+
+        // Keep the first port manually disconnected and the third selected but never opened.
+        await click('#terminal-layout-4')
+        await until(tabs + '.length === 4 && ' + panes + '.length === 4')
+        commands.length = 0
+        for (const n of [1, 3]) {
+          await selectTab(n)
+          await connect(n)
+        }
+        await selectTab(2)
+        await click(`#terminal-ports button[data-path="${paths[2]}"]`)
+        await input('#terminal-baud', String(rates[2]))
+        const opens = () => commands.filter(c => c.type === 'open')
+          .sort((a, b) => a.options.path.localeCompare(b.options.path))
+        const expected = opens().map(cmd => ({ ...cmd, resume: identity(cmd.options.path) }))
+        assert.equal(expected.length, 2)
+        commands.length = 0
+        sessions.clear()
+        await restart('done')
+        // Startup must restore the ports before the user visits the Terminal page.
+        assert.deepEqual(opens(), expected)
+        assert.ok(await js("$('#terminal-indicator').checkVisibility()"))
+        for (const n of [1, 3]) receive('restored-' + n, sessions.get(paths[n]))
+        if (!(await js("$('#terminal-page').checkVisibility()"))) await click('#terminal')
+        await until(count + ' === 5 && ' + panes + '.length === 4')
+        assert.equal(await js("$('#terminal-path').textContent"), paths[2])
+        assert.deepEqual(await js(panes + ".map(p => p.classList.contains('is-online'))"), [false, true, false, true])
+        for (const n of [1, 3]) {
+          await until(`$('.term-pane[data-slot="${n}"] .xterm-rows')?.textContent.includes('restored-${n}')`)
+        }
+        assert.deepEqual(opens(), expected, 'Showing the page must not reopen ports')
+
+        // A failed restore on one adapter must not block the rest of the grid.
+        unavailable = paths[3]
+        commands.length = 0
+        sessions.clear()
+        await restart('warning')
+        assert.deepEqual(opens(), expected)
+        assert.deepEqual([...sessions.keys()], [paths[1]])
+        assert.ok(await js("$('#terminal-indicator').checkVisibility()"))
+        console.log('Serial startup restores only active ports, preserves the grid and handles a missing adapter')
         app.quit()
       } catch (error) {
         console.error(error)

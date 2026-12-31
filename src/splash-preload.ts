@@ -36,6 +36,10 @@ window.addEventListener('DOMContentLoaded', () => {
       const status = key === 'runtime' && state.local === 'running' ? 'running' : state[key]
       item.dataset.status = status
       item.title = key === 'chat' && status === 'skipped' ? 'Требуется вход в Codex' : descriptions[status]
+      if (key === 'terminal' && status === 'skipped') item.title = 'Нет открытых портов'
+      if (key === 'terminal' && status === 'warning') item.title = 'Проверьте подключения в терминале'
+      if (key === 'elphgram' && status === 'skipped') item.title = 'Сервер не задан'
+      if (key === 'elphgram' && status === 'warning') item.title = 'Проверьте подключение и вход в Elphgram'
       if (key === 'buffer' && status === 'skipped')
         item.title = state.vm === 'skipped' ? 'Нет подключённой ВМ' : 'Сеанс Buffer512 пока не установлен'
       item.setAttribute('aria-label', item.textContent + ' · ' + item.title)

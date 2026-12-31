@@ -1,20 +1,4 @@
-header #validator {
-  flex: none; margin-left: 8px; padding: 0 13px; font-weight: 560; gap: 8px;
-  background: #192630; border-color: #3a505a;
-}
-header #validator svg { width: 18px; height: 18px; color: var(--mint) }
-header #validator[aria-pressed=true] { border-color: var(--selected); background: var(--soft); color: var(--mint) }
-#validator-indicator {
-  display: grid; place-items: center; min-width: 18px; height: 18px; border-radius: 12px;
-  padding-inline: 5px; background: var(--mint); font-weight: 650; color: #0a2722; font-size: 11px;
-}
-#validator-indicator:empty { min-width: 7px; height: 7px; padding: 0 }
 #validator-indicator.val-alert { background: var(--alert) }
-@media (max-width: 1120px) {
-  header :is(#terminal,#connections,#tftp,#validator) { padding-inline: 8px; gap: 6px; font-size: 13px }
-  header:has(#tabs:not(:empty)) .brand { font-size: 0; letter-spacing: 0 }
-  header:has(#tabs:not(:empty)) .brand img { margin-right: 0 }
-}
 #validator-page {
   position: fixed; inset: 49px 0 36px; display: flex; flex-direction: column;
   background: #0e161d; font-size: 13px; font-variant-numeric: tabular-nums;

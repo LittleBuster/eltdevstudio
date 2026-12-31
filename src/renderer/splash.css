@@ -62,7 +62,7 @@ progress::-webkit-progress-value {
   content: "";
   flex: 1;
   height: 1px;
-  margin-inline: 1.1vw;
+  margin-inline: .65vw;
   background: #29434a;
 }
 #services span::before {

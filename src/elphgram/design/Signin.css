@@ -1,0 +1,192 @@
+/* The corporate sign-in page has a separate palette. Only adjust presentation. */
+html[data-mac-signin][puitheme="dark"] {
+  --mac-bg: #17181b;
+  --mac-card: #222428;
+  --mac-border: #393d42;
+  --mac-accent: #8ac7ff;
+  --mac-subtle: #acb6be;
+  background: var(--mac-bg) !important;
+}
+html[data-mac-signin][data-mac-theme="mint"] {
+  --mac-bg: #0d1719;
+  --mac-card: #142225;
+  --mac-border: #304b49;
+  --mac-accent: #78e6c4;
+  --mac-subtle: #a2beb8;
+}
+html[data-mac-signin][puitheme="dark"] body {
+  background: radial-gradient(
+    ellipse at 50% 34%,
+    color-mix(in srgb, var(--mac-bg), var(--mac-accent) 6%),
+    var(--mac-bg) 67%
+  ) !important;
+  color: #edf7f5 !important;
+}
+html[data-mac-signin][puitheme="dark"] :is(div, main, section, article):has(form) {
+  background: transparent !important;
+  color: #edf7f5 !important;
+  border-color: transparent !important;
+}
+html[data-mac-signin][puitheme="dark"] :is(form, section:has(> form), div:has(> form:not(:only-child))) {
+  background-color: var(--mac-card) !important;
+  border-color: var(--mac-border) !important;
+  color: #edf7f5 !important;
+  border-radius: 14px !important;
+}
+html[data-mac-signin][puitheme="dark"] :is(h1, h2, label, label span, form label) {
+  color: #edf7f5 !important;
+}
+html[data-mac-signin][puitheme="dark"] body img[alt="Logo"] {
+  filter: invert(1) hue-rotate(135deg) saturate(0.8);
+}
+html[data-mac-signin][puitheme="dark"] :is(footer, footer *, [class*="copyright"]) {
+  color: var(--mac-subtle) !important;
+}
+html[data-mac-signin][puitheme="dark"] :is(input:not([type="submit"]), button[type="button"]) {
+  background-color: var(--mac-bg) !important;
+  color: #edf7f5 !important;
+  border-color: var(--mac-border) !important;
+  accent-color: var(--mac-accent);
+}
+html[data-mac-signin][puitheme="dark"] input::placeholder {
+  color: var(--mac-subtle) !important;
+}
+html[data-mac-signin][puitheme="dark"] input:focus-visible {
+  outline-color: var(--mac-accent) !important;
+  border-color: var(--mac-accent) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, transparent, var(--mac-accent) 20%) !important;
+}
+html[data-mac-signin][puitheme="dark"] :is(button, input)[type="submit"] {
+  background: var(--mac-accent) !important;
+  color: #0d2222 !important;
+  border-color: transparent !important;
+}
+html[data-mac-signin][puitheme="dark"] :is(button, input)[type="submit"]:disabled {
+  background: var(--mac-border) !important;
+  color: var(--mac-subtle) !important;
+  opacity: 0.85 !important;
+}
+html[data-mac-signin][puitheme="dark"] button[type="button"] :is(svg, img) {
+  filter: brightness(0) invert(0.84);
+}
+
+html[data-mac-signin][puitheme="light"] {
+  --mac-bg: #f2f4f8;
+  --mac-card: #ffffff;
+  --mac-border: #dce1ea;
+  --mac-accent: #1c62b5;
+  --mac-subtle: #566376;
+}
+html[data-mac-signin] .elphgram-signin {
+  display: grid;
+  gap: 20px;
+  margin: 0 0 18px;
+  font:
+    14px / 1.4 -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    system-ui,
+    sans-serif;
+}
+html[data-mac-signin] .elphgram-signin strong {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-weight: 650;
+  font-size: 22px;
+  letter-spacing: -0.5px;
+}
+html[data-mac-signin] .elphgram-signin strong::before {
+  content: "";
+  width: 26px;
+  height: 22px;
+  border: 2px solid var(--mac-accent);
+  border-radius: 8px 8px 8px 1px;
+  background: radial-gradient(circle, var(--mac-accent) 1.5px, transparent 2px) center / 8px 100%;
+}
+html[data-mac-signin] .elphgram-signin .elphgram-server {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 12px;
+  height: auto;
+  cursor: pointer;
+  padding: 11px 13px;
+  font: inherit;
+  border-radius: 10px;
+  border: 1px solid var(--mac-border);
+  color: inherit;
+  background: var(--mac-bg);
+}
+html[data-mac-signin] .elphgram-server span:first-child {
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+html[data-mac-signin] .elphgram-server span:last-child {
+  font-weight: 550;
+  color: var(--mac-accent);
+}
+html[data-mac-signin] .elphgram-signin .elphgram-server:is(:hover, :focus-visible) {
+  border-color: var(--mac-accent) !important;
+  outline-color: var(--mac-accent);
+}
+html[data-mac-signin] .container:has(.elphgram-signin) {
+  box-sizing: border-box;
+  min-height: 100dvh;
+  height: auto !important;
+  padding: 20px;
+}
+html[data-mac-signin] .login-block:has(.elphgram-signin) {
+  width: min(412px, 100%);
+  padding: 0;
+  gap: 14px;
+}
+html[data-mac-signin] .login-block:has(.elphgram-signin) .login-block__header:has(> img:only-child) {
+  display: none;
+}
+html[data-mac-signin] .login-block .login-block__form-wrapper:has(.elphgram-signin) {
+  display: block;
+  box-sizing: border-box;
+  padding: 26px;
+  border: 1px solid var(--mac-border) !important;
+  border-radius: 20px !important;
+  background: var(--mac-card) !important;
+  box-shadow: 0 12px 42px #0001;
+}
+html[data-mac-signin] .elphgram-signin + .login-block__form {
+  padding: 0 !important;
+  margin: 0;
+  border: none !important;
+  box-shadow: none !important;
+  gap: 14px;
+}
+html[data-mac-signin] .elphgram-signin + form .login-block__title {
+  font-size: 17px;
+  line-height: 1.3;
+  text-align: left;
+  margin: 0;
+}
+html[data-mac-signin] .login-block__form :is(.pui-input, button[type="submit"]) {
+  border-radius: 10px;
+  min-height: 40px;
+}
+html[data-mac-signin] .login-block__footer {
+  color: var(--mac-subtle) !important;
+}
+@media (max-height: 600px) {
+  html[data-mac-signin] .container:has(.elphgram-signin) {
+    padding: 12px;
+  }
+  html[data-mac-signin] .login-block .login-block__form-wrapper:has(.elphgram-signin) {
+    padding: 18px 24px;
+  }
+  html[data-mac-signin] .elphgram-signin {
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+  html[data-mac-signin] .elphgram-signin + .login-block__form {
+    gap: 10px;
+  }
+}

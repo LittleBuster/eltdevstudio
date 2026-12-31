@@ -29,6 +29,7 @@
     "test:terminal": "node test/ui/terminal-ui.cts",
     "test:validator": "node test/ui/validator-ui.cts",
     "test:mail": "node test/ui/mail-ui.cts",
+    "test:elphgram": "node test/ui/elphgram.cts",
     "test:notes": "node test/ui/notes-ui.cts",
     "test:ovirt": "node test/ui/ovirt.cts && node test/ui/ovirt-https.cts",
     "test:projects": "node test/ui/project-sidebar.cts"

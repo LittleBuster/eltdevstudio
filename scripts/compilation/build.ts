@@ -60,6 +60,16 @@ await Promise.all([
     target: 'chrome135',
     define: { 'process.platform': JSON.stringify(process.platform) },
   }),
+  build({
+    ...shared,
+    entryPoints: { 'nova-preload': 'src/elphgram/preload/nova.ts' },
+    platform: 'browser',
+    format: 'cjs',
+    target: 'es2023',
+    external: ['electron'],
+    loader: { '.css': 'text' },
+    outExtension: { '.js': '.cjs' },
+  }),
   buildHTML(),
   copyFile('assets/splash.png', 'dist/splash.png'),
   copyFile('src/renderer/splash.html', 'dist/splash.html'),
@@ -78,5 +88,6 @@ await Promise.all([
     'validator/validator.css',
     'mail/mail.css',
     'notes/notes.css',
+    'elphgram/elphgram.css',
   ].map((name) => copyFile('src/renderer/' + name, 'dist/' + basename(name))),
 ])
