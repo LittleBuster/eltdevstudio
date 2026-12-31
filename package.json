@@ -17,6 +17,7 @@
     "prepare:codex": "node scripts/compilation/prepare-codex.ts",
     "start": "npm run prepare:codex && npm run build && electron .",
     "test": "node --test \"test/**/*.test.ts\"",
+    "test:windows": "node --test --test-concurrency=1 test/ovirt/ovirt-profiles.test.ts test/tftp/tftp-files.test.ts test/buffer/buffer-link.test.ts test/buffer/screen-mcp.test.ts test/serial/serial.test.ts",
     "smoke": "electron . --smoke-test",
     "dmg": "npm run build && node scripts/packaging/package-mac.ts",
     "appimage": "npm run build && node scripts/packaging/package-desktop.ts linux",
