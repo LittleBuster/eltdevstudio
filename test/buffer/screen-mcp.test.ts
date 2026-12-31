@@ -39,6 +39,8 @@ const click = { action: 'click', x: 30, y: 80 }
 const file = randomUUID()
 const modes = { embedded: true, snapshotOnly: false, sessionEditsOnly: false }
 const windows = process.platform === 'win32'
+// Opening a Windows IPC connection also starts PowerShell to check the file and pipe ACLs.
+const ipcTimeout = windows ? 30000 : 5000
 
 function socketDirectory(root: string) {
   const id = createHash('sha256').update(realpathSync(root)).digest('hex').slice(0, 32)
@@ -242,7 +244,7 @@ test('embedded VM speed test forwards no arguments and returns a text report thr
   }
 })
 
-test('VM speed test IPC forwards progress and drops late data after cancellation', { timeout: 5000 }, async (t) => {
+test('VM speed test IPC forwards progress and drops late data after cancellation', { timeout: ipcTimeout }, async (t) => {
   const caller = new AbortController()
   const updates: string[] = []
   const { client } = host(t, async (_name, _args, signal, report) => {
@@ -478,7 +480,7 @@ test('a 6 MiB PNG crosses the socket only in image mode for VM and attachment to
 
 test(
   'the socket rejects forged embedded clients, restricted modes and extra arguments',
-  { timeout: windows ? 30000 : 5000 },
+  { timeout: ipcTimeout },
   async (t) => {
     let calls = 0
     const { path, session, token } = host(t, async () => {

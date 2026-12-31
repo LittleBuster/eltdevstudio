@@ -147,6 +147,11 @@ jobs:
             xvfb-run -a /artifacts/*.AppImage --appimage-extract-and-run --no-sandbox --smoke-test
           '
 
+      # Start Windows PowerShell before the timed ACL checks and outside the MSYS2 PATH.
+      - name: Test Windows integrations
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: npm run test:windows
       - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2
         if: runner.os == 'Windows'
         with:
@@ -185,7 +190,6 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm run exe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          node --test test/ovirt/ovirt-profiles.test.ts test/tftp/tftp-files.test.ts test/buffer/buffer-link.test.ts test/buffer/screen-mcp.test.ts test/serial/serial.test.ts
       - name: Verify the portable EXE outside MSYS2
         if: runner.os == 'Windows'
         shell: pwsh
